@@ -1006,3 +1006,76 @@ throughout — and two `caffeinate` power assertions dying 11ms *earlier* with `
 is what an agent CLI exiting looks like. That points at the sessions ending first and tmux
 exiting behind them, which would mean the "crash" was never one. The next occurrence is what
 decides it.
+
+## 58. claude-mem keeps recording when a provider runs out (`ninebrains/claude-mem-failover`)
+
+claude-mem's observer stops on a provider quota and stays stopped, so a whole
+session goes unrecorded with only a line in a session-start banner to say so.
+Ninebrains now watches for that and, with the user's permission, moves claude-mem
+to another provider they have already configured, then moves it back.
+
+Two real failures drove this. Claude's seven-day allowance ran out mid-session.
+And Gemini had been configured with `gemini-2.5-flash-lite`, which Google
+**retired**: the 404 was classified as `quota_exhausted` and written to
+`quota-cooldown.json`, where it sat for three days keeping a healthy provider off
+the chain, because nothing expires that file.
+
+### Patched Emdash files
+
+| File | Change | Why |
+|---|---|---|
+| `src/core/manifests/shared/settings-contributions.ts` | Registers `ninebrains.memory` | The consent answer and the provider to return to need to live in app settings |
+
+### Patched Ninebrains-only files
+
+| File | Change | Why |
+|---|---|---|
+| `src/main/bootstrap/boot/ninebrains/create-ninebrains-services.ts` | Starts the watcher through `deps.scope`; `appSettings` widened to include `update` | The Ninebrains composition root already owns notifications, app settings and the scope. `update` is needed to record consent and home |
+
+### New Ninebrains-only files
+
+| File | What |
+|---|---|
+| `src/core/features/memory/api/claude-mem.ts` | Lenient zod schemas for claude-mem's three files, the provider chain, credential detection. Portable — `EnvLike` instead of `NodeJS.ProcessEnv`, because `api/` compiles under the browser tsconfig |
+| `src/core/features/memory/api/failover.ts` | The policy as pure functions, including the anti-flap rule (5 min dwell, 3 returns an hour) |
+| `src/core/features/memory/api/failover.test.ts` | 22 cases: the chain, the full failover → hold → return loop, and the stale-cooldown regression |
+| `src/core/features/memory/contributions/settings.ts` | `ninebrains.memory`: `manageProvider` (`unset`/`allowed`/`denied`) and `preferredProvider` |
+| `src/core/features/memory/node/claude-mem-store.ts` | Locating the data dir, best-effort reads, and the two atomic writes |
+| `src/core/features/memory/node/failover-service.ts` | The 30 s poll loop |
+| `src/core/features/memory/node/*.test.ts` | 26 cases against real temp directories |
+| `src/main/host/ninebrains/memory-failover.ts` | The Electron half: the once-ever consent dialog, the notification, a cached settings snapshot |
+| `src/core/features/memory/README.md` | The slice's own docs |
+
+### The second write, and what it is not
+
+The failover also clears `quotaCooldown` in `observer-health.json`, but only when
+it names the provider just left. That field drives claude-mem's session-start
+banner — `loe()` in `worker-service.cjs` is read by `lae()`, which builds the red
+"claude-mem can't save memories right now" string. It does **not** gate
+observation: a live worker records fine with a cooldown armed for a provider it
+is no longer using. So the clear exists to stop warning the user about an outage
+the switch just ended, not to unblock anything.
+
+Worth stating because the opposite is easy to assume: during development the
+queue drained immediately after both a provider switch and a cooldown clear, and
+the clear looked load-bearing until `loe()`'s only call site was traced.
+
+### Safety
+
+- Nothing is read or written until the user answers the consent dialog `allowed`.
+  `denied` is remembered as firmly as `allowed`, and nothing is asked twice.
+- Both writes are atomic (temp plus rename), preserve the file's mode (it holds
+  API keys, so the mode is never loosened), and preserve every key and its order.
+- The settings write is a compare-and-set: if the provider changed underneath,
+  the user's edit wins and the next poll re-reads.
+- Every read is best-effort. A missing, half-written or unrecognised file means
+  do nothing, so a claude-mem release that renames a field leaves Ninebrains
+  inert rather than writing a file it no longer understands.
+
+### What this does not establish
+
+The watcher's lifetime is the app's, so a provider that runs out while Ninebrains
+is closed stays that way until the next launch — a deliberate trade against
+installing a background agent that can outlive an uninstall. The consent dialog
+and the notification are not covered by an automated test; the policy and the
+file handling are. Verified against claude-mem 13.25.2 only, on macOS.

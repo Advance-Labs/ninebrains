@@ -5,6 +5,7 @@ import {
 } from '@core/features/browser/contributions/settings';
 import { filesSettingsContribution } from '@core/features/editor/contributions/settings';
 import { gatesSettingsContribution } from '@core/features/gates/contributions/settings';
+import { memorySettingsContribution } from '@core/features/memory/contributions/settings';
 import {
   localProjectSettingsSchemaContribution,
   projectSettingsContribution,
@@ -47,6 +48,7 @@ export const appSettingsSchemaContributions = {
   changesViewMode: changesViewModeSettingsContribution,
   remoteMachine: hostSettingsSchemaContribution,
   'ninebrains.gates': gatesSettingsContribution,
+  'ninebrains.memory': memorySettingsContribution,
   'ninebrains.routing': routingSettingsContribution,
 } as const;
 

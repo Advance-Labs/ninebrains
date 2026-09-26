@@ -60,7 +60,9 @@ import {
   registerAgentStopControls,
 } from '@main/host/ninebrains/agent-stop-controls';
 import { createElectronCdpGateHost } from '@main/host/ninebrains/electron-gate-host';
+import { startMemoryFailover } from '@main/host/ninebrains/memory-failover';
 import { encryptedAppSecretsStore } from '@main/host/secrets/encrypted-app-secrets-store';
+import { getMainWindow } from '@main/host/window';
 import { resolveBrainMcpBin } from './brain-mcp-bin';
 import {
   createKeychainSecretResolver,
@@ -84,8 +86,12 @@ export type NinebrainsServicesDependencies = LaneServicesDependencies & {
       resolve(input: { id: string }): Promise<Result<{ path: string }, unknown>>;
     };
   };
-  /** Source of the `ninebrains.gates` rigor settings. */
-  appSettings: Pick<AppSettingsService, 'get' | 'on' | 'off'>;
+  /**
+   * Source of the `ninebrains.gates` rigor settings, and of `ninebrains.memory`.
+   * `update` is needed for the latter: the claude-mem failover records the
+   * user's consent answer and the provider it should return to.
+   */
+  appSettings: Pick<AppSettingsService, 'get' | 'update' | 'on' | 'off'>;
   /** A lane's preview URL for the screenshot gate comes from its task workspace's servers. */
   previewServers: Pick<PreviewServerAccessOperations, 'listForWorkspace'>;
   /** Late-bound: the notification service is built after this factory runs. */
@@ -307,6 +313,18 @@ export async function createNinebrainsServices(
   brainService.start();
   // SEC-30: the app menu and tray STOP call the Brain in main, never through the renderer.
   deps.scope.add(registerAgentStopControls(brainStopControls(brainService)));
+
+  // Keeps claude-mem recording when a provider runs out of allowance. Inert
+  // unless claude-mem is installed, and it writes nothing until the user has
+  // said yes once (see `core/features/memory/`).
+  deps.scope.add(
+    await startMemoryFailover({
+      appSettings: deps.appSettings,
+      notifications: () => deps.notifications(),
+      logger: deps.logger,
+      getMainWindow,
+    })
+  );
 
   const previewUrlOf = async (projectId: string, taskId: string) => {
     const [row] = await deps.db
