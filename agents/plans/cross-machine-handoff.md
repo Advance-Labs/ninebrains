@@ -135,6 +135,59 @@ with no product code. It cannot ship in the product because it is a hosted servi
 H0 gates everything. If resume across machines is impossible for a provider, that provider gets
 note-seeded fresh sessions only.
 
+## H0 findings
+
+### Mac half (2026-11-12, Claude Code 2.1.322, codex-cli 0.157.1)
+
+Method: a throwaway session in folder A was given a code word, then resumed from a different
+folder B with the transcript in various places. "Another machine" was simulated by a different
+absolute path on the same Mac; the Windows half below is still open.
+
+**Claude Code: resumes; path rewriting is not needed for resume to work.**
+
+| Test | Result |
+|---|---|
+| Resume from B, transcript left in A's project store | Recalled the word. `--resume <id>` looks the session up by id across every folder under `~/.claude/projects/`, and appended the new turn to A's file with `cwd` = B. |
+| Transcript copied to B's project store, paths untouched | Recalled. When the id exists in several stores, the current folder's store wins. |
+| Copied to B's store with every A path rewritten to B | Recalled. |
+
+- What has to travel: `<session-id>.jsonl` **plus its sidecar folder `<session-id>/`** (subagent
+  transcripts, stored tool results).
+- Rewriting paths still matters for the model, not the CLI: the history is full of absolute
+  `/Users/...` paths in tool calls and results, which won't exist on Windows.
+- Every row carries `session-owner` with account and organization ids. Untested: resuming under a
+  different Claude account.
+
+**Codex: finds the session by its dated path; the model turn is untested.**
+
+| Test | Result |
+|---|---|
+| Resume from B, rollout left in place | Found it (failed later at the API, see below). A bogus id fails differently: `no rollout found for thread id`. |
+| Rollout moved to a different `sessions/YYYY/MM/DD/` folder | `no rollout found`. Codex does not search the whole tree. |
+| Index row deleted from `~/.codex/state_5.sqlite` `threads`, rollout in its dated folder | Found it, and Codex wrote the index row back. |
+
+- Codex indexes sessions in `~/.codex/state_5.sqlite` (`threads.rollout_path`, an absolute path)
+  but rebuilds a missing row from `sessions/YYYY/MM/DD/`. The date is the session id's UUIDv7
+  timestamp, so the receiver puts the file at the **same relative path** under
+  `~/.codex/sessions/`, and no index write is needed.
+- A stale index row (path that no longer exists) is not repaired: moving a file breaks resume.
+  Handing a session back must write it to the original path.
+- **Not verified:** a Codex model turn after resume. This machine's Codex login fails every
+  request with `402 deactivated_workspace`, so "found" means the CLI reached the API call.
+
+### Windows half (open)
+
+Needs the Windows machine on the tailnet (Tailscale is stopped on the Mac at the time of writing).
+To check:
+
+1. The project-folder encoding Claude uses for `C:\...` paths, and that `--resume <id>` finds a
+   transcript copied from the Mac into any folder under `%USERPROFILE%\.claude\projects\`.
+2. Whether Windows Claude accepts POSIX `cwd` values in the copied rows, and whether the model
+   copes with Mac paths in the history when they are not rewritten.
+3. Codex: the same relative path under `%USERPROFILE%\.codex\sessions\`, and a real model turn
+   once the Codex login works.
+4. Line endings: confirm the copied JSONL is read correctly with LF endings.
+
 ## Non-goals
 
 - **Live process migration.** A running agent never moves; hand off between turns.
