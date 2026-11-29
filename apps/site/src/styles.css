@@ -179,6 +179,7 @@ footer {
   font-size: 14px;
 }
 .nav nav a,
+.feature-more,
 footer a {
   color: var(--dim);
   text-decoration: none;
@@ -188,6 +189,7 @@ footer a {
     background-size 320ms var(--out);
 }
 .nav nav a:hover,
+.feature-more:hover,
 footer a:hover {
   color: var(--fg);
   background-size: 100% 1px;
@@ -466,6 +468,13 @@ h1 {
 
 .feature-copy .copy-short {
   display: none;
+}
+/* Each feature links to its docs page: the homepage is the site's strongest page, and these are
+   the crawl paths Google follows into /docs. */
+.feature-more {
+  display: inline-block;
+  margin-top: clamp(8px, 1.4vh, 12px);
+  font-size: 13px;
 }
 .feature-copy {
   margin: clamp(10px, 2vh, 18px) 0 0;
