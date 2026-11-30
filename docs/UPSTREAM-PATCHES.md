@@ -1466,3 +1466,14 @@ already run, so the empty layout overwrote the stored one.
 | `src/core/features/workbench/api/browser/task-composition.ts` | `hydrateAndSeedPaneLayout` throws when the conversation list has no data; on a failed hydration `initializeReadyWorkspace` tears down, never starts persistence, and retries every 2 s (the retry is cancelled by `suspend()`) | The stored layout is only overwritten after a real restore |
 | `src/core/features/conversations/browser/conversation-tab-provider.tsx` | A tab whose conversation is missing only because the list had not loaded reopens once it loads | A tab closed by a load race comes back instead of vanishing |
 | `src/core/features/workbench/api/browser/task-composition-hydration.test.ts` (new) | No restore or persistence while the list is unloaded; retry restores once loaded; suspend cancels the retry | Regression guard; the first two cases fail without the fix |
+
+## 102. Agents' OSC 8 links survive tmux (`ninebrains/in-terminal-links-3bcqi`)
+
+Claude Code prints links as OSC 8 hyperlinks. tmux forwards OSC 8 only to a client whose terminal
+declares the `hyperlinks` feature, and its stock `xterm*` features do not, so the link reached
+xterm.js as bare text and clicking it did nothing. Plain-text URLs were never affected.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/services/pty/api/tmux-commands.ts` | `buildTmuxShellLine` adds an `enableHyperlinks` step, `tmux set-option -s 'terminal-features[90]' 'xterm*:hyperlinks'`, to the `configure` chain under the same `2>/dev/null \|\| true` guard | The client is always our xterm.js (`TERM=xterm-256color`), which handles OSC 8 through `linkHandler`. A fixed array index keeps the option idempotent across attaches; tmux before 3.2 has no `terminal-features`, hence the guard. The feature is read at attach, so running clients pick it up on re-attach |
+| `packages/core/src/services/pty/api/tmux.test.ts` | Asserts the shell line carries `xterm*:hyperlinks` | Guards the step |
