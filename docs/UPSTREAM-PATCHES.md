@@ -1452,3 +1452,17 @@ xterm did not have, and typed input overwrote the status line.
 |---|---|---|
 | `.github/workflows/release.yml`, `.github/workflows/build-matrix.yml` | mac runner `macos-14` → `macos-15` | GitHub retired the macos-14 image: the 0.2.10 run's mac job was cancelled with "The configuration 'macos-14-arm64-us-default' is not supported" |
 | `docs/RELEASING.md` | runner table updated | Matches the workflow |
+
+## 101. A failed conversation-list load no longer wipes a task's saved tabs (`ninebrains/tab-switch-tulms`)
+
+After switching back to the window, a task could show the empty "New conversation" pane with every
+tab gone, while the conversations still existed in the DB. `Resource.load()` swallows fetch errors,
+so a task view rebuilt during a failed list load restored its layout against an empty list: each
+conversation tab looked deleted and auto-closed on the next tick, and `startPersistence()` had
+already run, so the empty layout overwrote the stored one.
+
+| File | Change | Why |
+|---|---|---|
+| `src/core/features/workbench/api/browser/task-composition.ts` | `hydrateAndSeedPaneLayout` throws when the conversation list has no data; on a failed hydration `initializeReadyWorkspace` tears down, never starts persistence, and retries every 2 s (the retry is cancelled by `suspend()`) | The stored layout is only overwritten after a real restore |
+| `src/core/features/conversations/browser/conversation-tab-provider.tsx` | A tab whose conversation is missing only because the list had not loaded reopens once it loads | A tab closed by a load race comes back instead of vanishing |
+| `src/core/features/workbench/api/browser/task-composition-hydration.test.ts` (new) | No restore or persistence while the list is unloaded; retry restores once loaded; suspend cancels the retry | Regression guard; the first two cases fail without the fix |
