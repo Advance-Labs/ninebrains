@@ -1,4 +1,5 @@
 import { observer } from 'mobx-react-lite';
+import { conversationRegistry } from '@core/features/conversations/api/browser/stores/conversation-registry';
 import type { TaskTabContext } from '@core/features/workbench/api/browser/tabs/task-tab-context';
 import type {
   TabEntry,
@@ -59,8 +60,21 @@ export const conversationTabProvider: TabProvider<
         },
         onActivate: undefined,
       } as unknown as ConversationTabResource;
-      // Auto-close on next tick.
-      setTimeout(() => void handle.close(), 0);
+      // Auto-close on next tick. A storeless tab can't stay mounted (the tab
+      // bar reads resource.store), so if the conversation is only missing
+      // because the list hasn't loaded yet, reopen it once the list loads.
+      const conversationId = entry.state.conversationId;
+      const manager = conversationRegistry.get(taskCtx.taskId);
+      const awaitingList = manager !== undefined && manager.list.data == null;
+      setTimeout(() => {
+        void handle.close().then(async () => {
+          if (!manager || !awaitingList) return;
+          await manager.list.load();
+          if (manager.conversations.has(conversationId)) {
+            handle.open('conversation', { conversationId }, { preview: false });
+          }
+        });
+      }, 0);
       return dummy;
     }
     return new ConversationTabResource(store, taskCtx.taskId, handle);

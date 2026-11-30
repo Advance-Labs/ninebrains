@@ -273,6 +273,14 @@ export class TaskComposition {
   private async hydrateAndSeedPaneLayout(): Promise<void> {
     if (this._paneHydrated) return;
     await this._conversations.list.load();
+    // load() swallows fetch errors. Restoring against an unloaded list makes
+    // every conversation tab look deleted: each auto-closes, and the empty
+    // layout is then persisted over the user's real tabs.
+    if (!this._conversations.list.data) {
+      throw new Error(
+        `Conversation list unavailable: ${this._conversations.list.error ?? 'not loaded'}`
+      );
+    }
     // Persisted pane state must be loaded before hydrate() reads it; the
     // conversations-list await above is not a reliable ordering guarantee.
     // hydrate() also awaits the memento's own ready internally, so restore
@@ -369,13 +377,25 @@ export class TaskComposition {
     });
     this.previewServers.start();
 
+    let hydrated = true;
     try {
       await this.hydrateAndSeedPaneLayout();
     } catch (error) {
+      hydrated = false;
       log.error('Failed to hydrate task pane layout:', error);
     }
     if (this._workspace !== workspace || this._acquiredWorkspaceId !== workspaceId) {
       this._initializing = false;
+      return;
+    }
+    if (!hydrated) {
+      // Never start persistence on an unrestored layout: it would overwrite
+      // the stored tabs. Tear down and retry; suspend() cancels the retry.
+      this.previewServers?.dispose();
+      this.previewServers = null;
+      this._initializing = false;
+      const retry = setTimeout(() => this.initialize(), PANE_HYDRATION_RETRY_MS);
+      this._sessionDisposers.push(() => clearTimeout(retry));
       return;
     }
     const gitCheckout = workspace.get(gitCheckoutStoreToken);
@@ -559,6 +579,8 @@ export class TaskComposition {
 }
 
 const INITIAL_SIZE_MEASUREMENT_TIMEOUT_MS = 150;
+// ponytail: fixed retry interval, no backoff; add one if a host stays down for long.
+const PANE_HYDRATION_RETRY_MS = 2000;
 
 /**
  * Waits briefly for the pane hosting the conversation tab (or the focused
