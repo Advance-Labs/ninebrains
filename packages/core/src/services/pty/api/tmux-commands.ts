@@ -91,6 +91,12 @@ export function buildTmuxShellLine(
     ? `${tmux} set-option -t ${exactOptionTarget} ${TMUX_IDENTITY_OPTION} ${quoteArg(encodeTmuxIdentity(identity), 'posix')} 2>/dev/null || true`
     : null;
   const enableMouse = `${tmux} set-option -t ${exactOptionTarget} mouse on 2>/dev/null || true`;
+  // Agents (Claude Code) print links as OSC 8 hyperlinks. tmux only forwards those to a client
+  // whose terminal declares `hyperlinks`, and its stock xterm* features do not, so the link
+  // reached xterm.js as bare text and clicking it did nothing. The client is always our
+  // xterm.js (TERM=xterm-256color, see terminal-env.ts), which handles OSC 8. A fixed array
+  // index keeps this idempotent across attaches; tmux <3.2 has no such option, hence `|| true`.
+  const enableHyperlinks = `${tmux} set-option -s ${quoteArg('terminal-features[90]', 'posix')} ${quoteArg('xterm*:hyperlinks', 'posix')} 2>/dev/null || true`;
   const setHistoryLimit = `${tmux} set-option -t ${exactOptionTarget} history-limit ${resolveHistoryLimit(historyLimit)} 2>/dev/null || true`;
   // Nobody opened tmux here: it is how an agent session outlives the app, and the user sees the
   // pane, not the multiplexer. Its stock status line is a green bar across the bottom of that
@@ -105,7 +111,7 @@ export function buildTmuxShellLine(
   // after `cd /`, POSIX sh holds the pane's own cwd in `$OLDPWD`.
   const spawn = forwardEnv ? `(${newSession} || ${newSessionPlain})` : newSession;
   const ensureSession = `(${checkExists} || (cd / && ${spawn}))`;
-  const configure = [setIdentity, enableMouse, setHistoryLimit, hideStatus]
+  const configure = [setIdentity, enableMouse, enableHyperlinks, setHistoryLimit, hideStatus]
     .filter((command): command is string => command !== null)
     .map((command) => `(${command})`)
     .join(' && ');

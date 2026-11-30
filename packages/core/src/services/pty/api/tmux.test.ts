@@ -116,6 +116,8 @@ describe('buildTmuxShellLine', () => {
     const line = buildTmuxShellLine('workspace', 'sleep 1', 'project:task:leaf');
 
     expect(line).toContain('mouse on');
+    // Without it tmux strips agents' OSC 8 links before xterm.js can make them clickable.
+    expect(line).toContain('xterm*:hyperlinks');
     expect(line).toContain('history-limit');
     // The status line is tmux naming itself inside a pane the user opened to see an agent.
     expect(line).toContain('status off');
