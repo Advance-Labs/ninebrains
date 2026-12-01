@@ -1477,3 +1477,15 @@ xterm.js as bare text and clicking it did nothing. Plain-text URLs were never af
 |---|---|---|
 | `packages/core/src/services/pty/api/tmux-commands.ts` | `buildTmuxShellLine` adds an `enableHyperlinks` step, `tmux set-option -s 'terminal-features[90]' 'xterm*:hyperlinks'`, to the `configure` chain under the same `2>/dev/null \|\| true` guard | The client is always our xterm.js (`TERM=xterm-256color`), which handles OSC 8 through `linkHandler`. A fixed array index keeps the option idempotent across attaches; tmux before 3.2 has no `terminal-features`, hence the guard. The feature is read at attach, so running clients pick it up on re-attach |
 | `packages/core/src/services/pty/api/tmux.test.ts` | Asserts the shell line carries `xterm*:hyperlinks` | Guards the step |
+
+## 103. Sidebar task drags land where the line says (`ninebrains/sidebar-drag-bounce`)
+
+Dragging a task onto the near half of its neighbour sometimes bounced back. The sortable strategy
+slid the rows to preview a swap as soon as the pointer entered the neighbouring row, while
+`handleDragEnd` and the `InsertionIndicator` line decide above/below by which half of that row's
+untransformed rect the pointer is in. Dropping in the near half previewed a swap but resolved to
+the task's own slot, so nothing moved and the rows slid back.
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/src/core/features/workbench/browser/sidebar/sidebar-virtual-list.tsx` | `SortableContext` strategy `verticalListSortingStrategy` → `keepRowsInPlace` (`() => null`) | Rows no longer shift mid-drag, so the insertion line is the only preview and the drop always matches it. Drop logic and project reordering are unchanged |

@@ -14,12 +14,7 @@ import {
   type DragMoveEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
-import {
-  arrayMove,
-  SortableContext,
-  useSortable,
-  verticalListSortingStrategy,
-} from '@dnd-kit/sortable';
+import { arrayMove, SortableContext, type SortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { observer } from 'mobx-react-lite';
@@ -204,7 +199,7 @@ export const SidebarVirtualList = observer(function SidebarVirtualList() {
       onDragEnd={handleDragEnd}
       onDragCancel={clearDragPointerY}
     >
-      <SortableContext items={allDndIds} strategy={verticalListSortingStrategy}>
+      <SortableContext items={allDndIds} strategy={keepRowsInPlace}>
         <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-3 pt-1 pb-3">
           <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
             {virtualizer.getVirtualItems().map((vItem) => {
@@ -241,6 +236,13 @@ export const SidebarVirtualList = observer(function SidebarVirtualList() {
     </DndContext>
   );
 });
+
+// Rows never shift mid-drag: the InsertionIndicator line is the only preview. A sliding
+// strategy (verticalListSortingStrategy) showed a swap as soon as the pointer entered the
+// neighbouring row, while handleDragEnd decides above/below by the pointer's half of that
+// row's untransformed rect. Dropping in the near half previewed a swap but resolved to the
+// task's own slot, so the row snapped back.
+const keepRowsInPlace: SortingStrategy = () => null;
 
 const toProjectDndId = (id: string) => `proj::${id}`;
 const toTaskDndId = (projectId: string, taskId: string) => `task::${projectId}::${taskId}`;
