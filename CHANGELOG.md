@@ -6,6 +6,20 @@ Hand-written notes go under Unreleased and move into the next release.
 
 ## [Unreleased]
 
+## [0.2.11] - 2026-12-03
+
+Three fixes for things that went missing or jumped around. A task's terminal and conversation
+tabs no longer vanish when you switch back to the window and the conversation list fails to load.
+Links that agents print in the terminal (OSC 8 hyperlinks) are clickable again inside tmux.
+Dragging a task in the sidebar now drops it where the insertion line shows, instead of snapping
+back to its old slot first.
+
+### Fixes
+
+- **sidebar:** stop task drags bouncing back to their old slot (#198) (4cf9a43)
+- **terminals:** let agents' OSC 8 links through tmux (#197) (8769cae)
+- **workbench:** keep a task's saved tabs when the conversation list fails to load (#196) (905ad27)
+
 ## [0.2.10] - 2026-11-17
 
 A task now keeps its spinner while Claude's background subagents are still working, instead of
