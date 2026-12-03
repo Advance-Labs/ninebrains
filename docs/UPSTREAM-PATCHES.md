@@ -1489,3 +1489,9 @@ the task's own slot, so nothing moved and the rows slid back.
 | File | Change | Why |
 |---|---|---|
 | `apps/emdash-desktop/src/core/features/workbench/browser/sidebar/sidebar-virtual-list.tsx` | `SortableContext` strategy `verticalListSortingStrategy` → `keepRowsInPlace` (`() => null`) | Rows no longer shift mid-drag, so the insertion line is the only preview and the drop always matches it. Drop logic and project reordering are unchanged |
+
+## 104. Release 0.2.11 (`ninebrains/release-0.2.11`)
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/package.json` | `version` 0.2.10 → 0.2.11 | Written by `pnpm run release:prepare 0.2.11`; `release.yml` refuses a version that does not match |
