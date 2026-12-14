@@ -1,5 +1,5 @@
 import { promises as fsp } from 'node:fs';
-import { readFileSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { app } from 'electron';
 import { log } from '@main/lib/logger';
@@ -126,26 +126,35 @@ async function readPendingUpdateUnchecked(rootDir: string): Promise<PendingUpdat
 }
 
 /**
- * Synchronous clear for the Windows quit path: the marker must be gone before `will-quit` spawns
- * the installer, otherwise the next open would re-apply the same staged installer forever.
+ * Synchronous marker-only clear for the Windows quit path: the marker must be gone before the
+ * installer is launched at exit, otherwise the next open would re-apply the same installer
+ * forever. The staged installer itself must survive: it is the file about to be launched, and
+ * sweepStagedInstallers() removes it on a later boot once it has run.
  */
-export function clearPendingUpdateSync(rootDir?: string): void {
-  const root = rootDir ?? updatesRootDirectory();
+export function clearPendingMarkerSync(rootDir?: string): void {
   try {
-    let raw: string | null = null;
-    try {
-      raw = readFileSync(pendingFilePath(root), 'utf8');
-    } catch {
-      // No marker to clean.
-    }
-    if (raw) {
-      const pending = JSON.parse(raw) as PendingUpdate;
-      if (isSafeArtifactName(pending.artifactName)) {
-        rmSync(stagedFilePath(root, pending.artifactName), { force: true });
-      }
-    }
-    rmSync(pendingFilePath(root), { force: true });
+    rmSync(pendingFilePath(rootDir), { force: true });
   } catch (error) {
-    log.warn('Failed to clear pending update synchronously', { error });
+    log.warn('Failed to clear pending update marker', { error });
+  }
+}
+
+/**
+ * Removes staged installers once no update is pending (Windows leaves the installer behind because
+ * it is still needed at the moment the marker is cleared). Best effort: a file still locked by a
+ * finishing installer is retried on the next boot.
+ */
+export async function sweepStagedInstallers(rootDir?: string): Promise<void> {
+  const root = rootDir ?? updatesRootDirectory();
+  if (await readPendingUpdateUnchecked(root)) return;
+  let names: string[];
+  try {
+    names = await fsp.readdir(join(root, 'staged'));
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (!isSafeArtifactName(name)) continue;
+    await fsp.rm(stagedFilePath(root, name), { force: true }).catch(() => undefined);
   }
 }
