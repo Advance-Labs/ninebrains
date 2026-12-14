@@ -6,6 +6,25 @@ Hand-written notes go under Unreleased and move into the next release.
 
 ## [Unreleased]
 
+## [0.2.12] - 2026-12-14
+
+Restart-to-update works on Windows again. Until now, **Restart now** closed the app and
+installed nothing, because the downloaded installer was deleted before it could run. Builds up
+to 0.2.10 still have that bug, so on Windows install 0.2.12 by hand once: close Ninebrains, then
+run `Ninebrains-0.2.12-win-x64.exe` from this release. Updates after that work from the app.
+0.2.11 was never published; its fixes ship here.
+
+### Features
+
+- **site:** link each homepage feature to its docs page (#195) (efd7bb3)
+
+### Fixes
+
+- **updates:** keep the staged Windows installer until it runs (#201) (ba92fec)
+- **sidebar:** stop task drags bouncing back to their old slot (#198) (4cf9a43)
+- **terminals:** let agents' OSC 8 links through tmux (#197) (8769cae)
+- **workbench:** keep a task's saved tabs when the conversation list fails to load (#196) (905ad27)
+
 ## [0.2.11] - 2026-12-03
 
 Three fixes for things that went missing or jumped around. A task's terminal and conversation

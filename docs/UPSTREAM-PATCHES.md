@@ -1509,3 +1509,9 @@ the exit step spawned a file that was gone. The spawn's ENOENT arrives asynchron
 | `apps/emdash-desktop/src/main/host/updates/update-service.ts` | `queueWindowsInstall` clears only the marker; `sweepLeftoverUpdateDirs` sweeps staged installers on Windows unless this boot just queued one; `launchQueuedWindowsInstaller` checks the installer exists and logs the launch at warn | A boot that finds a pending update must not delete the installer it is about to run; a missing installer is now an error in the persisted log, which drops info lines |
 | `apps/emdash-desktop/src/main/host/updates/staging.test.ts` | Marker-only clear keeps the installer; sweep removes leftovers, keeps them while an update is pending, and is a no-op with nothing staged | Regression guard; the first case fails without the fix |
 | `agents/risky-areas/updater.md` | Windows apply step names `clearPendingMarkerSync` and `sweepStagedInstallers` | Docs match the code |
+
+## 106. Release 0.2.12 (`chore/release-0.2.12`)
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/package.json` | `version` 0.2.11 → 0.2.12 | Written by `pnpm run release:prepare 0.2.12`; `release.yml` refuses a version that does not match |
