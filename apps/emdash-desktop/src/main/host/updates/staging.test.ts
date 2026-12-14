@@ -6,11 +6,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SHA256_RE_HEX } from './integrity';
 import {
   clearPendingUpdate,
-  clearPendingUpdateSync,
+  clearPendingMarkerSync,
   PENDING_FILE,
   pendingFilePath,
   readPendingUpdate,
   stagedFilePath,
+  sweepStagedInstallers,
   writePendingUpdate,
 } from './staging';
 
@@ -92,12 +93,35 @@ describe('clearPendingUpdate', () => {
     await expect(clearPendingUpdate(root)).resolves.toBeUndefined();
   });
 
-  it('clears synchronously too', async () => {
+  // Windows hands the staged installer to Windows at exit: deleting it with the marker meant the
+  // installer the app was about to launch no longer existed, so every restart silently did nothing.
+  it('drops only the marker synchronously, keeping the installer that is about to run', async () => {
     const pending = await writePendingUpdate(GOOD, root);
     await fsp.writeFile(pending.stagedPath, 'bytes');
-    clearPendingUpdateSync(root);
-    await expect(fsp.stat(pending.stagedPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    clearPendingMarkerSync(root);
     await expect(fsp.stat(pendingFilePath(root))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(fsp.readFile(pending.stagedPath, 'utf8')).resolves.toBe('bytes');
+  });
+});
+
+describe('sweepStagedInstallers', () => {
+  it('removes installers left behind once no update is pending', async () => {
+    const leftover = stagedFilePath(root, 'Ninebrains-0.2.10-win-x64.exe');
+    await fsp.mkdir(join(root, 'staged'), { recursive: true });
+    await fsp.writeFile(leftover, 'bytes');
+    await sweepStagedInstallers(root);
+    await expect(fsp.stat(leftover)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('keeps everything while an update is still pending', async () => {
+    const pending = await writePendingUpdate(GOOD, root);
+    await fsp.writeFile(pending.stagedPath, 'bytes');
+    await sweepStagedInstallers(root);
+    await expect(fsp.readFile(pending.stagedPath, 'utf8')).resolves.toBe('bytes');
+  });
+
+  it('is a no-op when nothing was ever staged', async () => {
+    await expect(sweepStagedInstallers(root)).resolves.toBeUndefined();
   });
 });
 

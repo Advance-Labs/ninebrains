@@ -1,4 +1,4 @@
-import { promises as fs } from 'node:fs';
+import { existsSync, promises as fs } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Disposable } from '@emdash/shared/concurrency';
 import { runWithTimeout } from '@emdash/shared/scheduling';
@@ -18,9 +18,10 @@ import { downloadAndHash, type DownloadProgress } from './download';
 import { fetchLatestRelease, resolveInstaller, type FeedFetcher } from './feed';
 import {
   clearPendingUpdate,
-  clearPendingUpdateSync,
+  clearPendingMarkerSync,
   readPendingUpdate,
   stagedFilePath,
+  sweepStagedInstallers,
   updatesRootDirectory,
   writePendingUpdate,
 } from './staging';
@@ -115,9 +116,19 @@ export class UpdateService implements Disposable {
 
   /** Best effort, and never fatal: leftovers only cost disk, and the next boot tries again. */
   private async sweepLeftoverUpdateDirs(): Promise<void> {
-    // macOS only: it is the one platform that swaps the bundle in place and so has to leave the
-    // old one behind. The Linux AppImage path renames its `.part` over the target, which removes
-    // it, and Windows hands the whole job to the NSIS installer.
+    // Windows keeps the staged installer past the marker clear (it is launched at exit), so the
+    // first boot after an install removes it.
+    if (process.platform === 'win32') {
+      // A boot that just queued the staged installer (marker found at launch) is quitting to run
+      // it: sweeping now would delete the installer before it is launched.
+      if (this.pendingWindowsInstaller) return;
+      await sweepStagedInstallers().catch((error) => {
+        log.info('Could not sweep staged installers', { error: formatUpdaterError(error) });
+      });
+      return;
+    }
+    // macOS swaps the bundle in place and so has to leave the old one behind. The Linux AppImage
+    // path renames its `.part` over the target, which removes it.
     if (process.platform !== 'darwin') return;
     try {
       await sweepLeftoverUpdateDirs(dirname(resolveMacBundlePath()));
@@ -179,7 +190,7 @@ export class UpdateService implements Disposable {
   private queueWindowsInstall(pending: PendingUpdate): void {
     this.pending = pending;
     this.pendingWindowsInstaller = pending.stagedPath;
-    clearPendingUpdateSync();
+    clearPendingMarkerSync();
     app.quit();
   }
 
@@ -192,8 +203,16 @@ export class UpdateService implements Disposable {
     const installer = this.pendingWindowsInstaller;
     if (!installer) return;
     this.pendingWindowsInstaller = undefined;
+    // spawn() reports a missing file asynchronously, after app.exit() has already run, so check
+    // first: otherwise a vanished installer makes the restart silently do nothing.
+    if (!existsSync(installer)) {
+      log.error('Staged Windows installer is missing; update not applied', { installer });
+      return;
+    }
     try {
       spawnWindowsInstaller(installer);
+      // warn so it lands in the persisted log, which drops info lines.
+      log.warn('Launched staged Windows installer', { installer });
     } catch (error) {
       log.error('Failed to launch the Windows installer', { error: formatUpdaterError(error) });
     }

@@ -1495,3 +1495,17 @@ the task's own slot, so nothing moved and the rows slid back.
 | File | Change | Why |
 |---|---|---|
 | `apps/emdash-desktop/package.json` | `version` 0.2.10 → 0.2.11 | Written by `pnpm run release:prepare 0.2.11`; `release.yml` refuses a version that does not match |
+
+## 105. Windows restart-to-update installs again (`ninebrains/update-p6cg1`)
+
+Clicking **Restart now** on Windows closed the app and installed nothing. `queueWindowsInstall`
+cleared the pending marker with `clearPendingUpdateSync`, which deleted the staged installer too, so
+the exit step spawned a file that was gone. The spawn's ENOENT arrives asynchronously, after
+`app.exit()`, so it was never logged.
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/src/main/host/updates/staging.ts` | `clearPendingUpdateSync` → `clearPendingMarkerSync` (marker only); new `sweepStagedInstallers` removes staged installers when no update is pending | The installer must survive until it is launched at exit; the next boot cleans it up |
+| `apps/emdash-desktop/src/main/host/updates/update-service.ts` | `queueWindowsInstall` clears only the marker; `sweepLeftoverUpdateDirs` sweeps staged installers on Windows unless this boot just queued one; `launchQueuedWindowsInstaller` checks the installer exists and logs the launch at warn | A boot that finds a pending update must not delete the installer it is about to run; a missing installer is now an error in the persisted log, which drops info lines |
+| `apps/emdash-desktop/src/main/host/updates/staging.test.ts` | Marker-only clear keeps the installer; sweep removes leftovers, keeps them while an update is pending, and is a no-op with nothing staged | Regression guard; the first case fails without the fix |
+| `agents/risky-areas/updater.md` | Windows apply step names `clearPendingMarkerSync` and `sweepStagedInstallers` | Docs match the code |
