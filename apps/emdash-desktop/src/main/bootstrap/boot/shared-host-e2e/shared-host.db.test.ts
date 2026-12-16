@@ -257,6 +257,8 @@ describe.skipIf(unavailable !== null)('two desktops on one workspace server', ()
     await w.reconcileSweep.sweepHost(w.host);
     expect(existsSync(path.join(directory, 'README.md'))).toBe(true);
 
+    // Until M has heard of W's deletion it keeps the worktree, as W's task may still use it.
+    await until(() => expect(m.ids('tasks')).toEqual(['second']));
     expect(await m.tasks.delete({ taskId: 'second', deleteWorktree: true })).toMatchObject({
       success: true,
     });
