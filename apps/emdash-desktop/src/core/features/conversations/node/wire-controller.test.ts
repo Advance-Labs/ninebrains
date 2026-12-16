@@ -95,6 +95,7 @@ describe('createConversationsWireController', () => {
     };
     const controller = createConversationsWireController({
       db: db as never,
+      catalogs: { forProject: async () => ok(null) },
       logger: { warn: vi.fn() } as never,
       runtimes: { client: async () => ok({ acp: { attach } }) } as never,
       workspaceIdentity: {
@@ -490,6 +491,7 @@ function setupController(options: {
   };
   return createConversationsWireController({
     db: {} as never,
+    catalogs: { forProject: async () => ok(null) },
     logger: { warn: vi.fn() } as never,
     runtimes: {
       client: async (host: HostRef) => {

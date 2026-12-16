@@ -76,6 +76,7 @@ describe('getDeletePreflight', () => {
     const result = await getDeletePreflight(
       fixture.db,
       { requireAttached: () => ({ success: true, data: {} as never }) },
+      { modeForProject: async () => 'local' },
       ['task-1']
     );
 
@@ -108,6 +109,7 @@ describe('getDeletePreflight', () => {
           },
         }),
       },
+      { modeForProject: async () => 'local' },
       ['task-1']
     );
 
@@ -125,6 +127,7 @@ describe('getDeletePreflight', () => {
     const result = await getDeletePreflight(
       fixture.db,
       { requireAttached: () => ({ success: true, data: {} as never }) },
+      { modeForProject: async () => 'local' },
       ['missing']
     );
 

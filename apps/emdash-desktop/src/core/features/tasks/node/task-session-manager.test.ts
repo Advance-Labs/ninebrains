@@ -11,6 +11,7 @@ const hostDeactivate = vi.hoisted(() => vi.fn(async () => ({ success: true as co
 
 const dependencies = {
   db: {} as never,
+  catalogs: { modeForHost: async () => 'local' },
   deactivateWorkspaceParticipants: deactivateParticipants,
   workspaceIdentity: {
     resolve: vi.fn(async () => ({

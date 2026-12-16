@@ -33,6 +33,7 @@ vi.mock('@core/features/automations/api/node/run-projection', () => ({
 }));
 
 const dependencies = {
+  catalogs: { forProject: async () => ok(null) },
   db: { select: mocks.dbSelect } as never,
   getProjectById: mocks.getProjectById,
   runtime: {

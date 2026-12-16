@@ -1,5 +1,7 @@
 import { and, eq, isNull, ne } from 'drizzle-orm';
 import type { ProjectAttachmentManager } from '@core/features/projects/api/node/project-attachment-manager';
+import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
+import { isOwnedWorktree } from '@core/features/workspaces/api/node/operations/workspace-removal';
 import { createWorkspaceRegistry } from '@core/features/workspaces/api/node/registry';
 import { getProvisionedWorkspaceBranch } from '@core/features/workspaces/api/node/workspace-branch';
 import type { DeletePreflightResult, TaskDeletePreflightItem } from '@core/primitives/tasks/api';
@@ -15,6 +17,7 @@ import { tasks } from '@core/services/app-db/node/schema';
 async function getTaskPreflight(
   db: AppDb,
   projects: Pick<ProjectAttachmentManager, 'requireAttached'>,
+  catalogs: Pick<SharedCatalogResolver, 'modeForProject'>,
   taskId: string
 ): Promise<TaskDeletePreflightItem> {
   const noWorktreeResult: TaskDeletePreflightItem = {
@@ -35,8 +38,15 @@ async function getTaskPreflight(
   const ws = createWorkspaceRegistry(db).getLive(task.workspaceId);
   if (!ws) return noWorktreeResult;
 
-  const provisionedBranch = getProvisionedWorkspaceBranch(ws);
-  if (!provisionedBranch) return noWorktreeResult;
+  // A worktree the other computer created has no provenance here, but deleting the task deletes
+  // it all the same, so warn about its uncommitted work too.
+  const fromOtherComputer =
+    ws.config === null &&
+    (await catalogs.modeForProject(task.projectId)) === 'shared' &&
+    isOwnedWorktree(ws, true);
+  const provisionedBranch =
+    getProvisionedWorkspaceBranch(ws) ?? (fromOtherComputer ? ws.observedGit?.branch : undefined);
+  if (!provisionedBranch && !fromOtherComputer) return noWorktreeResult;
 
   const siblings = await db
     .select({ id: tasks.id })
@@ -66,8 +76,9 @@ async function getTaskPreflight(
 export async function getDeletePreflight(
   db: AppDb,
   projects: Pick<ProjectAttachmentManager, 'requireAttached'>,
+  catalogs: Pick<SharedCatalogResolver, 'modeForProject'>,
   taskIds: string[]
 ): Promise<DeletePreflightResult> {
-  const items = await Promise.all(taskIds.map((id) => getTaskPreflight(db, projects, id)));
+  const items = await Promise.all(taskIds.map((id) => getTaskPreflight(db, projects, catalogs, id)));
   return { tasks: items };
 }

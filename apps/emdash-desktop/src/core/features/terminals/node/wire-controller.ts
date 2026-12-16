@@ -19,6 +19,10 @@ import {
   withAttachedProject,
 } from '@core/features/projects/api/node/attached-project';
 import type { ProjectAttachmentManager } from '@core/features/projects/api/node/project-attachment-manager';
+import {
+  writeSharedFirst,
+  type SharedCatalogResolver,
+} from '@core/features/projects/api/node/shared-catalog';
 import type { TaskSessionLaunchContextResolver } from '@core/features/tasks/api/node/task-session-launch-context';
 import {
   terminalsContract,
@@ -39,6 +43,7 @@ import {
 } from '@core/features/terminals/api/runtime-adapter';
 import { hostFileRefFromNativePath } from '@core/primitives/desktop-runtime/api';
 import { makePtySessionId, parsePtySessionId } from '@core/primitives/pty/api';
+import type { SharedHostWriteError } from '@core/primitives/shared-host/api';
 import type { TelemetryService } from '@core/primitives/telemetry/api/telemetry';
 import { lifecycleScriptNodeIdFromTerminalId, type Terminal } from '@core/primitives/terminals/api';
 import type { AppDb } from '@core/services/app-db/node/db';
@@ -48,6 +53,7 @@ import type { AppSettingsService } from '@core/services/settings/node';
 
 export type CreateTerminalsWireControllerOptions = Readonly<{
   db: AppDb;
+  catalogs: Pick<SharedCatalogResolver, 'forProject'>;
   projects: Pick<ProjectAttachmentManager, 'requireAttached'>;
   runtimes: TerminalsRuntimeBroker;
   sessionLaunchContexts: Pick<TaskSessionLaunchContextResolver, 'resolve'>;
@@ -80,7 +86,8 @@ type TerminalControllerError =
   | TerminalError
   | RuntimeResolveError
   | ProjectAttachmentError
-  | TerminalSliceContextError;
+  | TerminalSliceContextError
+  | SharedHostWriteError;
 
 const DEFAULT_TERMINAL_SIZE = { cols: 80, rows: 24 };
 
@@ -160,23 +167,52 @@ async function createTerminal(
   }
 ): Promise<Result<TerminalCreateResult, TerminalControllerError>> {
   const shell = input.shell ?? (await options.settings.get('terminal')).defaultShell;
-  const [row] = await options.db
-    .insert(terminals)
-    .values({
+  const catalog = await options.catalogs.forProject(input.projectId);
+  if (!catalog.success) return catalog;
+  if (catalog.data) {
+    const shared = await catalog.data.createTerminal({
       id: input.id,
+      createdAt: Date.now(),
       projectId: input.projectId,
       taskId: input.taskId,
       name: input.name,
       shellId: shell,
-      ssh: 0,
-      updatedAt: sql`CURRENT_TIMESTAMP`,
-    })
-    .returning();
+    });
+    if (!shared.success) return shared;
+  }
+  const discard = async () => {
+    await options.db.delete(terminals).where(eq(terminals.id, input.id)).execute();
+    await catalog.data?.remove('terminal', input.id);
+  };
 
-  const terminal = mapTerminalRowToTerminal(row);
+  const insert = options.db.insert(terminals).values({
+    id: input.id,
+    projectId: input.projectId,
+    taskId: input.taskId,
+    name: input.name,
+    shellId: shell,
+    ssh: 0,
+    updatedAt: sql`CURRENT_TIMESTAMP`,
+  });
+  let terminal: Terminal;
+  try {
+    // The host's copy of a shared terminal can be mirrored here before this insert runs.
+    const [row] = await (
+      catalog.data
+        ? insert.onConflictDoUpdate({
+            target: terminals.id,
+            set: { updatedAt: sql`CURRENT_TIMESTAMP` },
+          })
+        : insert
+    ).returning();
+    terminal = mapTerminalRowToTerminal(row);
+  } catch (error) {
+    if (catalog.data) await discard();
+    throw error;
+  }
   const hydrated = await startRuntimeTerminal(options, terminal, input.initialSize, input.viewer);
   if (!hydrated.success) {
-    await options.db.delete(terminals).where(eq(terminals.id, input.id)).execute();
+    await discard();
     return hydrated;
   }
 
@@ -201,6 +237,10 @@ async function deleteTerminal(
   }
 ): Promise<Result<void, TerminalControllerError>> {
   const workspaceId = await resolveWorkspaceIdForTask(options.db, projectId, taskId);
+  const shared = await writeSharedFirst(options.catalogs, projectId, (catalog) =>
+    catalog.remove('terminal', terminalId)
+  );
+  if (!shared.success) return shared;
   await options.db
     .delete(terminals)
     .where(
@@ -237,6 +277,17 @@ async function renameTerminal(
     name: string;
   }
 ): Promise<Result<void, TerminalControllerError>> {
+  const [row] = await options.db
+    .select({ projectId: terminals.projectId })
+    .from(terminals)
+    .where(eq(terminals.id, input.terminalId))
+    .limit(1);
+  if (row) {
+    const shared = await writeSharedFirst(options.catalogs, row.projectId, (catalog) =>
+      catalog.updateTerminal(input.terminalId, { name: input.name })
+    );
+    if (!shared.success) return shared;
+  }
   await options.db
     .update(terminals)
     .set({ name: input.name, updatedAt: sql`CURRENT_TIMESTAMP` })

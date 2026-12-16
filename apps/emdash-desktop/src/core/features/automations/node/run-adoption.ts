@@ -10,6 +10,7 @@ import { conversationWireEvents } from '@core/features/conversations/api/node';
 import { conversationEvents } from '@core/features/conversations/api/node/conversation-events';
 import { createConversationRegistry } from '@core/features/conversations/api/node/registry';
 import { mapConversationRowToConversation } from '@core/features/conversations/api/node/utils';
+import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import type { TaskService } from '@core/features/tasks/api/node/task-service';
 import { mapTaskRowToTask } from '@core/features/tasks/api/node/utils/utils';
 import { createWorkspaceRegistry } from '@core/features/workspaces/api/node/registry';
@@ -19,7 +20,7 @@ import type { AutomationAdoptionError } from '@core/primitives/automations/api';
 import { nativePathFromHost } from '@core/primitives/desktop-runtime/api';
 import { projectHostRef, type Project } from '@core/primitives/projects/api';
 import type { Task } from '@core/primitives/tasks/api';
-import type { AppDb } from '@core/services/app-db/node/db';
+import type { AppDb, DrizzleTx } from '@core/services/app-db/node/db';
 import { appDbPokes } from '@core/services/app-db/node/pokes';
 import { tasks, type ConversationRow, type TaskRow } from '@core/services/app-db/node/schema';
 import {
@@ -44,6 +45,7 @@ const adoptionPromises = new Map<string, Promise<AdoptionResult>>();
 export function adoptRun(
   dependencies: {
     db: AppDb;
+    catalogs: Pick<SharedCatalogResolver, 'forProject'>;
     getProjectById(projectId: string): Promise<Project | undefined>;
     runtime: AutomationRuntimeDependencies;
     taskService: Pick<TaskService, 'notifyTaskCreated'>;
@@ -141,6 +143,11 @@ async function adoptRunOnce(
     const concurrentAdoption = await findAdoptedTask(dependencies.db, runId);
     if (concurrentAdoption) return ok(concurrentAdoption);
 
+    const catalog = await dependencies.catalogs.forProject(projectId);
+    if (!catalog.success) {
+      return err({ type: 'adoption-unavailable', message: catalog.error.message });
+    }
+
     const registry = createWorkspaceRegistry(dependencies.db);
     const resolvedWorkspace = await client.workspaceRegistry.createWorkspace({
       workspaceId: runId,
@@ -178,36 +185,78 @@ async function adoptRunOnce(
       conversationInsert
     );
 
+    if (catalog.data) {
+      const now = Date.now();
+      const shared = await catalog.data.createTask({
+        id: taskId,
+        createdAt: now,
+        projectId,
+        name: runtimeRun.data.generatedName,
+        status: 'in_progress',
+        statusChangedAt: now,
+        isPinned: false,
+        archivedAt: null,
+        linkedIssue: null,
+        workspaceId,
+        type: 'automation-run',
+        automationRunId: runtimeRun.data.id,
+        conversationLinks: conversationInsert
+          ? [
+              {
+                conversationId: conversationInsert.id,
+                projectId,
+                taskId,
+                isInitialConversation: true,
+              },
+            ]
+          : [],
+      });
+      if (!shared.success) {
+        return err({ type: 'adoption-unavailable', message: shared.error.message });
+      }
+    }
+
     let taskRow!: TaskRow;
     let conversationRow: ConversationRow | undefined;
     let created = false;
-    dependencies.db.transaction((tx) => {
+    const commit = (tx: DrizzleTx) => {
       const concurrentTask = tx
         .select()
         .from(tasks)
         .where(and(eq(tasks.automationRunId, runId), isNull(tasks.deletedAt)))
         .limit(1)
         .get();
-      if (concurrentTask) {
+      // A row with our own id is the host's copy of this task, mirrored before this insert.
+      if (concurrentTask && concurrentTask.id !== taskId) {
         taskRow = concurrentTask;
         return;
       }
 
-      [taskRow] = tx
-        .insert(tasks)
-        .values({
-          id: taskId,
-          projectId,
-          name: runtimeRun.data.generatedName,
-          status: 'in_progress',
-          workspaceId,
-          taskBranch: runtimeRun.data.branchName,
-          type: 'automation-run',
-          automationRunId: runtimeRun.data.id,
-          updatedAt: sql`CURRENT_TIMESTAMP`,
-          statusChangedAt: sql`CURRENT_TIMESTAMP`,
-          lastInteractedAt: sql`CURRENT_TIMESTAMP`,
-        })
+      const insert = tx.insert(tasks).values({
+        id: taskId,
+        projectId,
+        name: runtimeRun.data.generatedName,
+        status: 'in_progress',
+        workspaceId,
+        taskBranch: runtimeRun.data.branchName,
+        type: 'automation-run',
+        automationRunId: runtimeRun.data.id,
+        updatedAt: sql`CURRENT_TIMESTAMP`,
+        statusChangedAt: sql`CURRENT_TIMESTAMP`,
+        lastInteractedAt: sql`CURRENT_TIMESTAMP`,
+      });
+      [taskRow] = (
+        catalog.data
+          ? insert.onConflictDoUpdate({
+              target: tasks.id,
+              set: {
+                workspaceId,
+                taskBranch: runtimeRun.data.branchName,
+                lastInteractedAt: sql`CURRENT_TIMESTAMP`,
+              },
+            })
+          : insert
+      )
         .returning()
         .all();
       created = true;
@@ -237,7 +286,15 @@ async function adoptRunOnce(
           );
         }
       }
-    });
+    };
+    try {
+      dependencies.db.transaction(commit);
+    } catch (error) {
+      if (catalog.data) await catalog.data.remove('task', taskId);
+      throw error;
+    }
+    // Another adoption of this run won locally; the record made above would be its duplicate.
+    if (catalog.data && !created) await catalog.data.remove('task', taskId);
 
     const task: Task = mapTaskRowToTask(taskRow, [], {}, automationRunMetaForRun(runtimeRun.data));
     if (created) dependencies.taskService.notifyTaskCreated(task, taskParams);

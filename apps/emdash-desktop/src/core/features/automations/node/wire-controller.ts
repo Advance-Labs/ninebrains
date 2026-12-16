@@ -8,6 +8,7 @@ import {
   resolveAutomationRuntimeClient,
   type AutomationRuntimeDependencies,
 } from '@core/features/automations/node/runtime-client-resolver';
+import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import type { TaskService } from '@core/features/tasks/api/node/task-service';
 import type { AutomationDefinitionError } from '@core/primitives/automations/api';
 import type { Project } from '@core/primitives/projects/api';
@@ -17,6 +18,7 @@ import { automationsContract } from '../api';
 
 export function createAutomationsWireController(options: {
   db: AppDb;
+  catalogs: Pick<SharedCatalogResolver, 'forProject'>;
   getProjectById(projectId: string): Promise<Project | undefined>;
   logger: Logger;
   runtime: AutomationRuntimeDependencies;
