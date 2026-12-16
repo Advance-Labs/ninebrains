@@ -1,6 +1,7 @@
 # Plan: one shared host, several computers (and later a phone)
 
-**Status: in progress.** On 2026-12-16 the user asked for the full build and delegated the open
+**Status: built, not released.** See [`STATUS.md`](STATUS.md) for what was checked and what was not.
+On 2026-12-16 the user asked for the full build and delegated the open
 decisions below. They have not reviewed them one by one, so treat each as reversible.
 
 Written 2026-12-16 against `main` at `578fe5357`.

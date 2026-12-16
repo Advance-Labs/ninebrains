@@ -1,37 +1,46 @@
 # Build status
 
-Paused 2026-12-16 when the usage limit was reached. Integration branch: `ninebrains/sync-gjlth`.
-Nothing is pushed or published, and Zephyr has not been touched.
+Built and merged on `ninebrains/sync-gjlth`, 2026-12-16. Nothing is pushed, published or merged to
+`main`, and Zephyr has not been touched. The phone client (lane M) is held.
 
-| Lane | State | Where |
+## Checked
+
+Against `origin/main` at `578fe5357`. Commits after the one named changed no code the check covers.
+
+| Check | Commit | Result |
 |---|---|---|
-| C0 contracts, A host, B catalog storage, G SSH trust | Merged. Each lane ran its own tests; the combined branch has not been tested | integration branch |
-| C desktop sync | **Unfinished**, stopped mid-edit | `shared-host/c`, `C:\Users\krawc\nb-sh\c` |
-| D shared sessions, host | **Unfinished**, was about to test on Linux | `shared-host/d`, `C:\Users\krawc\nb-sh\d` |
-| E shared sessions, app | **Unfinished**, was checking its build | `shared-host/e`, `C:\Users\krawc\nb-sh\e` |
-| F operations | **Unfinished**, project operations not started | `shared-host/f`, `C:\Users\krawc\nb-sh\f` |
-| I integration, reviewers, R release | Not started | |
-| M phone | Held | |
+| Scenarios X1 to X12, two desktops on one real server (Linux) | `b293b7d2e` | 20/20 in 3 runs; 20/20 in 2 runs through real OpenSSH |
+| X4 with both desktops away for 330 s, real OpenSSH | `98babc745` | pass |
+| `origin/main` desktop code against the new server | `98babc745` | pass |
+| Desktop suites except browser (Windows) | `197f9a5d4` | every failure is also on `main` |
+| Desktop browser project, 3 runs | `28c185a1f` | 2 clean; 3 timeouts in the first, also seen on `main` |
+| `packages/wire`, `packages/core` (Windows) | `28c185a1f` | wire clean; core has 5 failures not in main's run, in code this branch does not change |
+| `workspace-server` | `98babc745` (Linux), `197f9a5d4` (Windows) | Linux clean; Windows has the same 8 failures as `main` |
+| Typecheck, lint | `197f9a5d4` | typecheck clean; lint has the same 6 Windows failures as `main` |
 
-The last commit on C, D, E and F is an unverified WIP snapshot. Review it before building on it.
+The desktops in the two-desktop suite run the real main-process code, but React, the DOM renderer,
+local workers and view state are stubbed.
 
-## To resume
+## Not checked
 
-1. Re-dispatch C, D, E and F with their briefs, in their existing worktrees, starting from the WIP.
-   F needs C's gateway composition point and hide-project function.
-2. Merge each with `sh /c/Users/krawc/nb-sh/merge.sh <lane>`. It renumbers the patch log and stops
-   on any other conflict.
-3. Run lane I, then the three reviewers on one revision.
+- X13 and X14, and anything else on Zephyr or a Mac.
+- The `shared-host` CI job and the release workflow on GitHub. That CI job skips X9 and X12, because
+  it has no server build from before protocol 9.1.
+- Keep-alive before Windows sign-in, lingering at boot, Tailscale inside WSL, arm64 builds.
+- By a person: readability of scaled sessions, pasting real screenshots, IME input.
 
-## Carry forward
+## Known limits
 
-- A damaged catalog stops the whole server. `start` gives up after 5 seconds, before the catalog
-  worker's 10 seconds of retries end, so the real reason appears only in the daemon log.
-- `connectedClients` counts sockets, not computers.
-- Unknown SSH jump hosts are now trusted on first use; before, they were refused. Review this.
-- `ssh2` socket forwarding into WSL was denied by a non-root test `sshd`. Prove it against a normal
-  `sshd` before relying on it.
-- The complete packaged server has not been run with the catalog's SQLite storage.
-- Server canary releases could push desktop updates out of the updater's 10-release window.
-- Database tests need `better-sqlite3` for Node ABI 137. Delete the old `.node` file first, because
-  pnpm hardlinks it from a shared store.
+- **Leftover worktree.** `deleteTask.ts` decides whether another task uses a worktree from this
+  computer's own copy. If the other computer deleted its task moments earlier, "delete worktree"
+  skips the removal without saying so. Nothing is lost. A fix could let the host decide.
+- **Lost reply while creating a task with a new worktree.** Other computers see the task but cannot
+  open it until the computer that created it has reconnected and opened it.
+- A damaged catalog stops the whole server, and nothing backs it up automatically. `start` gives up
+  before the catalog worker's retries end, so the real reason is only in the daemon log.
+- `connectedClients` counts connections, not computers.
+- A jump host that OpenSSH resolves but nobody has trusted is trusted on first use. One that cannot
+  be resolved needs a trusted key.
+- Server canary releases could push desktop releases out of the updater's 10-release window.
+- Restore limits are in [ADR 0009](../../../docs/adr/0009-host-catalog-owns-shared-user-data.md)
+  and `docs/zephyr-host.md`.
