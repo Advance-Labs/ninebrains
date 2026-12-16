@@ -190,7 +190,7 @@ async function pasteLocalClipboardImage(
 
 /** The session's control if its host takes part in sharing; undefined means: behave locally. */
 function getSharedControl(pty: FrontendPty): SessionControl | undefined {
-  return undefined;
+  return pty.control?.isShared ? pty.control : undefined;
 }
 
 const PtyPaneInner = forwardRef<{ focus: () => void }, Props>(
