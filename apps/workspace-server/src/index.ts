@@ -10,6 +10,15 @@ import {
 } from './config';
 import { daemonPaths } from './daemon/paths';
 import { removePidFile, writePidFile } from './daemon/pid-file';
+import {
+  describeServiceState,
+  installService,
+  isServiceManaged,
+  serviceStatus,
+  startService,
+  stopService,
+  uninstallService,
+} from './daemon/service';
 import { startDaemon } from './daemon/start';
 import { statusDaemon } from './daemon/status';
 import { stopDaemon } from './daemon/stop';
@@ -42,6 +51,9 @@ async function main(): Promise<void> {
       break;
     case 'status':
       await runStatus(config.data);
+      break;
+    case 'service':
+      await runService(config.data);
       break;
   }
 }
@@ -98,6 +110,15 @@ async function serve(config: WorkspaceServerConfig, logger: Logger): Promise<Dis
 
 async function runStart(config: WorkspaceServerConfig): Promise<void> {
   if (config.serve.kind !== 'socket') throw new Error('start only supports socket mode');
+  const options = { socketPath: config.serve.path };
+  if (await isServiceManaged(options)) {
+    const service = await startService(options);
+    if (!service.success) throw new Error(service.error.message);
+    process.stdout.write(
+      `workspace-server service ${service.data.status} at ${service.data.socketPath}\n`
+    );
+    return;
+  }
   const result = await startDaemon({ socketPath: config.serve.path });
   if (!result.success) throw new Error(result.error.message);
   process.stdout.write(
@@ -107,6 +128,16 @@ async function runStart(config: WorkspaceServerConfig): Promise<void> {
 
 async function runStop(config: WorkspaceServerConfig): Promise<void> {
   if (config.serve.kind !== 'socket') throw new Error('stop only supports socket mode');
+  const options = { socketPath: config.serve.path };
+  if (await isServiceManaged(options)) {
+    const service = await stopService(options);
+    if (!service.success) throw new Error(service.error.message);
+    process.stdout.write(
+      `workspace-server service ${service.data.status === 'stopped' ? 'stopped' : 'not running'} ` +
+        `at ${service.data.socketPath}\n`
+    );
+    return;
+  }
   const result = await stopDaemon({ socketPath: config.serve.path });
   if (!result.success) throw new Error(result.error.message);
   process.stdout.write(
@@ -118,18 +149,72 @@ async function runStop(config: WorkspaceServerConfig): Promise<void> {
 
 async function runStatus(config: WorkspaceServerConfig): Promise<void> {
   if (config.serve.kind !== 'socket') throw new Error('status only supports socket mode');
+  const options = { socketPath: config.serve.path };
+  const service = (await isServiceManaged(options))
+    ? await describeServiceState(options)
+    : undefined;
+  // The exit code follows health alone: the desktop reads it, and only a healthy server is usable.
   const result = await statusDaemon(config.serve.path);
+  const suffix = service === undefined ? '' : ` [${service}]`;
   if (!result.success) {
     process.stderr.write(
-      `workspace-server daemon ${result.error.type} at ${result.error.paths.socketPath}: ${result.error.message}\n`
+      `workspace-server daemon ${result.error.type} at ${result.error.paths.socketPath}: ${result.error.message}${suffix}\n`
     );
     process.exitCode = 1;
     return;
   }
   process.stdout.write(
     `workspace-server daemon running at ${result.data.paths.socketPath} ` +
-      `(version ${result.data.health.version}, uptime ${result.data.health.uptimeMs}ms)\n`
+      `(version ${result.data.health.version}, uptime ${result.data.health.uptimeMs}ms)${suffix}\n`
   );
+}
+
+async function runService(config: WorkspaceServerConfig): Promise<void> {
+  if (config.serve.kind !== 'socket') throw new Error('service only supports socket mode');
+  const options = { socketPath: config.serve.path, appVersion: config.appVersion };
+  switch (config.serviceAction) {
+    case 'install': {
+      const result = await installService(options);
+      if (!result.success) throw new Error(result.error.message);
+      process.stdout.write(
+        `workspace-server service ${result.data.change} at ${result.data.socketPath} ` +
+          `(version ${result.data.health.version})\nunit: ${result.data.unitPath}\n`
+      );
+      if (result.data.lingerCommand !== undefined) {
+        process.stderr.write(
+          'The service will stop when you log out and will not start at boot until lingering is ' +
+            `enabled. Run:\n  ${result.data.lingerCommand}\n`
+        );
+      }
+      return;
+    }
+    case 'uninstall': {
+      const result = await uninstallService(options);
+      if (!result.success) throw new Error(result.error.message);
+      process.stdout.write(`workspace-server service ${result.data.status}\n`);
+      return;
+    }
+    case 'status': {
+      const result = await serviceStatus(options);
+      if (!result.success) throw new Error(result.error.message);
+      const { health } = result.data;
+      process.stdout.write(
+        [
+          `unit: ${result.data.installed ? result.data.unitPath : 'not installed'}`,
+          `enabled: ${result.data.enabled}`,
+          `active: ${result.data.active}`,
+          `starts at boot: ${result.data.lingering ? 'yes' : 'no (lingering is off)'}`,
+          `socket: ${result.data.socketPath}`,
+          `health: ${health === undefined ? 'no answer' : `ok (version ${health.version})`}`,
+          '',
+        ].join('\n')
+      );
+      if (result.data.active !== 'active' || health === undefined) process.exitCode = 1;
+      return;
+    }
+    case undefined:
+      throw new Error('service requires an action');
+  }
 }
 
 function installSignalHandlers(active: Disposable): void {

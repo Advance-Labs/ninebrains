@@ -4,12 +4,17 @@ import { z } from 'zod';
 
 const WORKSPACE_SERVER_ENV_PREFIX = 'EMDASH_WS_';
 const DEFAULT_ENV_FILES = ['.env'];
-const workspaceServerCommands = ['serve', 'start', 'stop', 'status'] as const;
+const workspaceServerCommands = ['serve', 'start', 'stop', 'status', 'service'] as const;
+const serviceActions = ['install', 'uninstall', 'status'] as const;
 
 export type WorkspaceServerCommand = (typeof workspaceServerCommands)[number];
 
+export type ServiceAction = (typeof serviceActions)[number];
+
 export type WorkspaceServerConfig = {
   command: WorkspaceServerCommand;
+  /** Set only for the `service` command. */
+  serviceAction?: ServiceAction;
   appVersion: string;
   serve: { kind: 'stdio' } | { kind: 'socket'; path: string | undefined };
 };
@@ -17,6 +22,7 @@ export type WorkspaceServerConfig = {
 export const workspaceServerRawConfigSchema = z
   .object({
     command: z.enum(workspaceServerCommands).default('serve'),
+    serviceAction: z.enum(serviceActions).optional(),
     mode: z.enum(['stdio', 'socket']).optional(),
     socketPath: z.string().trim().min(1, 'Socket path cannot be empty').optional(),
     appVersion: z.string().trim().min(1, 'App version cannot be empty').default('0.0.0'),
@@ -26,6 +32,7 @@ export const workspaceServerRawConfigSchema = z
 
     return {
       command: config.command,
+      ...(config.serviceAction === undefined ? {} : { serviceAction: config.serviceAction }),
       appVersion: config.appVersion,
       serve:
         mode === 'socket'
@@ -55,6 +62,7 @@ export function loadWorkspaceServerConfig(
     envPrefix: WORKSPACE_SERVER_ENV_PREFIX,
     defaults: {
       command: command.data.command,
+      serviceAction: command.data.serviceAction,
       mode: command.data.command === 'serve' ? undefined : 'socket',
       appVersion: nonEmpty(env['npm_package_version']),
     },
@@ -107,10 +115,29 @@ function nonEmpty(value: string | undefined): string | undefined {
 
 function parseCommand(
   argv: string[]
-): Result<{ command: WorkspaceServerCommand; argv: string[] }, WorkspaceServerConfigError> {
+): Result<
+  { command: WorkspaceServerCommand; serviceAction?: ServiceAction; argv: string[] },
+  WorkspaceServerConfigError
+> {
   const [first, ...rest] = argv;
   if (first === undefined || first.startsWith('--')) {
     return { success: true, data: { command: 'serve', argv } };
+  }
+  if (first === 'service') {
+    const [action, ...serviceArgv] = rest;
+    if (action === undefined || !isServiceAction(action)) {
+      return {
+        success: false,
+        error: {
+          type: 'args',
+          message: `service requires one of: ${serviceActions.join(', ')}`,
+        },
+      };
+    }
+    return {
+      success: true,
+      data: { command: 'service', serviceAction: action, argv: serviceArgv },
+    };
   }
   if (isWorkspaceServerCommand(first)) {
     return { success: true, data: { command: first, argv: rest } };
@@ -126,4 +153,8 @@ function parseCommand(
 
 function isWorkspaceServerCommand(value: string): value is WorkspaceServerCommand {
   return (workspaceServerCommands as readonly string[]).includes(value);
+}
+
+function isServiceAction(value: string): value is ServiceAction {
+  return (serviceActions as readonly string[]).includes(value);
 }
