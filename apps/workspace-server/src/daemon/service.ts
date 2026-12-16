@@ -4,6 +4,7 @@ import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises
 import { homedir, userInfo } from 'node:os';
 import { dirname } from 'node:path';
 import { err, ok, type Result } from '@emdash/shared';
+import { startFailureReason } from './failure-reason';
 import { daemonPaths, managedLauncherPath } from './paths';
 import { probeDaemon, type DaemonHealth } from './probe';
 import { stopDaemon } from './stop';
@@ -324,6 +325,7 @@ async function enableLinger(context: ServiceContext): Promise<string | undefined
 }
 
 async function waitForHealth(context: ServiceContext): Promise<Result<DaemonHealth, ServiceError>> {
+  const since = Math.floor(Date.now() / 1000);
   const attempts = Math.max(1, Math.ceil(context.timeoutMs / context.retryMs));
   let message = '';
   for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -335,9 +337,22 @@ async function waitForHealth(context: ServiceContext): Promise<Result<DaemonHeal
   return err({
     type: 'timeout',
     message:
-      `The service started but did not answer health: ${message}. ` +
+      `The service started but did not answer health: ` +
+      `${(await journalReason(context, since)) ?? message}. ` +
       `See journalctl --user -u ${SERVICE_UNIT_NAME}`,
   });
+}
+
+/** Why the service failed, if its journal since `since` (Unix seconds) says so. */
+async function journalReason(context: ServiceContext, since: number): Promise<string | undefined> {
+  const journal = await context.run('journalctl', [
+    '--user',
+    `--unit=${SERVICE_UNIT_NAME}`,
+    '--output=cat',
+    '--lines=200',
+    `--since=@${since}`,
+  ]);
+  return journal.exitCode === 0 ? startFailureReason(journal.stdout) : undefined;
 }
 
 async function readUnit(unitPath: string): Promise<string | undefined> {

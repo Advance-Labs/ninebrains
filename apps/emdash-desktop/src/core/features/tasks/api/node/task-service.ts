@@ -422,7 +422,7 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
       });
     }
     const [task] = await this.dependencies.db
-      .select({ projectId: tasks.projectId })
+      .select({ id: tasks.id, projectId: tasks.projectId })
       .from(tasks)
       .where(and(eq(tasks.workspaceId, workspaceRow.id), isNull(tasks.deletedAt)))
       .limit(1);
@@ -447,9 +447,14 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
       const removed = await attached.data.workspaceRegistry.deleteWorktree({
         workspaceId,
         deleteBranch: false,
+        exceptTaskId: task.id,
       });
       if (!removed.success) {
-        return err({ type: 'delete-failed', message: `Removal failed (${removed.error.type}).` });
+        const { error } = removed;
+        return err({
+          type: 'delete-failed',
+          message: isWorktreeInUse(error) ? error.message : `Removal failed (${error.type}).`,
+        });
       }
     }
     const replayed = await this.replayWorktreeCreation(workspaceRow, attached.data);

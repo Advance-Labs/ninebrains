@@ -316,6 +316,15 @@ export class WorkspaceRegistry {
       .run().changes;
   }
 
+  /** Withdraws a pending deletion: the host refused it, so the workspace stays in use. */
+  clearTombstone(id: string): number {
+    return this.source()
+      .update(workspaces)
+      .set({ deletionTombstone: null, updatedAt: this.now() })
+      .where(and(eq(workspaces.id, id), liveWorkspaces()))
+      .run().changes;
+  }
+
   /**
    * The durable half of the Retry affordance (ADR 0006): advances the tombstone's
    * attempt epoch on the row itself, so the recorded terminal stop from the previous

@@ -152,7 +152,10 @@ describe('tasks on a shared host', () => {
             terminalSessionIds: [],
             tmuxSessionIdentities: [],
           }),
-          killAcp: vi.fn(async () => void order.push('sessions')),
+          killAcp: vi.fn(
+            async () =>
+              void order.push(record() ? 'sessions-before-record' : 'sessions-after-record')
+          ),
           killTerminals: async () => {},
         },
         getMementosRuntimeClient: async () =>
@@ -163,12 +166,12 @@ describe('tasks on a shared host', () => {
       return { dependencies, deleteWorktree, order };
     }
 
-    it('stops sessions, removes the worktree, then the host record and the row', async () => {
+    it('removes the host record, then stops sessions and removes the worktree', async () => {
       shared.seedWorktree('ws-1', { owned: true });
       await shared.seedTask('task-1', 'ws-1');
       const { dependencies, order } = deletion();
       expect((await deleteTask(dependencies, { taskId: 'task-1' })).success).toBe(true);
-      expect(order).toEqual(['sessions', 'worktree-before-record']);
+      expect(order).toEqual(['sessions-after-record', 'worktree-after-record']);
       expect(record()).toBeUndefined();
       expect(row()).toBeUndefined();
     });
@@ -204,12 +207,13 @@ describe('tasks on a shared host', () => {
       expect(row()).toBeDefined();
     });
 
-    it('keeps the task for a retry when the host record cannot be removed', async () => {
+    it('stops nothing and keeps the task when the host record cannot be removed', async () => {
       shared.seedWorktree('ws-1', { owned: true });
       await shared.seedTask('task-1', 'ws-1');
-      const { dependencies } = deletion();
+      const { dependencies, order } = deletion();
       shared.gateway.failNext({ type: 'host-unreachable' });
       expect((await deleteTask(dependencies, { taskId: 'task-1' })).success).toBe(false);
+      expect(order).toEqual([]);
       expect(row()).toBeDefined();
       expect((await deleteTask(dependencies, { taskId: 'task-1' })).success).toBe(true);
       expect(record()).toBeUndefined();

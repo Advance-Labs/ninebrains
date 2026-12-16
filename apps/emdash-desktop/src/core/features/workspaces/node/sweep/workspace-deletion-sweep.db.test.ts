@@ -135,6 +135,26 @@ describe('workspace deletion sweep (integration)', () => {
     expect(hostVerbs.deleteWorktree).toHaveBeenCalledTimes(1);
   });
 
+  it('gives the workspace back when the host says a task still uses it', async () => {
+    seedTombstonedWorktree('wt-1', { deleteConversations: true });
+    hostVerbs.deleteWorktree.mockResolvedValue({
+      success: false,
+      error: {
+        type: 'remove-failed',
+        stage: 'in-use',
+        class: 'terminal',
+        message: 'In use',
+      } as never,
+    });
+    const service = createService();
+    service.attachHost(LOCAL_HOST_REF);
+
+    const registry = createWorkspaceRegistry(fixture.db);
+    await vi.waitFor(() => expect(registry.getLive('wt-1')?.deletionTombstone).toBeNull());
+    await service.sweepHost(LOCAL_HOST_REF);
+    expect(hostVerbs.deleteWorktree).toHaveBeenCalledTimes(1);
+  });
+
   it('routes directory tombstones through deleteWorkspace', async () => {
     seedTombstonedWorktree('dir-1', { kind: 'directory' });
     const service = createService();
