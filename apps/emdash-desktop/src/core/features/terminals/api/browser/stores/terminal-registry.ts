@@ -15,7 +15,7 @@ export class TerminalRegistry {
       projectId,
       taskId,
       getProjectHostAccess(projectId),
-      getProjectSshConnectionId(projectId) !== undefined
+      getProjectSshConnectionId(projectId)
     );
     this.entries.set(taskId, store);
     return store;

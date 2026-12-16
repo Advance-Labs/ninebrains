@@ -80,6 +80,8 @@ export interface SessionControlOptions {
   viewer?: () => Promise<SessionViewer>;
   onTakeControlFailed?: (hadInput: boolean) => void;
   onInputDropped?: (reason: InputDropReason) => void;
+  /** Asks the host again who is in control. */
+  retry?: () => void;
 }
 
 /**
@@ -91,6 +93,13 @@ export class SessionControl {
   /** The latest record. While `waiting` it may be out of date; only its size is still used. */
   private published: PublishedSession | null = null;
   private hostUnsupported = false;
+  /** `startedAt` of the process that ended last, to recognise its record when it is repeated. */
+  private endedAt: number | null = null;
+  /** This app asked for a start whose process has not shown up yet. */
+  private expectedStart: object | null = null;
+  private expectTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Finding out who is in control takes suspiciously long, or failed. */
+  private stalled = false;
   private viewer: SessionViewer | null = null;
   private viewerRequest: 'idle' | 'requested' | 'failed' = 'idle';
   /** Set between a successful takeover and the host publishing it. */
@@ -118,9 +127,10 @@ export class SessionControl {
   constructor(private readonly options: SessionControlOptions) {
     makeObservable<
       SessionControl,
-      'phase' | 'published' | 'hostUnsupported' | 'viewer' | 'claimedFrom'
+      'phase' | 'published' | 'hostUnsupported' | 'stalled' | 'viewer' | 'claimedFrom'
     >(this, {
       phase: observable,
+      stalled: observable,
       published: observable.ref,
       hostUnsupported: observable,
       viewer: observable.ref,
@@ -130,11 +140,14 @@ export class SessionControl {
       takingControl: observable,
       role: computed,
       isShared: computed,
+      cannotTell: computed,
       followsPane: computed,
       controllerLabel: computed,
       publishedSize: computed.struct,
       update: action,
       disconnected: action,
+      setStalled: action,
+      expectStart: action,
       setVisible: action,
     });
   }
@@ -172,6 +185,11 @@ export class SessionControl {
     }
   }
 
+  /** Input is refused because it is not known who is in control, and may stay so without help. */
+  get cannotTell(): boolean {
+    return this.stalled && this.role === 'unknown' && this.phase !== 'ended';
+  }
+
   /** The other computer's name while it is in control. */
   get controllerLabel(): string | null {
     return this.role === 'viewer' ? (this.published?.controller?.label ?? null) : null;
@@ -199,11 +217,11 @@ export class SessionControl {
   update(session: PublishedSession | undefined): void {
     if (this.disposed) return;
     if (!session) {
-      if (this.published) this.end();
+      if (this.published) this.end(this.published.startedAt);
       return;
     }
     if (session.status === 'exited') {
-      this.end();
+      this.end(session.startedAt);
       return;
     }
     if (session.status === 'starting') {
@@ -211,10 +229,12 @@ export class SessionControl {
       if (this.phase !== 'waiting' || this.published) this.forget('not-running');
       this.phase = 'waiting';
       this.published = null;
+      this.startSeen();
       return;
     }
     const previous = this.published;
     if (previous && previous.startedAt !== session.startedAt) this.forget('not-running');
+    if (previous?.startedAt !== session.startedAt) this.startSeen();
     this.phase = 'running';
     const supported = session.controller !== undefined;
     this.hostUnsupported = !supported;
@@ -249,6 +269,38 @@ export class SessionControl {
     this.forget('disconnected');
     this.phase = 'waiting';
     this.hostUnsupported = false; // the server may be another version when it returns
+  }
+
+  /**
+   * This app asked the host to start the session, which does nothing if it is running. Until the
+   * new process shows up, input waits for it instead of being refused because the last one ended.
+   */
+  expectStart(start: Promise<unknown>): void {
+    if (this.disposed || !this.isShared) return;
+    clearTimeout(this.expectTimer);
+    const expected = {};
+    this.expectedStart = expected;
+    if (this.phase === 'ended') this.phase = 'waiting';
+    const giveUp = () => {
+      if (this.expectedStart !== expected) return;
+      this.startSeen();
+      const endedAt = this.endedAt;
+      if (this.phase === 'waiting' && !this.published && endedAt !== null) {
+        runInAction(() => this.end(endedAt));
+      }
+    };
+    start.then(() => {
+      if (this.expectedStart === expected) this.expectTimer = setTimeout(giveUp, MAX_HELD_MS);
+    }, giveUp);
+  }
+
+  setStalled(stalled: boolean): void {
+    if (!this.disposed) this.stalled = stalled;
+  }
+
+  retryControl(): void {
+    if (this.viewerRequest === 'failed') this.requestViewer();
+    this.options.retry?.();
   }
 
   /** The host is known not to support control, without a record for this session. */
@@ -383,6 +435,7 @@ export class SessionControl {
 
   dispose(): void {
     runInAction(() => this.forget(null));
+    this.startSeen();
     this.disposed = true;
   }
 
@@ -400,8 +453,14 @@ export class SessionControl {
     if (this.pending || this.heldTimer !== undefined) return;
     this.heldTimer = setTimeout(() => {
       this.heldTimer = undefined;
-      if (this.role === 'unknown') this.refuse('unknown');
-      else this.settle();
+      if (this.role !== 'unknown') {
+        this.settle();
+        return;
+      }
+      this.refuse('unknown');
+      runInAction(() => {
+        this.stalled = true;
+      });
     }, MAX_HELD_MS);
   }
 
@@ -427,10 +486,24 @@ export class SessionControl {
     (this.options.onInputDropped ?? notifyInputDropped)(reason);
   }
 
-  private end(): void {
-    this.forget('not-running');
-    this.phase = 'ended';
+  private end(startedAt: number): void {
+    let ended = true;
+    if (this.expectedStart) {
+      // The process before the one that was asked for, unless another end was already known.
+      if (startedAt === this.endedAt) return;
+      ended = this.endedAt !== null && this.phase === 'waiting' && !this.published;
+    }
+    // Without a record, anything held was typed after the start was asked for.
+    if (ended || this.published) this.forget('not-running');
+    if (ended) this.startSeen();
+    this.endedAt = startedAt;
     this.published = null;
+    this.phase = ended ? 'ended' : 'waiting';
+  }
+
+  private startSeen(): void {
+    clearTimeout(this.expectTimer);
+    this.expectedStart = null;
   }
 
   /**
@@ -463,6 +536,7 @@ export class SessionControl {
   private settle(): void {
     if (!this.pending && this.role !== 'unknown') {
       this.refusing = null;
+      if (this.stalled) this.setStalled(false);
       if (this.role === 'controller' || !this.isShared) this.sendHeld();
       else if (this.held.length > 0) void this.takeControl();
     }
