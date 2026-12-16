@@ -1,12 +1,22 @@
 import { err, ok, type Result } from '@emdash/shared';
-import { createScope, type Scope } from '@emdash/shared/concurrency';
+import { createScope, KeyedMutex, type Scope } from '@emdash/shared/concurrency';
 import { noopLogger, type Logger } from '@emdash/shared/logger';
 import { systemClock, type Clock } from '@emdash/shared/scheduling';
 import { LiveLogSource } from '@emdash/wire/live';
 import { type LeasedLiveModelProvider, type LiveSource } from '@emdash/wire/rpc';
 import { cell, expose, peek, type Cell } from '@emdash/wire/state';
+import { z } from 'zod';
 import type { IExecutionContext } from '#primitives/exec/api';
-import { resourceKeyFromFileRef, type HostFileRef } from '#primitives/path/api';
+import type { KeyValueStore } from '#primitives/kv/api';
+import { resourceKeyFromFileRef } from '#primitives/path/api';
+import {
+  claimControl,
+  decideResize,
+  type SessionController,
+  type SessionImageUploadError,
+  type SessionImageUploadResult,
+  type SessionViewer,
+} from '#primitives/session-control/api';
 import type {
   ResolvedShellProfile,
   TerminalShellAvailability,
@@ -14,6 +24,9 @@ import type {
   TerminalShellResolver,
 } from '#primitives/terminal-shell/api';
 import {
+  terminalKeySchema,
+  terminalSessionKey,
+  terminalSizeSchema,
   terminalsContract,
   type KillTmuxSessionsInput,
   type ShellAvailabilityFailedError,
@@ -25,6 +38,8 @@ import {
   type TerminalRuntimeError,
   type TerminalSessionState,
   type TerminalStartFailedError,
+  type TerminalTakeControlError,
+  type TerminalTakeControlInput,
 } from '#runtimes/terminals/api';
 import {
   wireTerminalUrlDetector,
@@ -33,10 +48,13 @@ import {
 } from '#services/preview-detection/node';
 import {
   buildTerminalEnv,
+  findTmuxSessionNames,
   findTmuxSessionNamesByIdentity,
   killTmuxSession,
   makeLegacyTmuxSessionName,
   makeTmuxSessionName,
+  requestedTmuxIdentities,
+  tmuxSessionIdentity,
   findLegacyDefaultSocketSessions,
   type PtyExitInfo,
   resolveTmuxSession,
@@ -46,7 +64,9 @@ import {
   PtyRegistry,
   type PtySession,
   type PtySpawner,
+  type TmuxSessionQuery,
 } from '#services/pty/api';
+import type { SessionImageFile, SessionImageStore } from '#services/session-images/node';
 import type {
   ActivityFields,
   DeactivationCause,
@@ -68,6 +88,21 @@ type InteractiveTerminalConfig = {
   spec: StartTerminalSpec;
 };
 
+type OutputLog = { source: LiveLogSource; subscribers: number };
+
+/**
+ * A tmux shell that can outlive this process. Holds no environment: that may contain secrets,
+ * and the shell already has it.
+ */
+const survivingShellSchema = z.object({
+  key: terminalKeySchema,
+  cwd: z.string().min(1),
+  ...terminalSizeSchema.shape,
+});
+
+/** Thrown when a shell was to be reattached and tmux no longer has it. */
+class ShellGoneError extends Error {}
+
 type PreviewOutputSource = {
   emitData(chunk: string): void;
   emitExit(): void;
@@ -86,6 +121,18 @@ export type TerminalsRuntimeOptions = {
   shellResolver?: TerminalShellResolver;
   createShellResolver?: (env: UserShellEnv) => TerminalShellResolver;
   logger?: Logger;
+  /**
+   * Several desktops share this host, so one viewer at a time owns a terminal's size. Off for
+   * the desktop's own worker, which then publishes no `controller` at all.
+   */
+  sessionControl?: boolean;
+  /** Where pasted images go. Absent: uploads are refused. */
+  images?: SessionImageStore;
+  /**
+   * Remembers tmux shells across restarts of this process, so `restore` can list them again.
+   * Without it a shell nobody reopens would be invisible to workspace teardown and never end.
+   */
+  survivors?: KeyValueStore;
 };
 
 export type TerminalsRuntimeLifecycleOptions = {
@@ -118,11 +165,18 @@ export class TerminalsRuntime {
   private readonly createShellResolver: ((env: UserShellEnv) => TerminalShellResolver) | undefined;
   private readonly logger: Logger;
   private readonly lifecycle: SessionLifecycle;
-  private readonly logs = new Map<string, LiveLogSource>();
+  private readonly logs = new Map<string, OutputLog>();
   private readonly sessionKeys = new Map<string, TerminalKey>();
   private readonly interactiveConfigs = new Map<string, InteractiveTerminalConfig>();
   private readonly startCounts = new Map<string, number>();
   private readonly previewSources = new Map<string, PreviewOutputSource>();
+  /** Who owns each terminal's size and keyboard. Kept across a restart of the shell. */
+  private readonly controllers = new Map<string, SessionController>();
+  private readonly sessionControl: boolean;
+  private readonly images: SessionImageStore | undefined;
+  private readonly survivors: KeyValueStore | undefined;
+  /** Serializes start and kill per terminal, so two desktops opening one shell share it. */
+  private readonly sessionMutex = new KeyedMutex();
   /**
    * Attributes a tmux-backed terminal's exit to the tmux server's own lifecycle.
    *
@@ -148,6 +202,9 @@ export class TerminalsRuntime {
     this.shellResolver = options.shellResolver;
     this.createShellResolver = options.createShellResolver;
     this.logger = options.logger ?? noopLogger;
+    this.sessionControl = options.sessionControl ?? false;
+    this.images = options.images;
+    this.survivors = options.survivors;
     this.tmuxSupervisor = new TmuxServerSupervisor({
       // The runtime's own context path, so a context it had to build is disposed on the
       // way out instead of outliving the probe that borrowed it.
@@ -187,7 +244,11 @@ export class TerminalsRuntime {
         {
           name: 'output-log',
           run: (key) => {
-            this.logs.delete(key);
+            const log = this.logs.get(key);
+            log?.source.reseed();
+            // Viewers stay subscribed across a restart. The next shell must write to the
+            // source they hold, so only an unwatched one is dropped.
+            if (!log?.subscribers) this.logs.delete(key);
           },
         },
         {
@@ -215,28 +276,81 @@ export class TerminalsRuntime {
   }
 
   async start(input: StartTerminalInput): Promise<Result<void, TerminalStartFailedError>> {
-    const sessionKey = sessionKeyFor(input.key);
-    const existing = this.registry.get(sessionKey);
-    if (existing && !existing.exited) return ok(undefined);
-    if (existing) {
-      // Restart of a retained exited terminal: evict-then-create. The start
-      // count survives eviction so the renderer still sees a restart.
-      const startCount = this.startCounts.get(sessionKey) ?? 0;
-      await this.lifecycle.evict(sessionKey, { cause: 'restart' });
-      if (startCount > 0) this.startCounts.set(sessionKey, startCount);
-    }
+    const sessionKey = terminalSessionKey(input.key);
+    return this.sessionMutex.runExclusive(sessionKey, async () => {
+      const existing = this.registry.get(sessionKey);
+      // Attaching does not take control: `takeControl` is the only way to.
+      if (existing && !existing.exited) return ok(undefined);
+      if (existing) {
+        // Restart of a retained exited terminal: evict-then-create. The start
+        // count survives eviction so the renderer still sees a restart.
+        const startCount = this.startCounts.get(sessionKey) ?? 0;
+        await this.lifecycle.evict(sessionKey, { cause: 'restart' });
+        if (startCount > 0) this.startCounts.set(sessionKey, startCount);
+      }
+      if (this.sessionControl && input.viewer) this.claim(sessionKey, input.viewer);
 
-    this.sessionKeys.set(sessionKey, input.key);
-    this.interactiveConfigs.set(sessionKey, { key: input.key, spec: input.spec });
-
-    try {
-      await this.spawnInteractiveTerminal(sessionKey, input.key, input.spec);
+      try {
+        await this.spawnInteractiveTerminal(sessionKey, input.key, input.spec);
+      } catch (error) {
+        this.controllers.delete(sessionKey);
+        await this.lifecycle.evict(sessionKey, { cause: 'start-failed' });
+        return err({
+          type: 'terminal-start-failed',
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+      await this.rememberSurvivor(sessionKey, input);
       return ok(undefined);
+    });
+  }
+
+  /**
+   * Reattaches to the tmux shells that outlived the previous process, and forgets the ones that
+   * did not. Nobody is watching them yet, so nobody controls them.
+   */
+  async restore(): Promise<void> {
+    const stored = await this.survivors?.getAll();
+    if (!stored) return;
+    if (!stored.success) {
+      this.logger.warn('terminals: could not read the surviving shells', { error: stored.error });
+      return;
+    }
+    for (const sessionKey of Object.keys(stored.data)) {
+      await this.sessionMutex.runExclusive(sessionKey, () => this.restoreShell(sessionKey));
+    }
+    // Other shells died with the previous process, and their images with them.
+    const alive = () => [...Object.keys(stored.data), ...this.sessionKeys.keys()];
+    await this.images?.retain(alive).catch((error: unknown) => {
+      this.logger.warn('terminals: could not clean up images', { error: String(error) });
+    });
+  }
+
+  private async restoreShell(sessionKey: string): Promise<void> {
+    if (this.registry.get(sessionKey)) return;
+    // Read again under the lock: the shell may have been killed while this one waited.
+    const stored = await this.survivors?.get(sessionKey);
+    if (!stored?.success || !stored.data) return;
+    const parsed = survivingShellSchema.safeParse(stored.data);
+    if (!parsed.success) {
+      await this.survivors?.delete(sessionKey);
+      return;
+    }
+    const { key, ...shell } = parsed.data;
+    try {
+      const spec = { ...shell, env: {}, tmux: true };
+      await this.spawnInteractiveTerminal(sessionKey, key, spec, { onlyExisting: true });
     } catch (error) {
       await this.lifecycle.evict(sessionKey, { cause: 'start-failed' });
-      return err({
-        type: 'terminal-start-failed',
-        message: error instanceof Error ? error.message : String(error),
+      if (error instanceof ShellGoneError) {
+        await this.survivors?.delete(sessionKey);
+        await this.images?.remove(sessionKey);
+        return;
+      }
+      // Unknown, not gone. Keep the record so that a later start or restart can find the shell.
+      this.logger.warn('terminals: could not reattach a surviving shell', {
+        terminalId: key.id,
+        error: String(error),
       });
     }
   }
@@ -262,53 +376,102 @@ export class TerminalsRuntime {
   }
 
   outputLog(key: TerminalKey): LiveSource {
-    const source = this.logFor(key);
-    const sessionKey = sessionKeyFor(key);
+    const sessionKey = terminalSessionKey(key);
     return {
-      snapshot: () => source.snapshot(),
+      snapshot: async () => this.logFor(sessionKey).source.snapshot(),
       subscribe: (cb) => {
+        const log = this.logFor(sessionKey);
+        log.subscribers++;
         this.lifecycle.attach(sessionKey);
-        const unsubscribe = source.subscribe(cb);
+        const unsubscribe = log.source.subscribe(cb);
+        let disposed = false;
         return () => {
+          if (disposed) return;
+          disposed = true;
           unsubscribe();
           this.lifecycle.detach(sessionKey);
+          log.subscribers--;
+          const unused = !log.subscribers && !this.sessionKeys.has(sessionKey);
+          if (unused && this.logs.get(sessionKey) === log) this.logs.delete(sessionKey);
         };
       },
     };
   }
 
   sendInput(key: TerminalKey, data: string): Result<void, TerminalNotFoundError> {
-    const sessionKey = sessionKeyFor(key);
-    if (!this.registry.write(sessionKey, data)) {
-      return err({ type: 'not-found', message: `Terminal session '${key.id}' is not running` });
-    }
+    const sessionKey = terminalSessionKey(key);
+    if (!this.registry.write(sessionKey, data)) return notRunning(key);
     this.lifecycle.recordInput(sessionKey);
     return ok(undefined);
   }
 
-  resize(key: TerminalKey, cols: number, rows: number): Result<void, TerminalNotFoundError> {
-    const sessionKey = sessionKeyFor(key);
-    if (!this.registry.resize(sessionKey, cols, rows)) {
-      return err({ type: 'not-found', message: `Terminal session '${key.id}' is not running` });
+  resize(
+    key: TerminalKey,
+    cols: number,
+    rows: number,
+    viewer?: SessionViewer
+  ): Result<void, TerminalNotFoundError> {
+    const sessionKey = terminalSessionKey(key);
+    const session = this.registry.get(sessionKey);
+    if (!session) return notRunning(key);
+    if (this.sessionControl) {
+      const current = this.controllers.get(sessionKey) ?? null;
+      const decision = decideResize(current, viewer, this.clock.now());
+      if (!decision) return ok(undefined);
+      if (decision.controller) this.controllers.set(sessionKey, decision.controller);
     }
-    this.sessionsList.update((previous) => {
-      const session = previous[sessionKey];
-      if (!session) return previous;
-      return {
-        ...previous,
-        [sessionKey]: { ...session, cols, rows },
-      };
-    });
+    session.resize(cols, rows);
+    this.syncSession(sessionKey, session);
     return ok(undefined);
   }
 
-  async kill(key: TerminalKey): Promise<Result<void, TerminalNotFoundError>> {
-    const sessionKey = sessionKeyFor(key);
-    if (!this.sessionKeys.has(sessionKey)) {
-      return err({ type: 'not-found', message: `Terminal session '${key.id}' is not running` });
+  takeControl(input: TerminalTakeControlInput): Result<void, TerminalTakeControlError> {
+    if (!this.sessionControl) {
+      return err({
+        type: 'terminal-runtime-error',
+        message: 'Session control is not available on this host',
+      });
     }
-    await this.killSession(sessionKey, 'user');
+    const sessionKey = terminalSessionKey(input.key);
+    const session = this.registry.get(sessionKey);
+    if (!session || session.exited) return notRunning(input.key);
+    this.claim(sessionKey, input.viewer);
+    session.resize(input.cols, input.rows);
+    this.syncSession(sessionKey, session);
     return ok(undefined);
+  }
+
+  async uploadImage(
+    key: TerminalKey,
+    file: SessionImageFile
+  ): Promise<Result<SessionImageUploadResult, SessionImageUploadError>> {
+    if (!this.images) {
+      return err({
+        type: 'upload-unavailable',
+        message: 'Image upload is not available on this host',
+      });
+    }
+    const sessionKey = terminalSessionKey(key);
+    const session = this.registry.get(sessionKey);
+    if (!session || session.exited) return notRunning(key);
+    const stored = await this.images.put(sessionKey, file);
+    if (!this.sessionKeys.has(sessionKey)) {
+      // Killed while the upload ran: its cleanup has already been and gone.
+      await this.images.remove(sessionKey);
+      return notRunning(key);
+    }
+    return stored;
+  }
+
+  async kill(key: TerminalKey): Promise<Result<void, TerminalNotFoundError>> {
+    const sessionKey = terminalSessionKey(key);
+    // A start in flight counts as running once it is through, and is then killed.
+    const killed = await this.sessionMutex.runExclusive(sessionKey, async () => {
+      if (!this.sessionKeys.has(sessionKey) && !(await this.isSurvivor(sessionKey))) return false;
+      await this.endSession(sessionKey, 'user');
+      return true;
+    });
+    return killed ? ok(undefined) : notRunning(key);
   }
 
   async killTmuxSessions(
@@ -330,6 +493,10 @@ export class TerminalsRuntime {
         this.logger.warn('terminals: failed to discover tmux sessions; using deterministic names', {
           error: String(error),
         });
+        for (const { kind, id } of input.sessionIdentities.flatMap(requestedTmuxIdentities)) {
+          if (!input.workspaceLabel) break;
+          names.add(makeTmuxSessionName(tmuxSessionIdentity(kind, id), input.workspaceLabel));
+        }
       }
       for (const name of names) await killTmuxSession(exec, name);
     });
@@ -340,6 +507,7 @@ export class TerminalsRuntime {
     this.lifecycle.dispose();
     this.registry.killAll();
     this.logs.clear();
+    this.controllers.clear();
     for (const source of this.previewSources.values()) source.dispose();
     this.previewSources.clear();
     void this.sessionsHost.dispose();
@@ -352,20 +520,54 @@ export class TerminalsRuntime {
    * NOT come here — exited entries are retained with scrollback until close,
    * restart, or workspace deactivation.
    */
-  private async killSession(sessionKey: string, cause: DeactivationCause): Promise<void> {
+  private killSession(sessionKey: string, cause: DeactivationCause): Promise<void> {
+    return this.sessionMutex.runExclusive(sessionKey, () => this.endSession(sessionKey, cause));
+  }
+
+  /** The body of `killSession`, for callers that hold the terminal's lock. */
+  private async endSession(sessionKey: string, cause: DeactivationCause): Promise<void> {
     await this.killTmuxForSession(sessionKey);
     await this.lifecycle.evict(sessionKey, { cause });
+    this.controllers.delete(sessionKey);
+    await this.survivors?.delete(sessionKey);
+    await this.images?.remove(sessionKey).catch((error: unknown) => {
+      this.logger.warn('terminals: could not remove images', { error: String(error) });
+    });
+  }
+
+  private claim(sessionKey: string, viewer: SessionViewer): void {
+    const current = this.controllers.get(sessionKey) ?? null;
+    this.controllers.set(sessionKey, claimControl(current, viewer, this.clock.now()));
+  }
+
+  private async rememberSurvivor(sessionKey: string, input: StartTerminalInput): Promise<void> {
+    if (!this.survivors) return;
+    const size = this.registry.get(sessionKey)?.size;
+    const saved =
+      input.spec.tmux && size
+        ? await this.survivors.set(sessionKey, { key: input.key, cwd: input.spec.cwd, ...size })
+        : await this.survivors.delete(sessionKey);
+    if (!saved.success) {
+      this.logger.warn('terminals: could not record a shell', { error: saved.error });
+    }
+  }
+
+  /** A shell from before a restart that `restore` could not reattach, or has not reached yet. */
+  private async isSurvivor(sessionKey: string): Promise<boolean> {
+    const stored = await this.survivors?.get(sessionKey);
+    return Boolean(stored?.success && stored.data);
   }
 
   private async spawnInteractiveTerminal(
     sessionKey: string,
     key: TerminalKey,
-    spec: StartTerminalSpec
+    spec: StartTerminalSpec,
+    options: { onlyExisting?: boolean } = {}
   ): Promise<PtySession> {
-    const log = this.logFor(key);
     const startCount = (this.startCounts.get(sessionKey) ?? 0) + 1;
     this.startCounts.set(sessionKey, startCount);
     this.sessionKeys.set(sessionKey, key);
+    this.interactiveConfigs.set(sessionKey, { key, spec });
 
     const userEnv = await this.loadUserEnv();
     const shellProfile = await this.resolveShellProfile(key, spec.shellIntent, userEnv);
@@ -375,20 +577,27 @@ export class TerminalsRuntime {
       overrides: spec.env,
       gitCredentials: spec.gitCredentials,
     });
+    const query = tmuxQueryFor(key, spec.cwd);
     let tmux: { name: string; identity?: string; historyLimit?: number } | undefined;
     if (spec.tmux && process.platform === 'win32') {
+      // Nothing survives there: the runtime never uses tmux on Windows.
+      if (options.onlyExisting) throw new ShellGoneError();
       tmux = {
-        name: makeTmuxSessionName(sessionKey, workspaceLabel(spec.cwd)),
+        name: makeTmuxSessionName(query.identity, query.label),
         historyLimit: spec.tmuxHistoryLimit,
       };
     } else if (spec.tmux) {
       const resolvedTmux = await this.withExecutionContext((exec) =>
-        resolveTmuxSession(exec, { identity: sessionKey, label: workspaceLabel(spec.cwd) })
+        resolveTmuxSession(exec, query)
       );
       if (!resolvedTmux) throw new Error('No tmux execution context is available');
+      if (options.onlyExisting && !resolvedTmux.exists) {
+        if (resolvedTmux.serverState === 'unavailable') throw new Error('tmux is not available');
+        throw new ShellGoneError();
+      }
       tmux = {
         name: resolvedTmux.name,
-        identity: resolvedTmux.writeIdentity ? sessionKey : undefined,
+        identity: resolvedTmux.writeIdentity ? query.identity : undefined,
         historyLimit: spec.tmuxHistoryLimit,
       };
       this.tmuxSupervisor.recordSpawn(sessionKey, resolvedTmux.serverPid, resolvedTmux.name);
@@ -416,7 +625,7 @@ export class TerminalsRuntime {
         rows: spec.rows ?? DEFAULT_ROWS,
       },
       {
-        output: log,
+        output: this.logFor(sessionKey).source,
         onData: (chunk) => {
           this.lifecycle.recordOutput(sessionKey);
           this.previewSourceFor(sessionKey, key).emitData(chunk);
@@ -507,14 +716,20 @@ export class TerminalsRuntime {
   }
 
   private async killTmuxForSession(sessionKey: string): Promise<void> {
+    if (process.platform === 'win32') return;
     const config = this.interactiveConfigs.get(sessionKey);
-    if (!config?.spec.tmux || process.platform === 'win32') return;
+    let query = config?.spec.tmux ? tmuxQueryFor(config.key, config.spec.cwd) : undefined;
+    if (!config && this.survivors) {
+      const stored = await this.survivors.get(sessionKey);
+      const shell = survivingShellSchema.safeParse(stored.success ? stored.data : undefined);
+      if (shell.success) query = tmuxQueryFor(shell.data.key, shell.data.cwd);
+    }
+    if (!query) return;
+    const target = query;
     await this.withExecutionContext(async (exec) => {
-      const resolved = await resolveTmuxSession(exec, {
-        identity: sessionKey,
-        label: workspaceLabel(config.spec.cwd),
-      });
-      if (resolved.exists) await killTmuxSession(exec, resolved.name);
+      for (const name of await findTmuxSessionNames(exec, target)) {
+        await killTmuxSession(exec, name);
+      }
     });
   }
 
@@ -543,12 +758,11 @@ export class TerminalsRuntime {
     }
   }
 
-  private logFor(key: TerminalKey): LiveLogSource {
-    const id = sessionKeyFor(key);
-    let log = this.logs.get(id);
+  private logFor(sessionKey: string): OutputLog {
+    let log = this.logs.get(sessionKey);
     if (!log) {
-      log = new LiveLogSource();
-      this.logs.set(id, log);
+      log = { source: new LiveLogSource(), subscribers: 0 };
+      this.logs.set(sessionKey, log);
     }
     return log;
   }
@@ -579,8 +793,7 @@ export class TerminalsRuntime {
         startCount: this.startCounts.get(key) ?? existing?.startCount ?? 1,
         tmux: this.interactiveConfigs.get(key)?.spec.tmux,
         pid: session.getPid(),
-        cols: session.spec.cols,
-        rows: session.spec.rows,
+        ...session.size,
         startedAt: session.startedAt,
         exitedAt: session.exited ? (existing?.exitedAt ?? this.clock.now()) : undefined,
         lastInputAt: activity.lastInputAt ?? existing?.lastInputAt,
@@ -592,6 +805,7 @@ export class TerminalsRuntime {
                 signal: exit.signal,
               }
             : undefined,
+        ...(this.sessionControl && { controller: this.controllers.get(key) ?? null }),
       };
       return {
         ...previous,
@@ -707,12 +921,21 @@ function workspaceLabel(path: string): string {
   return path.split(/[\\/]/u).filter(Boolean).at(-1) ?? 'workspace';
 }
 
-function scopeKeyFor(workspace: HostFileRef): string {
-  return resourceKeyFromFileRef(workspace);
+/**
+ * Names the shell's tmux session by terminal id alone, so it is the same session for every
+ * desktop. The alias is the identity written before that, which starts with the host and path.
+ */
+function tmuxQueryFor(key: TerminalKey, cwd: string): TmuxSessionQuery {
+  const terminalId = terminalSessionKey(key).split(':').at(-1) ?? key.id;
+  return {
+    identity: tmuxSessionIdentity('terminal', terminalId),
+    aliases: [`${resourceKeyFromFileRef(key.workspace)}:${key.id}`],
+    label: workspaceLabel(cwd),
+  };
 }
 
-function sessionKeyFor(key: TerminalKey): string {
-  return `${scopeKeyFor(key.workspace)}:${key.id}`;
+function notRunning(key: TerminalKey): Result<never, TerminalNotFoundError> {
+  return err({ type: 'not-found', message: `Terminal session '${key.id}' is not running` });
 }
 
 function devServerKeyFor(sessionKey: string, server: DetectedPreviewUrl): string {
