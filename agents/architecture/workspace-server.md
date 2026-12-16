@@ -71,7 +71,7 @@ The contract lives in `packages/core/src/workspace-server/`, shared by the serve
 
 The daemon is the Electron-free equivalent of the desktop runtime host. Every core runtime is a
 required supervised child worker in both socket and stdio modes: ACP, agent config, automations,
-conversations, file search, files, Git, host settings, resource usage, scripts, terminals, TUI
+catalog, conversations, file search, files, Git, host settings, resource usage, scripts, terminals, TUI
 agents, and workspace registry. The filesystem watcher is also a worker because it is the shared
 dependency for files, Git, file search, and the workspace registry. The workspace registry depends
 on host settings and scripts: it owns the reactive project-config model, resolves lifecycle
@@ -79,6 +79,16 @@ commands and shell setup, and sends strict execution inputs to scripts. Automati
 depends on the workspace registry: automation workspace activation flows through the registry's
 `createWorkspace` and `activateWorkspace` verbs. Server startup fails if any required worker cannot
 become ready; there are no unavailable-domain fallback implementations in the aggregate controller.
+
+The catalog worker stores the projects, tasks, terminal names and conversation links that several
+desktops share, in `catalog.db` under the state directory (ADR 0009). It refuses to start on a damaged
+file rather than begin an empty one, so a damaged catalog stops the whole server.
+
+Interactive shells and TUI processes do not expire when every desktop has disconnected. Each live
+session publishes its `controller`, the one desktop that sets its size; other desktops only view it.
+`controller: null` means nobody has control. An absent field means the server does not support it, and
+clients behave as they did before. Desktops use these features only when the agreed protocol minor is
+at least 1. Control prevents accidental typing; it is not an access check.
 
 Interactive TUI processes do not expire after an hour of silence. The worker and runtime use
 the `always` lifecycle policy; explicit stop/delete and workspace teardown still release them.

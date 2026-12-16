@@ -240,8 +240,6 @@ because prompt injection and automation use it. Gating keystrokes is the rendere
 - **Upload errors:** `not-found`, `upload-unavailable` (no upload directory, as in local workers),
   `upload-rejected` (the bytes are not an accepted image) and `io`. A wrong declared type or an
   oversized file fails earlier, as a `WireError`. The client's file name is never used in the path.
-- **Stubs:** until lane D lands, both controllers return `terminal-runtime-error` or
-  `runtime-unavailable` for `takeControl`, and `upload-unavailable` for `uploadImage`.
 
 ### Viewer identity and the renderer
 
