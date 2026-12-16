@@ -1,10 +1,14 @@
 import { formatHostRef } from '@emdash/core/primitives/host/api';
-import { findTerminalSession } from '@emdash/core/runtimes/terminals/api';
+import {
+  findTerminalSession,
+  type TerminalSessionState,
+} from '@emdash/core/runtimes/terminals/api';
+import type { TuiSessionList } from '@emdash/core/runtimes/tui-agents/api';
 import type { Result } from '@emdash/shared';
-import { createScope } from '@emdash/shared/concurrency';
+import { createScope, type Scope } from '@emdash/shared/concurrency';
 import { ReplicaLog } from '@emdash/wire/live';
 import { createInProcessWire } from '@emdash/wire/rpc';
-import { observe, remote } from '@emdash/wire/state';
+import { observe, remote, type Readable } from '@emdash/wire/state';
 import xterm from '@xterm/xterm';
 import { autorun } from 'mobx';
 import { conversationsContract } from '@core/features/conversations/api';
@@ -15,6 +19,7 @@ import {
   type PublishedSession,
   type SessionControlTransport,
 } from '@core/features/terminals/api/browser/pty/session-control';
+import { SessionListWatch } from '@core/features/terminals/api/browser/pty/session-list-watch';
 import { trackInputOrigin } from '@core/features/terminals/api/browser/pty/terminal-input-origin';
 import { createXtermLogSink } from '@core/features/terminals/api/browser/pty/xterm-log-sink';
 import type { Desktop } from './desktop';
@@ -50,8 +55,43 @@ export async function openPane(desktop: Desktop, target: PaneTarget, size: Termi
       isRemote: () => true,
       viewer: async () => viewer,
       onTakeControlFailed: () => desktop.problems.push('take control failed'),
+      onInputDropped: (reason) => desktop.problems.push(`input dropped: ${reason}`),
     });
     control.setVisible(true, size);
+  };
+  /** Follows the host's live list while the host is ready, and forgets it when it is not. */
+  const watchSessions = <T>(
+    connect: (scope: Scope) => {
+      list: Readable<T>;
+      find: (list: T) => typeof latest;
+    }
+  ) => {
+    const watch = new SessionListWatch({
+      label: `sessions:${desktop.name}`,
+      subscribe: async (listScope, failed) => {
+        const { list, find } = connect(listScope);
+        observe(
+          list,
+          (snapshot) => {
+            if (snapshot.status === 'error') {
+              failed(snapshot.error);
+            } else if (snapshot.value) {
+              watch.succeeded();
+              publish(find(snapshot.value));
+            }
+          },
+          { scope: listScope }
+        );
+      },
+      onLost: () => control.disconnected(),
+      onFailed: () => {},
+    });
+    scope.add(() => watch.stop());
+    observe(
+      desktop.availability(),
+      ({ value }) => (value?.kind === 'ready' ? watch.start() : watch.stop()),
+      { scope }
+    );
   };
   const sink = () => createXtermLogSink(terminal, () => control.beginReplay());
 
@@ -73,12 +113,13 @@ export async function openPane(desktop: Desktop, target: PaneTarget, size: Termi
       uploadImage: (image) => client.tui.uploadImage(key, image),
     });
     unwrap(await client.hydrateConversation({ ...opened, conversationId }));
-    const sessions = remote(conversationsContract.tui.sessions, client.tui.sessions, { scope });
-    observe(
-      sessions({ host: formatHostRef(desktop.host), projectId }).states.list,
-      ({ value }) => publish(value?.[conversationId]),
-      { scope }
-    );
+    watchSessions<TuiSessionList>((scope) => {
+      const sessions = remote(conversationsContract.tui.sessions, client.tui.sessions, { scope });
+      return {
+        list: sessions({ host: formatHostRef(desktop.host), projectId }).states.list,
+        find: (list) => list[conversationId],
+      };
+    });
     log = new ReplicaLog(client.tui.output.handle(key), { store: sink() });
   } else {
     const { client } = createInProcessWire(terminalsContract, desktop.terminals);
@@ -93,12 +134,13 @@ export async function openPane(desktop: Desktop, target: PaneTarget, size: Termi
       takeControl: (input) => client.takeControl({ ...key, ...input }),
       uploadImage: (image) => client.uploadImage(key, image),
     });
-    const sessions = remote(terminalsContract.sessions, client.sessions, { scope });
-    observe(
-      sessions({ workspaceId: key.workspaceId }).states.list,
-      ({ value }) => publish(value ? findTerminalSession(value, sessionKey) : undefined),
-      { scope }
-    );
+    watchSessions<Record<string, TerminalSessionState>>((scope) => {
+      const sessions = remote(terminalsContract.sessions, client.sessions, { scope });
+      return {
+        list: sessions({ workspaceId: key.workspaceId }).states.list,
+        find: (list) => findTerminalSession(list, sessionKey),
+      };
+    });
     log = new ReplicaLog(client.output.handle(key), { store: sink() });
   }
 

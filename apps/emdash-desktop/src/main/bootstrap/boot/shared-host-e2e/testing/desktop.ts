@@ -1,4 +1,5 @@
-import { isLocalHostRef, hostRef, type HostRef } from '@emdash/core/primitives/host/api';
+import net from 'node:net';
+import { isLocalHostRef, hostRef } from '@emdash/core/primitives/host/api';
 import type { SessionViewer } from '@emdash/core/primitives/session-control/api';
 import {
   runtimeResolveErrorAsError,
@@ -61,6 +62,7 @@ import { GitRepositoryFetchService } from '@main/core/git/repository/fetch-servi
 import { GitRepositoryService } from '@main/core/git/repository/service';
 import { ensureAbsoluteDir } from '@main/core/runtime/files-helpers';
 import {
+  createSessionClientsResolver,
   killLifecycleAcpSessions,
   killLifecycleTerminalSessions,
   resolveLifecycleSessionTargets,
@@ -73,6 +75,9 @@ import { createDesktopRuntimeBroker } from '@main/gateway/runtime-broker';
 import { HostAttachmentRegistry } from '@main/host/host-attachment-registry';
 
 const unused = async () => {};
+const noLocalWorkers = (): never => {
+  throw new Error('This desktop has no local workers');
+};
 const viewState = {
   deleteBySubject: async () => ok(),
   deleteOrphans: async () => ok(),
@@ -83,7 +88,7 @@ const viewState = {
  * Records every procedure this computer calls on the host from now on. Each desktop has its own
  * copy of the class, so this never records the other one.
  */
-function recordHostCalls(): string[] {
+function recordHostCalls(onCall: (procedure: string) => void): string[] {
   const calls: string[] = [];
   const recorded = new WeakSet<HostRuntimeConnection>();
   const { establish } = HostRuntimeConnection.prototype;
@@ -93,6 +98,7 @@ function recordHostCalls(): string[] {
       const { call } = this.connection;
       this.connection.call = (procedure, input, options) => {
         calls.push(procedure);
+        onCall(procedure);
         return call(procedure, input, options);
       };
     }
@@ -126,7 +132,13 @@ export async function openDesktop(options: {
 
   const appScope = createScope({ label: `desktop:${name}` });
   const problems: string[] = [];
-  const hostCalls = recordHostCalls();
+  let socket: net.Socket | undefined;
+  let unanswered: string | undefined;
+  const hostCalls = recordHostCalls((procedure) => {
+    if (procedure !== unanswered) return;
+    unanswered = undefined;
+    socket?.pause();
+  });
   const onError = (context: string, error: unknown) => {
     problems.push(`${context}: ${describe(error)}`);
   };
@@ -149,7 +161,8 @@ export async function openDesktop(options: {
   const network = { online: true };
   const resolve = async () => {
     if (!network.online) throw new Error('This computer is offline');
-    return { config: { ...connectConfig }, cleanup() {}, debugLogs: [] };
+    socket = net.connect(connectConfig.port ?? 22, connectConfig.host);
+    return { config: { ...connectConfig, sock: socket }, cleanup() {}, debugLogs: [] };
   };
   const hosts = createHosts({
     scope: appScope,
@@ -245,14 +258,21 @@ export async function openDesktop(options: {
     runtimes,
     workspaceIdentity,
   });
-  const sessionClientsFor = async (target: HostRef) => {
-    if ((await catalogs.modeForHost(target)) !== 'shared') {
-      throw new Error('This desktop has no local workers');
-    }
-    const runtime = await runtimes.client(target);
-    if (!runtime.success) throw runtimeResolveErrorAsError(runtime.error);
-    return runtime.data;
-  };
+  const sessionClientsFor = createSessionClientsResolver({
+    catalogs,
+    runtimes,
+    local: {
+      get acp() {
+        return noLocalWorkers();
+      },
+      get terminals() {
+        return noLocalWorkers();
+      },
+      get tuiAgents() {
+        return noLocalWorkers();
+      },
+    },
+  });
   const cleanupDependencies: SessionCleanupDependencies = {
     getAcpRuntimeClient: async (target) => (await sessionClientsFor(target)).acp,
     getProjectTerminals: (projectId) => {
@@ -409,6 +429,7 @@ export async function openDesktop(options: {
       const live = table === 'projects' || table === 'tasks' ? 'WHERE deleted_at IS NULL' : '';
       return rows(`SELECT id FROM ${table} ${live} ORDER BY id`).map(({ id }) => id);
     },
+    availability: () => hosts.availability(connectionId),
     ready: () => peek(hosts.availability(connectionId)).kind === 'ready',
     agreedMinor: () => hosts.get(host)?.runtime.agreedMinor(),
     async client() {
@@ -458,6 +479,10 @@ export async function openDesktop(options: {
     async disconnect(): Promise<void> {
       network.online = false;
       manager.getProxy(connectionId)?.client.destroy();
+    },
+    /** From the next call of `procedure` on, the host still gets everything but is not heard. */
+    stopHearingAt(procedure: string): void {
+      unanswered = procedure;
     },
     reconnect(): void {
       network.online = true;
