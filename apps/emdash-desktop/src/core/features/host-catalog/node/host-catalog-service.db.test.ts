@@ -420,9 +420,10 @@ describe('HostCatalogService', () => {
       h.addProject('p1');
       h.addTask('t1', 'p1');
       await h.service.attachHost(HOST);
+      h.service.detachHost(HOST);
       h.run(`UPDATE projects SET repository_workspace_id = NULL WHERE id = 'p1'`);
-
       h.runtime.remove({ kind: 'task', id: 't1' });
+      await h.service.attachHost(HOST);
 
       await eventually(() => expect(h.ids('tasks')).toEqual([]));
       expect(h.ids('projects')).toEqual(['p1']);
