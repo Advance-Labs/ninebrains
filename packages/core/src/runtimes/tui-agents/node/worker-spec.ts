@@ -4,7 +4,11 @@ import type { ProvidedWireComponentRequirements } from '@emdash/wire/worker';
 import type { WireComponentWorkerCreateOptions } from '@emdash/wire/worker';
 import type { z } from 'zod';
 import type { CLIAgentPluginProvider } from '#services/agent-plugins/api/plugins';
-import { createTuiAgentsComponent, type tuiAgentsComponentConfigSchema } from './component';
+import {
+  createTuiAgentsComponent,
+  type SharedHostTuiConfig,
+  type tuiAgentsComponentConfigSchema,
+} from './component';
 
 type TuiAgentsComponent = ReturnType<typeof createTuiAgentsComponent>;
 type TuiAgentsWorkerOptions = WireComponentWorkerCreateOptions<
@@ -19,6 +23,8 @@ export type TuiAgentsWorkerSpecInput = {
   logger?: Logger;
   dependencies: ProvidedWireComponentRequirements<TuiAgentsComponent['requirements']>;
   intentsFilePath: string;
+  /** Only the workspace server passes this. Without it sessions behave as on one desktop. */
+  shared?: SharedHostTuiConfig;
 };
 
 /**
@@ -45,6 +51,7 @@ export function tuiAgentsWorkerSpec(
         lifecycle: {
           session: { kind: 'always' },
         },
+        ...(input.shared && { shared: input.shared }),
       },
     },
   ];

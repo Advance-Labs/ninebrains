@@ -44,12 +44,16 @@ export type TaskSessionCleanup = {
   ): Promise<void>;
 };
 
-export async function killTaskSessions(
+/**
+ * Finds a task's sessions now and returns how to stop them later. Once a shared host drops the
+ * task, its sync deletes the local rows that name these sessions.
+ */
+export async function prepareTaskSessionKill(
   dependencies: { db: AppDb; sessionCleanup: TaskSessionCleanup },
   task: Pick<TaskRow, 'id' | 'projectId'>,
   host: HostRef,
   workspacePath: string | undefined
-): Promise<void> {
+): Promise<() => Promise<void>> {
   const { db, sessionCleanup } = dependencies;
   const scope: TaskSessionScope = {
     taskId: task.id,
@@ -57,19 +61,22 @@ export async function killTaskSessions(
     hostRef: formatHostRef(host),
   };
   const context: TaskSessionContext = { workspacePath };
-  try {
-    const targets = await sessionCleanup.resolve(db, scope, context);
-    if (targets.acpConversationIds.length > 0) {
-      await sessionCleanup.killAcp(db, scope, targets);
+  const targets = await sessionCleanup.resolve(db, scope, context).catch(() => null);
+  return async () => {
+    if (!targets) return;
+    try {
+      if (targets.acpConversationIds.length > 0) {
+        await sessionCleanup.killAcp(db, scope, targets);
+      }
+      if (
+        targets.tuiConversationIds.length > 0 ||
+        targets.terminalSessionIds.length > 0 ||
+        targets.tmuxSessionIdentities.length > 0
+      ) {
+        await sessionCleanup.killTerminals(db, scope, context, targets);
+      }
+    } catch {
+      // Swallowed by design; see module comment.
     }
-    if (
-      targets.tuiConversationIds.length > 0 ||
-      targets.terminalSessionIds.length > 0 ||
-      targets.tmuxSessionIdentities.length > 0
-    ) {
-      await sessionCleanup.killTerminals(db, scope, context, targets);
-    }
-  } catch {
-    // Swallowed by design; see module comment.
-  }
+  };
 }

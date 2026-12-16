@@ -5,7 +5,7 @@ import {
   type SerializedHostRef,
 } from '@emdash/core/primitives/host/api';
 import { err, ok, type Result } from '@emdash/shared';
-import { and, eq, isNull, ne } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { tombstoneConversationForRemoval } from '@core/features/conversations/api/node/operations/conversation-removal';
 import {
   conversationRegistryTable as conversationRows,
@@ -72,8 +72,6 @@ export async function deleteWorkspaceThroughRegistry(
   options: {
     deleteBranch?: boolean;
     deleteConversations?: boolean;
-    /** A task being deleted whose row is still live; it does not count as using the workspace. */
-    exceptTaskId?: string;
   } = {}
 ): Promise<WorkspaceRemovalResult> {
   const workspace = createWorkspaceRegistry(db).getLive(workspaceId);
@@ -97,7 +95,6 @@ export async function deleteWorkspaceThroughRegistry(
       },
     }),
     requireUnused: true,
-    exceptTaskId: options.exceptTaskId,
     deleteBranch: options.deleteBranch ?? false,
     deleteConversations: options.deleteConversations ?? false,
   });
@@ -170,7 +167,6 @@ async function removeWorkspaceThroughRegistry(
     projectId: string | undefined;
     host: HostRef;
     requireUnused: boolean;
-    exceptTaskId?: string;
     deleteBranch?: boolean;
     deleteConversations?: boolean;
   }
@@ -185,7 +181,6 @@ async function removeWorkspaceThroughRegistry(
     projectId: params.projectId,
     workspaceId,
     requireUnused: params.requireUnused,
-    exceptTaskId: params.exceptTaskId,
   });
   if (precondition) return err(precondition);
 
@@ -222,7 +217,6 @@ async function removeWorkspaceThroughRegistry(
   const untracked = untrackWorkspaceInline(db, {
     workspaceId,
     requireUnused: params.requireUnused,
-    exceptTaskId: params.exceptTaskId,
     createdAt,
   });
   if (!untracked.success) return untracked;
@@ -375,7 +369,6 @@ function untrackWorkspaceInline(
   input: {
     workspaceId: string;
     requireUnused: boolean;
-    exceptTaskId?: string;
     createdAt: number;
   }
 ): WorkspaceRemovalResult {
@@ -387,7 +380,6 @@ function untrackWorkspaceInline(
     failure = workspacePrecondition(tx, {
       workspaceId: input.workspaceId,
       requireUnused: input.requireUnused,
-      exceptTaskId: input.exceptTaskId,
     });
     if (failure) return;
     registry.untrack([input.workspaceId], new Date(input.createdAt).toISOString(), undefined, tx);
@@ -417,7 +409,7 @@ function getProjectRemovalRow(db: AppDb, projectId: string, options: { liveOnly?
 
 function workspacePreconditionOutsideTx(
   db: AppDb,
-  input: { projectId?: string; workspaceId?: string; requireUnused: boolean; exceptTaskId?: string }
+  input: { projectId?: string; workspaceId?: string; requireUnused: boolean }
 ): MutationError | undefined {
   let failure: MutationError | undefined;
   db.transaction((tx) => {
@@ -428,7 +420,7 @@ function workspacePreconditionOutsideTx(
 
 function workspacePrecondition(
   tx: DrizzleTx,
-  input: { projectId?: string; workspaceId?: string; requireUnused: boolean; exceptTaskId?: string }
+  input: { projectId?: string; workspaceId?: string; requireUnused: boolean }
 ): MutationError | undefined {
   if (input.projectId && projectIsBeingDeleted(tx, input.projectId)) {
     return { type: 'project-deleting', message: 'Project is being deleted.' };
@@ -436,7 +428,7 @@ function workspacePrecondition(
   if (
     input.requireUnused &&
     input.workspaceId &&
-    workspaceHasLiveTaskInTransaction(tx, input.workspaceId, input.exceptTaskId)
+    workspaceHasLiveTaskInTransaction(tx, input.workspaceId)
   ) {
     return {
       type: 'workspace-in-use',
@@ -446,22 +438,12 @@ function workspacePrecondition(
   return undefined;
 }
 
-function workspaceHasLiveTaskInTransaction(
-  tx: DrizzleTx,
-  workspaceId: string,
-  exceptTaskId: string | undefined
-): boolean {
+function workspaceHasLiveTaskInTransaction(tx: DrizzleTx, workspaceId: string): boolean {
   return (
     tx
       .select({ id: tasks.id })
       .from(tasks)
-      .where(
-        and(
-          eq(tasks.workspaceId, workspaceId),
-          isNull(tasks.deletedAt),
-          exceptTaskId === undefined ? undefined : ne(tasks.id, exceptTaskId)
-        )
-      )
+      .where(and(eq(tasks.workspaceId, workspaceId), isNull(tasks.deletedAt)))
       .limit(1)
       .get() !== undefined
   );

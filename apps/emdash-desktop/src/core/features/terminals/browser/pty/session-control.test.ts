@@ -176,6 +176,69 @@ describe('SessionControl input', () => {
   });
 });
 
+describe('SessionControl input typed before the first record', () => {
+  it('takes control before sending it when another computer has control', async () => {
+    const t = setup();
+    for (const key of ['a', 'b']) t.control.sendInput(key);
+    expect(t.calls).toEqual([]);
+
+    await t.publish(OTHER);
+    t.control.sendInput('c');
+    expect(t.calls).toEqual([]);
+    expect(t.transport.takeControl).toHaveBeenCalledOnce();
+
+    await t.settleTakeover(true);
+    t.control.sendInput('d');
+    expect(t.calls).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('sends it in order once this computer turns out to be in control', async () => {
+    const t = setup();
+    for (const key of ['a', 'b']) t.control.sendInput(key);
+    await t.publish(MINE);
+    t.control.sendInput('c');
+    expect(t.calls).toEqual(['a', 'b', 'c']);
+    expect(t.transport.takeControl).not.toHaveBeenCalled();
+  });
+
+  it.each(['an older record', 'no records at all'])('sends it to a host with %s', async (kind) => {
+    const t = setup();
+    for (const key of ['a', 'b']) t.control.sendInput(key);
+    if (kind === 'an older record') await t.publish(undefined);
+    else t.control.markUnsupported();
+    t.control.sendInput('c');
+    expect(t.calls).toEqual(['a', 'b', 'c']);
+  });
+
+  it('keeps it while the session is still starting, but not for a session that ended', async () => {
+    const t = setup();
+    t.control.sendInput('a');
+    t.control.update(undefined);
+    expect(t.calls).toEqual([]);
+    await t.publish(MINE);
+    expect(t.calls).toEqual(['a']);
+
+    t.control.update(undefined);
+    t.control.sendInput('b');
+    expect(t.calls).toEqual(['a', 'b']); // As before: the host answers that nothing is running.
+  });
+
+  it('never delays a local terminal', () => {
+    const t = setup({ remote: false });
+    t.control.sendInput('a');
+    expect(t.calls).toEqual(['a']);
+  });
+
+  it('follows a session that turns out to be local', () => {
+    const options = { remote: true };
+    const t = setup(options);
+    t.control.sendInput('a');
+    options.remote = false;
+    t.control.sendInput('b');
+    expect(t.calls).toEqual(['a', 'b']);
+  });
+});
+
 describe('SessionControl size', () => {
   it('never resizes or claims from a hidden pane', async () => {
     const t = setup();

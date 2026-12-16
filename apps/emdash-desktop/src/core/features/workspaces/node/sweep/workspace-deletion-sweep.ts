@@ -1,4 +1,5 @@
 import type { HostRef } from '@emdash/core/primitives/host/api';
+import { isWorktreeInUse } from '@emdash/core/runtimes/workspace-registry/api';
 import { and, isNotNull } from 'drizzle-orm';
 import {
   tombstoneWorkspaceConversationDeletions,
@@ -82,6 +83,12 @@ export function createWorkspaceDeletionSweepKind(options: {
           : await verbs.deleteWorkspace({ workspaceId: tombstone.targetRecordId });
       if (!removed.success) {
         if (removed.error.type === 'host-unreachable') return 'unreachable';
+        if (isWorktreeInUse(removed.error)) {
+          // Another computer's task uses it. Retrying later would only wait to delete its work.
+          createWorkspaceRegistry(db).clearTombstone(id);
+          appDbPokes.workspaces.poke({ workspaceId: id });
+          return 'ok';
+        }
         return { failed: deleteVerbFailure(removed.error) };
       }
       // The frozen opt-in cascade, compiled at sweep time (spec §7.1) — same shape as

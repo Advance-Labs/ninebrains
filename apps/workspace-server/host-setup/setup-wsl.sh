@@ -110,6 +110,13 @@ fi
 if ! systemctl is-active --quiet ssh.socket && ! systemctl is-active --quiet ssh.service; then
   run sudo systemctl enable --now ssh
 fi
+# The desktop reaches the server's Unix socket through sshd, and each of these settings blocks that.
+blocked=$(grep -EisH '^[[:space:]]*(AllowTcpForwarding[[:space:]]+(no|remote)|AllowStreamLocalForwarding[[:space:]]+(no|remote)|DisableForwarding[[:space:]]+yes)' \
+  "${SSHD_CONFIG_DIR:-/etc/ssh}/sshd_config" "${SSHD_CONFIG_DIR:-/etc/ssh}"/sshd_config.d/*.conf 2>/dev/null || true)
+if [ -n "$blocked" ]; then
+  warn "sshd blocks forwarding, so Ninebrains could sign in but not reach its server. Remove:"
+  say "$blocked" >&2
+fi
 
 step "Workspace server $version"
 if [ -d "$HOME/.ninebrains/workspace-server/versions/$version" ]; then

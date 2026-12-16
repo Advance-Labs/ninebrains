@@ -62,6 +62,20 @@ export const deleteWorktreeErrorSchema = z.discriminatedUnion('type', [
 ]);
 export type DeleteWorktreeError = z.infer<typeof deleteWorktreeErrorSchema>;
 
+/**
+ * Refusal stage for a worktree that a task in the host's catalog uses. It travels as
+ * `remove-failed`, which desktops from before the catalog can already read.
+ */
+export const WORKTREE_IN_USE_STAGE = 'in-use';
+
+export function isWorktreeInUse<E extends { type: string }>(
+  error: E
+): error is Extract<E, { type: 'remove-failed' }> {
+  return (
+    error.type === 'remove-failed' && 'stage' in error && error.stage === WORKTREE_IN_USE_STAGE
+  );
+}
+
 export const activateWorkspaceErrorSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('workspace-not-found'), workspaceId: z.string() }),
   /** The record survives as observedStatus 'missing' but there is nothing to prepare. */

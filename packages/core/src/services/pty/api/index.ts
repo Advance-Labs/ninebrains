@@ -56,15 +56,21 @@ export {
   LEGACY_TMUX_SESSION_PREFIX,
   makeLegacyTmuxSessionName,
   makeTmuxSessionName,
+  requestedTmuxIdentities,
   TMUX_IDENTITY_OPTION,
+  tmuxSessionIdentity,
+  type TmuxSessionKind,
 } from './tmux-identity';
 export {
+  findTmuxSessionNames,
   findTmuxSessionNamesByIdentity,
   listTmuxSessionActivity,
+  matchTmuxSessions,
   parseTmuxSessionActivity,
   resolveTmuxSession,
   tmuxIdentityActivityKey,
   type ResolvedTmuxSession,
+  type TmuxSessionQuery,
 } from './tmux';
 export { buildTerminalEnv } from './terminal-env';
 export type { PtyDimensions, PtyExitInfo, PtyProcess, PtySpawner, PtySpawnSpec } from './types';

@@ -348,7 +348,7 @@ export class HostCatalogService implements HostCatalog {
       db,
       connectionId,
       snapshot: current,
-      isHeld: (kind, id) => writes.isHeld(kind, id),
+      isHeld: (kind, id, reason) => writes.isHeld(kind, id, reason),
     });
     attachment.waitingLinks = changes.hasWaitingLinks;
     await this.publish(attachment, changes, [...merged, ...changes.mergedProjects]);

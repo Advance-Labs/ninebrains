@@ -7,7 +7,7 @@ import { projectEvents } from '@core/features/projects/api/node/project-events';
 import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import { projectSubject } from '@core/features/projects/contributions/subject';
 import {
-  killTaskSessions,
+  prepareTaskSessionKill,
   type TaskSessionCleanup,
 } from '@core/features/tasks/api/node/task-session-cleanup';
 import { taskSubject } from '@core/features/tasks/contributions/subject';
@@ -103,15 +103,18 @@ export async function deleteProject(
     location: project.repositoryLocation,
     sshConnectionId: project.repositorySshConnectionId,
   };
-  const stopSessions = async (task: (typeof taskRows)[number]) => {
+  const stopSessions = new Map<string, () => Promise<void>>();
+  for (const task of taskRows) {
     const workspace = task.workspaceId ? registryRowById.get(task.workspaceId) : undefined;
     const host = operationHostRef({ workspace, repository });
-    await killTaskSessions(dependencies, task, host, workspace?.path ?? undefined);
-  };
+    stopSessions.set(
+      task.id,
+      await prepareTaskSessionKill(dependencies, task, host, workspace?.path ?? undefined)
+    );
+  }
 
   if (catalog.data) {
-    // Once the host record is gone, its sync deletes the local rows that name these sessions.
-    for (const task of taskRows) await stopSessions(task);
+    // Nothing is stopped or deleted until the host has agreed.
     const removed = await catalog.data.remove('project', projectId);
     if (!removed.success) {
       await db.update(projects).set({ deletedAt: null }).where(eq(projects.id, projectId));
@@ -130,7 +133,7 @@ export async function deleteProject(
   // Conversation mirror rows keep their project link and die with the project row's
   // FK cascade — same as before; the host records survive and resync as adopted.
   for (const task of taskRows) {
-    if (!catalog.data) await stopSessions(task);
+    await stopSessions.get(task.id)?.();
     db.transaction((tx) => {
       tx.delete(tasks).where(eq(tasks.id, task.id)).run();
     });

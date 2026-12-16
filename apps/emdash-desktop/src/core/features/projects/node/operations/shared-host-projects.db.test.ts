@@ -171,6 +171,12 @@ describe('projects on a shared host', () => {
 
   describe('removing', () => {
     const killAcp = vi.fn(async () => {});
+    const resolveSessions = vi.fn(async () => ({
+      acpConversationIds: ['chat-1'],
+      tuiConversationIds: [],
+      terminalSessionIds: [],
+      tmuxSessionIdentities: [],
+    }));
     const deleteWorktree = vi.fn(async () => ok<void>());
     const remove = () =>
       deleteProject(
@@ -189,12 +195,7 @@ describe('projects on a shared host', () => {
           projects: { invalidate },
           pullRequests: { deleteProjectData: async () => {} },
           sessionCleanup: {
-            resolve: async () => ({
-              acpConversationIds: ['chat-1'],
-              tuiConversationIds: [],
-              terminalSessionIds: [],
-              tmuxSessionIdentities: [],
-            }),
+            resolve: resolveSessions,
             killAcp,
             killTerminals: vi.fn(async () => {}),
           },
@@ -217,14 +218,16 @@ describe('projects on a shared host', () => {
       expect(deleteWorktree).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'ws-1' }));
     });
 
-    it('stops sessions before the host sync can delete the rows that name them', async () => {
+    it('stops sessions after the host agrees, even once its sync has deleted their rows', async () => {
       const removeRecord = shared.gateway.remove;
       shared.gateway.remove = async (host, input) => {
-        expect(killAcp).toHaveBeenCalledOnce();
+        expect(resolveSessions).toHaveBeenCalledOnce();
+        expect(killAcp).not.toHaveBeenCalled();
         fixture.sqlite.exec(`DELETE FROM tasks; DELETE FROM projects WHERE id = 'project-1';`);
         return removeRecord(host, input);
       };
       expect(await remove()).toMatchObject({ success: true });
+      expect(killAcp).toHaveBeenCalledOnce();
       expect(deleteWorktree).toHaveBeenCalledOnce();
     });
 
@@ -232,6 +235,7 @@ describe('projects on a shared host', () => {
       shared.gateway.failNext({ type: 'rejected', message: 'No' });
       expect(await remove()).toMatchObject({ success: false, error: { message: 'No' } });
       expect(project('project-1')?.deletedAt).toBeNull();
+      expect(killAcp).not.toHaveBeenCalled();
       expect(invalidate).not.toHaveBeenCalled();
       expect(deleteWorktree).not.toHaveBeenCalled();
     });

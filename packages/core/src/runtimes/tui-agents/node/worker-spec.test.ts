@@ -23,4 +23,17 @@ describe('tuiAgentsWorkerSpec', () => {
       lifecycle: { session: { kind: 'always' } },
     });
   });
+
+  it('passes on what a shared host adds', () => {
+    const shared = { imagesDirectory: '/data/images', hookEndpointPath: '/data/hooks.json' };
+    const [component, options] = tuiAgentsWorkerSpec({
+      pluginRegistry: createPluginRegistry<CLIAgentPluginProvider>(),
+      executable: '/w/tui-agents.mjs',
+      env: {},
+      dependencies: {} as TuiAgentsWorkerSpecInput['dependencies'],
+      intentsFilePath: '/data/tui-intents.json',
+      shared,
+    });
+    expect(component.configSchema.parse(options.config)).toMatchObject({ shared });
+  });
 });

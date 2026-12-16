@@ -141,7 +141,7 @@ temporary home and a separate systemd user manager. **Nothing here has run on Ze
 | WSL stays up while only background services run | **False.** It stopped within 18 seconds of the last session closing, with `docker.service` active. The scheduled task is required |
 | An open `wsl.exe` session keeps it up | Held for about 15 minutes; not tested for longer, or from a scheduled task |
 | `tailscaled` in WSL works beside Tailscale on Windows | **Unverified** |
-| `ssh2` socket forwarding works against WSL's `sshd` | **Unverified.** `ssh2` on Windows signed in to a temporary `sshd` in WSL, but that server ran without root, and OpenSSH then refuses socket forwarding |
+| `ssh2` socket forwarding works against WSL's `sshd` | **True** for a temporary `sshd` in WSL running without root (OpenSSH 9.6p1 and 10.4p1), from Windows and from Linux, through the app's own connection code to a real server. It fails when `sshd_config` has `AllowTcpForwarding no`, `AllowStreamLocalForwarding no` or `DisableForwarding yes`; `setup-wsl.sh` warns about these. Not tested against the system `sshd` |
 | `KillMode=process` leaves tmux running | **True.** A terminal's tmux session kept its process id through stop and start, restart, `kill -9` of the server, and uninstall |
 | The server artifact builds and runs | **True** for linux-x64 with `--native`. linux-arm64 and the Docker build are unverified |
 | Claude and Codex stay signed in under a lingering service | **Unverified** |

@@ -234,11 +234,15 @@ describe('workspace-server service', () => {
     expect(
       await startService({
         ...options,
+        run: async (command, args) =>
+          command === 'journalctl'
+            ? { exitCode: 0, stdout: '{"level":"error","error":"Catalog damaged"}', stderr: '' }
+            : host.run(command, args),
         probe: async () => ({ success: false, error: { type: 'not-running', message: 'nope' } }),
       })
     ).toMatchObject({
       success: false,
-      error: { type: 'timeout', message: expect.stringContaining('journalctl --user -u') },
+      error: { type: 'timeout', message: expect.stringMatching(/Catalog damaged.*journalctl/) },
     });
   });
 

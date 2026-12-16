@@ -28,6 +28,23 @@
 - validate both direct spawn and shell-wrapped spawn cases when changing PTY startup logic
 - confirm renderer event flow if hook/plugin payload or agent status behavior changes
 
+## Shared Sessions
+
+On the workspace server several desktops use one session. `terminals` and `tui-agents` enable this
+through their `shared` config, which desktop workers never get.
+
+- Key a terminal with `terminalSessionKey`, never with its host ref or the project and task ids in
+  `key.id`. Those differ between desktops.
+- A tmux identity is `terminal:<id>` or `conversation:<id>`. `tmux-identity.ts` also reads the older
+  forms. Match by kind and id, and match an unknown form only exactly: a wrong match attaches to, or
+  kills, somebody else's session. Kill every match, not only the first.
+- Only `takeControl`, and starting a session that was not running, move control. Attaching does not.
+- A shell on the server ends only when it is killed or its workspace is torn down. Teardown works
+  from the `sessions` list, so `restore()` lists surviving tmux shells again after a restart.
+- The hook endpoint file holds a credential: mode `0600`, never logged. Its port and token are
+  replaced together, because whoever took the port receives the old token.
+- An uploaded image never uses the client's file name, and its content must match its declared type.
+
 ## tmux Server Loss: What Has Been Ruled Out
 
 Three sessions investigated "the tmux server keeps crashing". The cause was never found,

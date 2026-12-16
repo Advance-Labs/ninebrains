@@ -48,10 +48,14 @@ export class ReplicaLog implements LiveSource {
       instrumentation: options.instrumentation,
       topic: handle.topic,
     });
-    this.ready = handle.snapshot().then((snapshot) => this.client.seed(snapshot));
     this.detachPromise = handle.attach((update) => this.client.applyUpdate(update), {
       onReattach: () => this.client.invalidate(),
     });
+    // Subscribe first. Output between a snapshot and a later subscription is in neither, and a
+    // terminal that then waits for input would never show it.
+    this.ready = this.detachPromise
+      .then(() => handle.snapshot())
+      .then((snapshot) => this.client.seed(snapshot));
   }
 
   text(): string {

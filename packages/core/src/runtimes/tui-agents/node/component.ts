@@ -5,6 +5,7 @@ import { defineWireComponent, requireContract } from '@emdash/wire/worker';
 import { z } from 'zod';
 import { tuiAgentsContract } from '#runtimes/tui-agents/api';
 import { createTuiAgentsController } from '#runtimes/tui-agents/node/api/controller';
+import { HookEndpointStore } from '#runtimes/tui-agents/node/hooks/hook-endpoint-store';
 import { cleanupStalePromptSpills } from '#runtimes/tui-agents/node/runtime/prompt-spill';
 import { TuiAgentsRuntime } from '#runtimes/tui-agents/node/runtime/runtime';
 import { AgentPluginHost, type CLIAgentPluginProvider } from '#services/agent-plugins/api/plugins';
@@ -17,6 +18,7 @@ import {
   hostDependencyResolverContract,
 } from '#services/host-dependencies/node';
 import { NodePtySpawner } from '#services/pty/node';
+import { SessionImageStore } from '#services/session-images/node';
 import {
   createFileSessionIntentStore,
   createNoopSessionIntentStore,
@@ -32,7 +34,19 @@ export const tuiAgentsComponentConfigSchema = z.object({
       sweepIntervalMs: z.number().int().positive().optional(),
     })
     .optional(),
+  /** Set only where several desktops share the host; see `SharedHostTuiConfig`. */
+  shared: z
+    .object({
+      imagesDirectory: z.string().min(1),
+      hookEndpointPath: z.string().min(1),
+    })
+    .optional(),
 });
+
+/** What a shared host adds: session control, image uploads and a hook endpoint that persists. */
+export type SharedHostTuiConfig = NonNullable<
+  z.infer<typeof tuiAgentsComponentConfigSchema>['shared']
+>;
 
 export type CreateTuiAgentsComponentOptions = {
   pluginRegistry: PluginRegistry<CLIAgentPluginProvider>;
@@ -80,6 +94,11 @@ export function createTuiAgentsComponent(options: CreateTuiAgentsComponentOption
         }),
         spawner: new NodePtySpawner(),
         lifecycle: config.lifecycle,
+        ...(config.shared && {
+          sessionControl: true,
+          images: new SessionImageStore(config.shared.imagesDirectory),
+          hookEndpoints: new HookEndpointStore(config.shared.hookEndpointPath),
+        }),
         logger: runtimeLogger,
       });
       void cleanupStalePromptSpills({

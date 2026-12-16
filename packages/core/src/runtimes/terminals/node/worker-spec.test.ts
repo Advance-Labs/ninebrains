@@ -25,4 +25,16 @@ describe('terminalsWorkerSpec', () => {
     expect(options.dependencies.userEnv).toBe(userEnv);
     expect(component.configSchema.parse(options.config)).toEqual({ lifecycle });
   });
+
+  it('passes on what a shared host adds', () => {
+    const shared = { imagesDirectory: '/data/images', survivorsPath: '/data/shells.json' };
+    const [component, options] = terminalsWorkerSpec({
+      executable: '/w/terminals.mjs',
+      env: {},
+      userEnv: createUserShellEnvController(async () => ({})),
+      lifecycle: { terminal: { kind: 'always' } },
+      shared,
+    });
+    expect(component.configSchema.parse(options.config)).toMatchObject({ shared });
+  });
 });

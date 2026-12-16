@@ -80,6 +80,10 @@ export class SessionControl {
 
   private pending: Promise<boolean> | null = null;
   private queue: string[] = [];
+  /** Typed before it was known whether another computer is in control. */
+  private early: string[] = [];
+  /** The session had a record and no longer does, so nothing can receive input. */
+  private ended = false;
   private deferredResize = false;
   private lastResizeKey: string | null = null;
   private disposed = false;
@@ -160,10 +164,12 @@ export class SessionControl {
   update(session: PublishedSession | undefined): void {
     if (this.disposed) return;
     if (!session) {
+      this.ended ||= this.published !== null;
       this.published = null;
       this.claimedFrom = null;
       return;
     }
+    this.ended = false;
     const supported = session.controller !== undefined;
     this.hostUnsupported = !supported;
     if (supported) this.requestViewer();
@@ -224,11 +230,13 @@ export class SessionControl {
 
   /**
    * Send input if it is allowed. Deliberate input from a viewer takes control first; anything
-   * typed meanwhile waits behind it, so order is kept and nothing is sent twice.
+   * typed meanwhile waits behind it, so order is kept and nothing is sent twice. Input typed before
+   * the first record waits for it, because it may belong to a session another computer controls.
    */
   sendInput(data: string, origin: InputOrigin = 'user'): void {
     const { transport } = this.options;
     if (!this.isShared) {
+      this.sendEarly();
       transport.sendInput(data);
       return;
     }
@@ -246,6 +254,10 @@ export class SessionControl {
     }
     if (this.pending) {
       this.queue.push(data);
+      return;
+    }
+    if (this.role === 'unknown' && !this.ended) {
+      this.early.push(data);
       return;
     }
     if (this.role === 'controller' || this.role === 'unknown') {
@@ -293,7 +305,15 @@ export class SessionControl {
   dispose(): void {
     this.disposed = true;
     this.queue = [];
+    this.early = [];
     this.heldReplies = [];
+  }
+
+  private sendEarly(): void {
+    if (this.role === 'unknown' || this.early.length === 0) return;
+    const early = this.early;
+    this.early = [];
+    for (const data of early) this.sendInput(data);
   }
 
   /**
@@ -311,6 +331,7 @@ export class SessionControl {
 
   /** Call after anything that can change the role. */
   private settle(): void {
+    this.sendEarly();
     this.reconcileSize();
     if (this.heldReplies.length === 0 || this.role === 'unknown' || this.role === 'unclaimed') {
       return;

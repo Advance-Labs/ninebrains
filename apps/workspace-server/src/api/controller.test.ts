@@ -26,8 +26,8 @@ import { client as createClient, connect, serve, streamTransport } from '@emdash
 import type { ContractClient } from '@emdash/wire/rpc';
 import { remote, snapshot } from '@emdash/wire/state';
 import { createTestWire } from '@emdash/wire/testing';
-import { describe, expect, it, vi } from 'vitest';
-import { createTestWorkspaceWireController } from '../testing/controller';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { createTestRuntimeClients, createTestWorkspaceWireController } from '../testing/controller';
 
 describe('createWorkspaceWireController', () => {
   it('forwards ACP procedures to the mounted runtime client', async () => {
@@ -198,6 +198,91 @@ describe('runtime domain forwarding', () => {
       await catalog.dispose();
       runtime.dispose();
     }
+  });
+
+  describe('deleting a worktree', () => {
+    async function host(options: { catalogReadable?: boolean } = {}) {
+      const runtime = new CatalogRuntime({ store: createInMemoryCatalogStore() });
+      const catalog = createTestWire(catalogContract, createCatalogController(runtime));
+      await catalog.client.createProject({
+        id: 'p1',
+        createdAt: 1,
+        repositoryWorkspaceId: 'repo-1',
+        name: 'Ninebrains',
+      });
+      const addTask = (id: string, archivedAt: number | null = null) =>
+        catalog.client.createTask({
+          id,
+          createdAt: 1,
+          projectId: 'p1',
+          name: id,
+          status: 'in_progress',
+          statusChangedAt: 1,
+          isPinned: false,
+          archivedAt,
+          linkedIssue: null,
+          workspaceId: 'ws-1',
+          type: 'task',
+          automationRunId: null,
+          conversationLinks: [],
+        });
+      const deleteWorktree = vi.fn(async () => ok<void>());
+      const workspace = createTestWire(
+        workspaceWireContract,
+        createTestWorkspaceWireController({
+          ...(options.catalogReadable !== false && { catalog: catalog.client }),
+          workspaceRegistry: {
+            ...createTestRuntimeClients().workspaceRegistry,
+            deleteWorktree,
+          },
+        })
+      );
+      onTestFinished(async () => {
+        await workspace.dispose();
+        await catalog.dispose();
+        runtime.dispose();
+      });
+      return {
+        addTask,
+        deleteWorktree,
+        remove: (exceptTaskId?: string) =>
+          workspace.client.workspaceRegistry.deleteWorktree({
+            workspaceId: 'ws-1',
+            deleteBranch: false,
+            exceptTaskId,
+          }),
+        removeTask: (id: string) => catalog.client.remove({ kind: 'task', id }),
+      };
+    }
+    const inUse = { success: false, error: { type: 'remove-failed', stage: 'in-use' } };
+
+    it('refuses while a task in the catalog uses it, archived tasks included', async () => {
+      const { addTask, deleteWorktree, remove, removeTask } = await host();
+      await addTask('t1', 5);
+      expect(await remove()).toMatchObject(inUse);
+      expect(deleteWorktree).not.toHaveBeenCalled();
+
+      await removeTask('t1');
+      expect(await remove()).toMatchObject({ success: true });
+      expect(deleteWorktree).toHaveBeenCalledOnce();
+    });
+
+    it('lets a task replace its own worktree, but not one it shares', async () => {
+      const { addTask, remove } = await host();
+      await addTask('t1');
+      expect(await remove('t1')).toMatchObject({ success: true });
+      await addTask('t2');
+      expect(await remove('t1')).toMatchObject(inUse);
+    });
+
+    it('keeps the worktree when the catalog cannot be read', async () => {
+      const { deleteWorktree, remove } = await host({ catalogReadable: false });
+      expect(await remove()).toMatchObject({
+        success: false,
+        error: { type: 'remove-failed', class: 'transient' },
+      });
+      expect(deleteWorktree).not.toHaveBeenCalled();
+    });
   });
 
   it('forwards Git and Files procedures, live models, and binary streams', async () => {

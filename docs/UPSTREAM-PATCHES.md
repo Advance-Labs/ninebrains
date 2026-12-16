@@ -1672,3 +1672,41 @@ that decision. Paths are under `apps/emdash-desktop/`.
 | `src/main/bootstrap/boot/{wiring,phases/services}.ts`, `src/core/manifests/node/controllers.ts` | Build and pass `catalogs` and `hostCatalog` | Wiring |
 | `src/core/primitives/{projects/api/projects,tasks/api/tasks}.ts` | `SharedHostWriteError` in the create and rename errors | Typed refusals |
 | `src/core/features/automations/node/{run-adoption,run-adoption.db}.test.ts`, `src/core/features/conversations/node/{createConversation,link-conversation-to-task.db,wire-controller}.test.ts`, `src/core/features/projects/browser/stores/project-manager.test.ts`, `src/core/features/projects/node/operations/{create-project-from-remote,create-project,deleteProject.db,initialize-repository.db,renameProject.db}.test.ts`, `src/core/features/tasks/api/node/task-service.test.ts`, `src/core/features/tasks/browser/stores/task-manager.test.ts`, `src/core/features/tasks/node/operations/{archiveTask,createTask,deleteTask.db,getDeletePreflight.db,renameTask,restoreTask}.test.ts`, `src/core/features/tasks/node/task-session-manager.test.ts`, `src/core/features/terminals/node/wire-controller.test.ts` | New dependency; shared-host cases | Tests |
+
+## 115. Shared sessions on the host (`shared-host/d`)
+
+One terminal or agent, used from several computers (`agents/plans/shared-host/briefs/D-sessions-host.md`).
+Session control, image uploads, the saved hook endpoint and shells that survive a restart are on only
+when a worker gets the `shared` config, which the workspace server passes and the desktop does not.
+New files are `packages/core/src/services/session-images/`,
+`packages/core/src/runtimes/tui-agents/node/hooks/{hook-endpoint-store,hook-server.test}.ts` and
+`packages/core/src/runtimes/terminals/node/runtime/shared-host.test.ts`.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/services/pty/api/{tmux,tmux-identity,index,tmux.test}.ts` | tmux identity is `terminal:<id>` or `conversation:<id>`; older identities and names are still found, by kind and id; kill takes every match | The old identities held the desktop's own host, project and task ids, so a second desktop started a second process |
+| `packages/core/src/services/pty/api/tmux-commands.ts` | Sessions are listed with `tmux -u` | Without a UTF-8 locale, as in a service, tmux replaced the tabs with `_` and every session looked gone |
+| `packages/core/src/services/pty/api/pty-session.ts` | `size`, the current size | Both runtimes republished the spawn size on every chunk of output |
+| `packages/core/src/runtimes/terminals/node/{runtime/runtime,runtime/runtime.test,api/controller,component,worker-spec,worker-spec.test}.ts` | Keys from `terminalSessionKey`; start and kill serialized per terminal; output source kept for viewers across a restart; control, uploads and `restore()` | Two desktops must share one shell, see its output and agree on its size |
+| `packages/core/src/runtimes/tui-agents/node/{runtime/runtime,runtime/runtime.test,runtime/types,api/controller,api/procedures,component,worker-spec,worker-spec.test}.ts` | The same for agents; an automatic respawn keeps size and control | A crash must not resize the agent under the person using it |
+| `packages/core/src/runtimes/tui-agents/node/hooks/hook-server.ts` | Optional saved port and token, replaced together when the port is taken | Agents in tmux outlive the server and keep reporting to the address they were given |
+| `packages/core/src/runtimes/acp/node/runtime/{conversation-handle,conversation-handle.test,session-manager.test}.ts` | Attaching keeps the host's model, mode, effort and collaboration mode | A second desktop's older values replaced them |
+| `apps/workspace-server/src/gateway/workspace-workers.ts`, `apps/workspace-server/src/runtime/{paths,paths.test}.ts` | Terminals no longer end 5 minutes after the last viewer leaves; `shared` config and its state paths | Work continues on another computer |
+| `agents/risky-areas/pty.md` | "Shared Sessions" section | The identity and cleanup rules are easy to break |
+
+## 116. Shared host integration (`shared-host/i`)
+
+Two desktops run against one real workspace server in
+`apps/emdash-desktop/src/main/bootstrap/boot/shared-host-e2e/`. These are the fixes that came out of
+it. New files are that folder, `apps/workspace-server/src/api/worktree-guard.ts` and
+`apps/workspace-server/src/daemon/failure-reason.ts` with its test.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/runtimes/workspace-registry/api/{errors,index}.ts`, `packages/core/src/runtimes/workspace-registry/api/schemas/operations.ts` | Optional `exceptTaskId` when deleting a worktree; `WORKTREE_IN_USE_STAGE` and `isWorktreeInUse` | The host must know which task is giving the worktree up, and desktops must recognise its refusal |
+| `apps/workspace-server/src/api/{controller,controller.test}.ts` | Deleting a worktree first reads the host's catalog. It is refused while another task uses the worktree, or when the catalog cannot be read | A desktop that was offline deleted a worktree another desktop was working in |
+| `apps/emdash-desktop/src/core/features/workspaces/node/sweep/{workspace-deletion-sweep,workspace-deletion-sweep.db.test}.ts`, `apps/emdash-desktop/src/core/features/workspaces/api/node/{registry/workspace-registry,operations/workspace-removal}.ts` | An in-use refusal clears the pending deletion instead of retrying it | The worktree belongs to somebody else's task now |
+| `apps/emdash-desktop/src/core/features/tasks/api/node/{task-session-cleanup,task-service}.ts`, `apps/emdash-desktop/src/core/features/{tasks/node/operations/deleteTask,projects/node/operations/deleteProject}.ts` | Sessions are found before the host is asked and stopped only after it agrees | A refused or unreachable deletion had already stopped running work |
+| `apps/emdash-desktop/{package.json,tsconfig.node.json}` | The scenarios are type-checked by their own `tsconfig.shared-host-e2e.json` | They use browser types, which the Node program must not see |
+| `apps/workspace-server/src/daemon/{start,start.test}.ts` | A failed start names the cause and the log file | A damaged catalog only said the server did not become healthy |
+| `packages/wire/src/live/replica/{log,state}.ts` | A replica subscribes before it takes its first snapshot. `attach-gap.test.ts` is new | Output or a change between the two was lost until the next one, so an opened terminal could stay blank |

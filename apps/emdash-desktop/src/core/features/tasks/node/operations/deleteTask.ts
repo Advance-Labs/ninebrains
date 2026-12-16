@@ -11,7 +11,7 @@ import {
 import { projectIsBeingDeleted } from '@core/features/projects/api/node/project-deletion';
 import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import {
-  killTaskSessions,
+  prepareTaskSessionKill,
   type TaskSessionCleanup,
 } from '@core/features/tasks/api/node/task-session-cleanup';
 import { taskSubject } from '@core/features/tasks/contributions/subject';
@@ -150,7 +150,6 @@ export async function deleteTask(
     }
     await deleteWorkspaceThroughRegistry(db, dependencies.runtimes, workspace.id, {
       deleteBranch: input.deleteBranch ?? false,
-      ...(shared && { exceptTaskId: task.id }),
     });
     if (workspace.path && workspaceIsUntracked(db, workspace.id)) {
       const removed = hostFileRefFromNativePath(workspace.path, sshConnectionIdOf(host));
@@ -158,14 +157,19 @@ export async function deleteTask(
     }
   };
 
-  await killTaskSessions(dependencies, task, host, workspace?.path ?? undefined);
+  const stopSessions = await prepareTaskSessionKill(
+    dependencies,
+    task,
+    host,
+    workspace?.path ?? undefined
+  );
   if (catalog.data) {
-    // Other computers drop the task once its catalog record goes, so do the host work before
-    // that. If the record cannot be removed, the local task stays and deleting can be retried.
-    await removeWorktree();
+    // Nothing is stopped or deleted until the host has agreed. The host also keeps a worktree for
+    // as long as a task in its catalog uses it, so the record has to go before the worktree.
     const removed = await catalog.data.remove('task', task.id);
     if (!removed.success) return removed;
   }
+  await stopSessions();
   const tombstonedConversations = purgeTaskDesktopRows(db, task, taskConversations, {
     deleteConversations,
     createdAt,
@@ -179,7 +183,7 @@ export async function deleteTask(
   // The host-artifact half, after the desktop rows committed: the verb call is
   // fail-fast and best-effort here — a failure leaves the workspace row live for a
   // later explicit removal from the workspaces surface.
-  if (!shared) await removeWorktree();
+  await removeWorktree();
 
   await purgeTaskLocalState(dependencies, task);
   return ok(undefined);
