@@ -2,15 +2,21 @@ import { isLocalHostRef, sshConnectionIdOf, type HostRef } from '@emdash/core/pr
 import {
   catalogContract,
   catalogSnapshotSchema,
+  type CatalogRecordRef,
   type CatalogSnapshot,
+  type ImportBatchInput,
 } from '@emdash/core/runtimes/catalog/api';
 import { err, ok, type Result } from '@emdash/shared';
 import { createScope, type Scope } from '@emdash/shared/concurrency';
 import { observe, remote, whenReady } from '@emdash/wire/state';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { conversationWireEvents } from '@core/features/conversations/api/node';
 import { conversationEvents } from '@core/features/conversations/api/node/conversation-events';
-import { createConversationRegistry } from '@core/features/conversations/api/node/registry';
+import {
+  conversationRegistryTable as conversations,
+  createConversationRegistry,
+  liveConversations,
+} from '@core/features/conversations/api/node/registry';
 import { mapConversationRowToConversation } from '@core/features/conversations/api/node/utils';
 import { projectEvents } from '@core/features/projects/api/node/project-events';
 import { projectSubject } from '@core/features/projects/contributions/subject';
@@ -18,7 +24,7 @@ import { taskSubject } from '@core/features/tasks/contributions/subject';
 import { terminalWireEvents } from '@core/features/terminals/api/node';
 import { workspaceRegistryTable as workspaces } from '@core/features/workspaces/api/node/registry';
 import type { Project } from '@core/primitives/projects/api';
-import type { AppDb } from '@core/services/app-db/node/db';
+import type { AppDb, DrizzleTx } from '@core/services/app-db/node/db';
 import { appDbPokes } from '@core/services/app-db/node/pokes';
 import { hostCatalogHiddenProjects, projects, tasks } from '@core/services/app-db/node/schema';
 import type { Hosts } from '@core/services/hosts/node/hosts';
@@ -33,6 +39,7 @@ import {
   markImportNeeded,
   markImportStarted,
   markViewStateMoved,
+  missingRecords,
   readHiddenProjectIds,
   readHostState,
   readPendingViewStateMoves,
@@ -44,7 +51,7 @@ import {
   createHostCatalogGateway,
   type CatalogClient,
 } from './host-catalog-gateway';
-import { buildImportBatch, hasUnseenRecords } from './import-batch';
+import { buildImportBatch, buildMissingBatch, hasUnseenRecords } from './import-batch';
 import { LocalWrites } from './local-writes';
 import { mergeProject } from './merge-project';
 import { moveProjectViewState, type ViewStateClient } from './move-view-state';
@@ -71,6 +78,11 @@ export type HostCatalogOptions = {
   onError?: (context: string, error: unknown) => void;
 };
 
+type ProjectMerge = AppliedCatalogChanges['mergedProjects'][number];
+
+/** The host's answer to a batch: project ids it replaced, and records it had deleted before. */
+type Offered = { merged: ProjectMerge[]; deleted: CatalogRecordRef[] };
+
 type Attachment = {
   host: HostRef;
   connectionId: string;
@@ -81,7 +93,8 @@ type Attachment = {
   queued: boolean;
   /** Whether this connection has already offered the host our rows it has not seen. */
   offered: boolean;
-  waitingLinks: boolean;
+  /** Linked conversations that are not mirrored here yet. */
+  waitingConversations: string[];
   withoutRepository: Set<string>;
   retry: NodeJS.Timeout | undefined;
 };
@@ -96,6 +109,7 @@ export class HostCatalogService implements HostCatalog {
   private readonly attachments = new Map<string, Attachment>();
   private readonly writes = new Map<string, LocalWrites>();
   private readonly importWaiters = new Map<string, Set<() => void>>();
+  private readonly startedAt = Date.now();
   private disposed = false;
 
   constructor(private readonly options: HostCatalogOptions) {
@@ -110,7 +124,7 @@ export class HostCatalogService implements HostCatalog {
     options.scope.add(
       appDbPokes.conversations.subscription().subscribe(() => {
         for (const attachment of this.attachments.values()) {
-          if (attachment.waitingLinks) this.schedule(attachment);
+          if (this.hasArrived(attachment.waitingConversations)) this.schedule(attachment);
         }
       })
     );
@@ -151,7 +165,7 @@ export class HostCatalogService implements HostCatalog {
       chain: Promise.resolve(),
       queued: false,
       offered: false,
-      waitingLinks: false,
+      waitingConversations: [],
       withoutRepository: new Set(),
       retry: undefined,
     };
@@ -329,28 +343,39 @@ export class HostCatalogService implements HostCatalog {
     const snapshot = attachment.latest;
     if (!snapshot || attachment.scope.disposed) return;
 
-    const merged: AppliedCatalogChanges['mergedProjects'] = [];
+    const merged: ProjectMerge[] = [];
+    const deleted: CatalogRecordRef[] = [];
     if (!isImportFinished(db, connectionId, snapshot.hostId) || !attachment.offered) {
       const imported = await this.importLocalRows(attachment, snapshot);
       if (attachment.scope.disposed) return;
-      if (imported) merged.push(...imported);
-      else this.retryLater(attachment);
+      if (imported) {
+        merged.push(...imported.merged);
+        deleted.push(...imported.deleted);
+      } else this.retryLater(attachment);
     }
+    const writes = this.writesFor(connectionId);
+    const asked = await this.askAboutMissing(attachment, attachment.latest ?? snapshot, deleted);
+    if (attachment.scope.disposed) return;
+    if (asked) {
+      merged.push(...asked.merged);
+      deleted.push(...asked.deleted);
+    } else this.retryLater(attachment);
     const current = attachment.latest ?? snapshot;
-    // Not imported, or the host was replaced during the import: applying now could remove rows
-    // that exist only here.
+    // Not imported, or the host was replaced meanwhile: applying now could remove rows that exist
+    // only here.
     if (!isImportFinished(db, connectionId, current.hostId)) {
       await this.publish(attachment, null, merged);
       return;
     }
-    const writes = this.writesFor(connectionId);
     const changes = applyCatalogSnapshot({
       db,
       connectionId,
       snapshot: current,
       isHeld: (kind, id, reason) => writes.isHeld(kind, id, reason),
+      confirmedDeletions: asked ? deleted : null,
+      startedAt: this.startedAt,
     });
-    attachment.waitingLinks = changes.hasWaitingLinks;
+    attachment.waitingConversations = changes.waitingConversations;
     await this.publish(attachment, changes, [...merged, ...changes.mergedProjects]);
   }
 
@@ -360,27 +385,55 @@ export class HostCatalogService implements HostCatalog {
     attachment.retry.unref();
   }
 
-  /** Returns the project ids the host replaced, or null when the host did not take the rows. */
-  private async importLocalRows(
+  private hasArrived(conversationIds: readonly string[]): boolean {
+    if (conversationIds.length === 0) return false;
+    const row = this.options.db
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(and(inArray(conversations.id, [...conversationIds]), liveConversations()))
+      .limit(1)
+      .get();
+    return row !== undefined;
+  }
+
+  /**
+   * A record can be missing because someone deleted it, or because the catalog was restored from an
+   * older backup under the same host id. Offering our rows settles it: the host refuses what it has
+   * a tombstone for and takes back the rest. Null when the host did not answer.
+   */
+  private async askAboutMissing(
     attachment: Attachment,
-    { hostId }: CatalogSnapshot
-  ): Promise<{ from: string; to: string }[] | null> {
+    snapshot: CatalogSnapshot,
+    known: readonly CatalogRecordRef[]
+  ): Promise<Offered | null> {
     const { db } = this.options;
     const { connectionId } = attachment;
-    if (readHostState(db, connectionId)?.hostId !== hostId) {
-      db.transaction((tx) => {
-        forgetSeenRecords(tx, connectionId);
-        // Before the request: the host may keep the rows even if its answer never arrives, and
-        // from then on an offline change here would lose against the host's copy.
-        markImportStarted(tx, connectionId, hostId);
-      });
-    }
-    const batch = buildImportBatch(db, connectionId);
-    const finished = isImportFinished(db, connectionId, hostId);
-    if (finished && !hasUnseenRecords(batch, readSeenRecords(db, connectionId))) {
-      attachment.offered = true;
-      return [];
-    }
+    const nothing: Offered = { merged: [], deleted: [] };
+    // An import that did not finish has reported itself, and nothing is applied after it.
+    if (!isImportFinished(db, connectionId, snapshot.hostId)) return nothing;
+    const writes = this.writesFor(connectionId);
+    const answered = new Set(known.map(({ kind, id }) => `${kind}:${id}`));
+    const seen = readSeenRecords(db, connectionId);
+    const missing = missingRecords(
+      seen,
+      snapshot,
+      (kind, id) => answered.has(`${kind}:${id}`) || writes.isHeld(kind, id, 'remove')
+    );
+    if (Object.values(missing).every((ids) => ids.size === 0)) return nothing;
+    const batch = buildMissingBatch(db, connectionId, missing, seen.project, snapshot.projects);
+    // Nothing we still have: the next apply only forgets them.
+    if (Object.values(batch).every((records) => records.length === 0)) return nothing;
+    return this.offer(attachment, batch, (tx, { merged }) => {
+      for (const { from, to } of merged) mergeProject(db, tx, from, to, Date.now());
+    });
+  }
+
+  /** Gives the host rows, then runs `commit` in one transaction. Null when it did not take them. */
+  private async offer(
+    attachment: Attachment,
+    batch: ImportBatchInput,
+    commit: (tx: DrizzleTx, offered: Offered) => void
+  ): Promise<Offered | null> {
     let result: Awaited<ReturnType<CatalogClient['importBatch']>>;
     try {
       result = await attachment.catalog.importBatch(batch);
@@ -396,23 +449,50 @@ export class HostCatalogService implements HostCatalog {
     const merged = Object.entries(projectIds).flatMap(([from, to]) =>
       from === to ? [] : [{ from, to }]
     );
-    const now = Date.now();
-    db.transaction((tx) => {
+    const offered = { merged, deleted: skippedDeleted };
+    this.options.db.transaction((tx) => commit(tx, offered));
+    return offered;
+  }
+
+  /** Null when the host did not take the rows. */
+  private async importLocalRows(
+    attachment: Attachment,
+    { hostId }: CatalogSnapshot
+  ): Promise<Offered | null> {
+    const { db } = this.options;
+    const { connectionId } = attachment;
+    if (readHostState(db, connectionId)?.hostId !== hostId) {
+      db.transaction((tx) => {
+        forgetSeenRecords(tx, connectionId);
+        // Before the request: the host may keep the rows even if its answer never arrives, and
+        // from then on an offline change here would lose against the host's copy.
+        markImportStarted(tx, connectionId, hostId);
+      });
+    }
+    const batch = buildImportBatch(db, connectionId);
+    const finished = isImportFinished(db, connectionId, hostId);
+    if (finished && !hasUnseenRecords(batch, readSeenRecords(db, connectionId))) {
+      attachment.offered = true;
+      return { merged: [], deleted: [] };
+    }
+    const offered = await this.offer(attachment, batch, (tx, { merged, deleted }) => {
+      const now = Date.now();
       for (const { from, to } of merged) mergeProject(db, tx, from, to, now);
       // Deleted on the host while we were away: known there, so the next apply removes them.
-      addSeenRecords(tx, connectionId, skippedDeleted);
+      addSeenRecords(tx, connectionId, deleted);
       markImportFinished(tx, connectionId, hostId, now);
     });
+    if (!offered) return null;
     attachment.offered = true;
     for (const settle of [...(this.importWaiters.get(connectionId) ?? [])]) settle();
-    return merged;
+    return offered;
   }
 
   /** Everything after the commit: moved view state, released sessions, events, then pokes. */
   private async publish(
     attachment: Attachment,
     changes: AppliedCatalogChanges | null,
-    merged: readonly { from: string; to: string }[]
+    merged: readonly ProjectMerge[]
   ): Promise<void> {
     await this.moveViewState();
     for (const { from } of merged) {

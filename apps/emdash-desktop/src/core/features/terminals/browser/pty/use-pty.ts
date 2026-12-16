@@ -10,6 +10,7 @@ import {
   type InputOrigin,
 } from '@core/features/terminals/api/browser/pty/terminal-input-origin';
 import { getCellMetrics } from '@core/features/terminals/api/browser/pty/xterm-cell-metrics';
+import { takeControlOnClick } from '@core/features/terminals/browser/pty/click-to-take-control';
 import { usePaneSizingContext } from '@core/features/terminals/contributions/browser/pty/pane-sizing-context';
 import { getHostClient } from '@core/primitives/desktop-host/browser/host-client';
 import { log } from '@core/primitives/logging/browser/logger';
@@ -472,6 +473,11 @@ export function usePty(
       // ── Handle terminal input ──────────────────────────────────────────────
       const inputOrigin = frontendPty.control ? trackInputOrigin(terminal) : null;
       if (inputOrigin) cleanups.push(() => inputOrigin.dispose());
+      if (frontendPty.control) {
+        cleanups.push(
+          takeControlOnClick(terminal, frontendPty.control, () => !readOnlyRef.current)
+        );
+      }
       const handleTerminalInput = (data: string) => {
         // Ninebrains: on a shared session only a person's input counts as activity or takes
         // control. Without sharing every origin is sent, so this stays out of the way.

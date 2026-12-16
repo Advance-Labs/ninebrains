@@ -30,6 +30,22 @@ describe('HostCatalogService', () => {
     h = await createCatalogHarness();
   });
 
+  /** The ids in every batch the host receives from now on. */
+  function countBatches() {
+    const batches: { projects: string[]; tasks: string[]; terminals: string[] }[] = [];
+    const importBatch = h.runtime.importBatch;
+    h.runtime.importBatch = (input) => {
+      const ids = (records: { id: string }[]) => records.map(({ id }) => id);
+      batches.push({
+        projects: ids(input.projects),
+        tasks: ids(input.tasks),
+        terminals: ids(input.terminals),
+      });
+      return importBatch(input);
+    };
+    return batches;
+  }
+
   afterEach(async () => {
     vi.useRealTimers();
     await h.dispose();
@@ -328,6 +344,136 @@ describe('HostCatalogService', () => {
       expect(h.calls).toEqual([]);
       terminalEvents.mockRestore();
       conversationEvents.mockRestore();
+    });
+
+    it('asks the host once about each deletion, and not about other changes', async () => {
+      const batches = countBatches();
+      h.addProject('p1');
+      h.addTask('t1', 'p1');
+      h.addTask('t2', 'p1');
+      h.addTerminal('x1', 't1', 'p1');
+      await h.service.attachHost(HOST);
+      batches.length = 0;
+
+      h.runtime.updateTask({ id: 't2', patch: { name: 'New' } });
+      await eventually(() => expect(h.row('tasks', 't2')?.name).toBe('New'));
+      expect(batches).toEqual([]);
+
+      h.runtime.remove({ kind: 'task', id: 't1' });
+      await eventually(() => expect(h.ids('tasks')).toEqual(['t2']));
+      h.runtime.updateTask({ id: 't2', patch: { name: 'Newer' } });
+      await eventually(() => expect(h.row('tasks', 't2')?.name).toBe('Newer'));
+      expect(batches).toEqual([{ projects: ['p1'], tasks: ['t1'], terminals: ['x1'] }]);
+      expect(h.ids('terminals')).toEqual([]);
+    });
+
+    it('removes nothing while the host cannot confirm a deletion', async () => {
+      h.addProject('p1');
+      h.addTask('t1', 'p1');
+      await h.service.attachHost(HOST);
+      const importBatch = h.runtime.importBatch;
+      h.runtime.importBatch = () => {
+        throw new Error('connection lost');
+      };
+
+      h.runtime.remove({ kind: 'task', id: 't1' });
+      h.runtime.updateProject({ id: 'p1', patch: { name: 'Renamed' } });
+      await eventually(() => expect(h.row('projects', 'p1')?.name).toBe('Renamed'));
+      expect(h.ids('tasks')).toEqual(['t1']);
+
+      h.runtime.importBatch = importBatch;
+      await h.service.attachHost(HOST);
+      expect(h.ids('tasks')).toEqual([]);
+    });
+
+    it('applies other deletions when a project here has lost its repository', async () => {
+      for (const id of ['broken', 'p1']) {
+        h.addProject(id);
+        h.addTask(`${id}-task`, id);
+        h.addTerminal(`${id}-shell`, `${id}-task`, id);
+        h.addConversation(`${id}-chat`, `${id}-task`, id);
+      }
+      await h.service.attachHost(HOST);
+      const batches = countBatches();
+      const children = () => [
+        h.row('tasks', 'broken-task')?.project_id,
+        h.row('terminals', 'broken-shell')?.task_id,
+        h.row('conversations', 'broken-chat')?.task_id,
+      ];
+      const before = children();
+
+      // The host lost `broken` without deleting it, and we cannot offer it without a repository.
+      h.service.detachHost(HOST);
+      h.run(`UPDATE projects SET repository_workspace_id = NULL WHERE id = 'broken'`);
+      h.runtime.forget('broken');
+      h.runtime.remove({ kind: 'task', id: 'p1-task' });
+      await h.service.attachHost(HOST);
+
+      expect(h.ids('tasks')).toEqual(['broken-task']);
+      expect(h.ids('projects')).toEqual(['broken', 'p1']);
+      expect(children()).toEqual(before);
+      expect(batches).toEqual([{ projects: ['p1'], tasks: ['p1-task'], terminals: ['p1-shell'] }]);
+      expect(h.errors).toEqual([]);
+    });
+
+    it('asks about children of a project the host still has, without offering the project', async () => {
+      h.addProject('p1');
+      h.addTask('t1', 'p1');
+      await h.service.attachHost(HOST);
+      h.service.detachHost(HOST);
+      h.run(`UPDATE projects SET repository_workspace_id = NULL WHERE id = 'p1'`);
+      h.runtime.remove({ kind: 'task', id: 't1' });
+      await h.service.attachHost(HOST);
+
+      await eventually(() => expect(h.ids('tasks')).toEqual([]));
+      expect(h.ids('projects')).toEqual(['p1']);
+      expect(h.errors).toEqual([]);
+    });
+
+    it('shows a shared project again when the app stopped before the host deleted it', async () => {
+      h.addProject('crashed');
+      h.addTask('t1', 'crashed');
+      for (const id of ['hidden', 'deleted']) h.addProject(id);
+      await h.service.attachHost(HOST);
+      await h.service.hideProject('hidden');
+      h.run(`UPDATE projects SET deleted_at = ? WHERE id = 'crashed'`, new Date().toISOString());
+      h.run(`UPDATE projects SET deleted_at = ? WHERE id = 'deleted'`, new Date().toISOString());
+      h.service.detachHost(HOST);
+      h.runtime.remove({ kind: 'project', id: 'deleted' });
+
+      // Still running: the deletion may not have reached the host yet.
+      await h.service.attachHost(HOST);
+      expect(h.row('projects', 'crashed')?.deleted_at).not.toBeNull();
+
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      h.restartApp();
+      await h.service.attachHost(HOST);
+      expect(h.row('projects', 'crashed')?.deleted_at).toBeNull();
+      expect(h.ids('tasks')).toEqual(['t1']);
+      expect(h.row('projects', 'hidden')?.deleted_at).not.toBeNull();
+      expect(h.ids('projects')).toEqual(['crashed', 'hidden']);
+    });
+
+    it('does not apply the catalog again for a link whose conversation never arrives', async () => {
+      h.addWorkspace('ws-p1');
+      h.runtime.createProject(catalogProject('p1'));
+      h.runtime.createTask(
+        catalogTask('t1', 'p1', {
+          conversationLinks: [link('never', 't1', 'p1'), link('late', 't1', 'p1')],
+        })
+      );
+      await h.service.attachHost(HOST);
+      // Any apply would put the host's name back.
+      h.run(`UPDATE tasks SET name = 'untouched' WHERE id = 't1'`);
+
+      h.addConversation('unrelated');
+      appDbPokes.conversations.poke({});
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(h.row('tasks', 't1')?.name).toBe('untouched');
+
+      h.addConversation('late');
+      appDbPokes.conversations.poke({});
+      await eventually(() => expect(h.row('conversations', 'late')?.task_id).toBe('t1'));
     });
 
     it('never touches local projects', async () => {

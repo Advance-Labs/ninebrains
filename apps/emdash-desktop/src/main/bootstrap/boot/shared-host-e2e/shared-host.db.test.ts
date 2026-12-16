@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import Sqlite from 'better-sqlite3';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renameTask } from '@core/features/tasks/node/operations/renameTask';
 import { setTaskPinned } from '@core/features/tasks/node/operations/setTaskPinned';
 import { updateTaskStatus } from '@core/features/tasks/node/operations/updateTaskStatus';
+import type * as Handshake from '@core/services/hosts/node/workspace-server/connect/protocol';
 import type { Desktop } from './testing/desktop';
 import type { Pane, PaneTarget } from './testing/pane';
 import { createTestHost, sharedHostUnavailable, type TestHost } from './testing/test-host';
@@ -47,8 +49,22 @@ describe.skipIf(unavailable !== null)('two desktops on one workspace server', ()
   }
 
   /** Each desktop gets its own copy of every module, so no in-memory event can reach the other. */
-  async function open(name: string, options: { tmux?: boolean } = {}): Promise<Desktop> {
+  async function open(
+    name: string,
+    { protocol, ...options }: { tmux?: boolean; protocol?: string } = {}
+  ): Promise<Desktop> {
     vi.resetModules();
+    const handshake = '@core/services/hosts/node/workspace-server/connect/protocol';
+    vi.doUnmock(handshake);
+    if (protocol) {
+      vi.doMock(handshake, async (importOriginal) => {
+        const original = await importOriginal<typeof Handshake>();
+        const initializeWorkspaceServerTransport: typeof original.initializeWorkspaceServerTransport =
+          (transport, _version, client) =>
+            original.initializeWorkspaceServerTransport(transport, protocol, client);
+        return { ...original, initializeWorkspaceServerTransport };
+      });
+    }
     const { openDesktop } = await import('./testing/desktop');
     const { openFixture } = await import('@tooling/utils/db');
     const desktop = await openDesktop({
@@ -79,7 +95,7 @@ describe.skipIf(unavailable !== null)('two desktops on one workspace server', ()
     return pane;
   }
 
-  const until = (check: () => void) => vi.waitFor(check, PROMPT);
+  const until = (check: () => void | Promise<void>) => vi.waitFor(check, PROMPT);
 
   async function addProject(desktop: Desktop, id: string, directory: string): Promise<string> {
     const added = await desktop.addProject(id, directory);
@@ -172,7 +188,7 @@ describe.skipIf(unavailable !== null)('two desktops on one workspace server', ()
     });
   }, 120_000);
 
-  it('X8: removes a deleted task everywhere and refuses its id afterwards', async () => {
+  it('X8: refuses the id of a task another desktop deleted', async () => {
     await startHost();
     const w = await open('w');
     const m = await open('m');
@@ -180,13 +196,9 @@ describe.skipIf(unavailable !== null)('two desktops on one workspace server', ()
     const { id } = await createTask(w, projectId);
     await until(() => expect(m.ids('tasks')).toEqual([id]));
 
-    const removals = vi.spyOn(w.hostCatalog.gateway, 'remove');
-    const sweeps = vi.spyOn(w.reconcileSweep, 'sweepHost');
     expect(await m.tasks.delete({ taskId: id })).toEqual({ success: true, data: undefined });
 
     await until(() => expect(w.ids('tasks')).toEqual([]));
-    expect(removals).not.toHaveBeenCalled();
-    expect(sweeps).not.toHaveBeenCalled();
     await expect(createTask(w, projectId, { id })).rejects.toThrow(/already deleted/);
     expect(w.ids('tasks')).toEqual([]);
     expect(m.ids('tasks')).toEqual([]);
@@ -324,7 +336,7 @@ describe.skipIf(unavailable !== null)('two desktops on one workspace server', ()
     180_000
   );
 
-  it('X10: both desktops import again after the host loses its catalog', async () => {
+  it('X10: each desktop alone restores the catalog after the host loses it', async () => {
     await startHost();
     const w = await open('w');
     const m = await open('m');
@@ -341,21 +353,146 @@ describe.skipIf(unavailable !== null)('two desktops on one workspace server', ()
 
     const snapshot = async (desktop: Desktop) =>
       (await (await desktop.catalog()).records.state(undefined, 'snapshot').snapshot()).data;
-    const before = await snapshot(w);
-    await host.server('stop');
-    await host.sh('find "$HOME" -name "catalog.db*" -delete');
-    await host.server('start');
+    for (const [online, offline] of [
+      [m, w],
+      [w, m],
+    ] as const) {
+      const before = await snapshot(online);
+      await offline.disconnect();
+      await host.server('stop');
+      await host.sh('find "$HOME" -name "catalog.db*" -delete');
+      await host.server('start');
 
+      const restored = async () => {
+        const after = await snapshot(online);
+        expect(after.hostId).not.toBe(before.hostId);
+        expect(Object.keys(after.tasks).sort()).toEqual(all);
+        expect(Object.keys(after.projects)).toEqual([projectId]);
+      };
+      await vi.waitFor(restored, CONNECT);
+      expect(offline.ready()).toBe(false);
+
+      offline.hostCalls.length = 0;
+      offline.reconnect();
+      await vi.waitFor(() => {
+        expect(offline.ready()).toBe(true);
+        expect(offline.hostCalls).toContain('catalog.importBatch');
+      }, CONNECT);
+      await restored();
+      for (const desktop of [w, m]) {
+        expect(desktop.ids('projects')).toEqual([projectId]);
+        expect(desktop.ids('tasks')).toEqual(all);
+      }
+    }
+  }, 180_000);
+
+  it('keeps what is newer than a restored backup of the catalog, and later deletions', async () => {
+    await startHost();
+    const w = await open('w');
+    const m = await open('m');
+    const projectId = await addProject(w, 'project', await host.addRepository('repo'));
+    const kept = await createTask(w, projectId);
+    const deletedSince = await createTask(w, projectId);
+    const deletedBefore = await createTask(w, projectId);
+    const sorted = (tasks: { id: string }[]) => tasks.map(({ id }) => id).sort();
+    const onHost = async () => {
+      const records = (await m.catalog()).records.state(undefined, 'snapshot');
+      return Object.keys((await records.snapshot()).data.tasks).sort();
+    };
+    const tasksAre = async (...expected: { id: string }[]) => {
+      const ids = sorted(expected);
+      expect([await onHost(), w.ids('tasks'), m.ids('tasks')]).toEqual([ids, ids, ids]);
+    };
+    const remove = async (desktop: Desktop, { id }: { id: string }) =>
+      expect(await desktop.tasks.delete({ taskId: id })).toMatchObject({ success: true });
+    await until(() => tasksAre(kept, deletedSince, deletedBefore));
+    await remove(m, deletedBefore);
+    await until(() => tasksAre(kept, deletedSince));
+
+    // As docs/daemon.md says to make and restore a backup.
+    const file = await host.sh('find "$HOME" -name catalog.db');
+    await host.server('stop');
+    await host.sh(`cp '${file}' "$HOME/backup.db"`);
+    await host.server('start');
+    const reconnected = () => expect([w.ready(), m.ready()]).toEqual([true, true]);
+    await vi.waitFor(reconnected, CONNECT);
+
+    await m.openProject(projectId);
+    const fromW = await createTask(w, projectId);
+    const fromM = await createTask(m, projectId, { worktree: true });
+    const shell = { projectId, taskId: fromM.id, terminalId: randomUUID() };
+    const pane = await show(m, { ...shell, create: { name: 'Build' } });
+    pane.type('echo "sum=$((40 + 2))"\r');
+    await until(() => expect(pane.text()).toContain('sum=42'));
+    await remove(w, deletedSince);
+    await until(async () => {
+      await tasksAre(kept, fromW, fromM);
+      expect(w.ids('terminals')).toEqual([shell.terminalId]);
+    });
+
+    await Promise.all([w.disconnect(), m.disconnect()]);
+    await host.server('stop');
+    const backup = new Sqlite(path.join(host.home, 'backup.db'), { readonly: true });
+    const ids = backup.prepare('SELECT id FROM catalog_tasks ORDER BY id').pluck().all();
+    backup.close();
+    expect(ids).toEqual([kept.id, deletedSince.id].sort());
+    await host.sh(`rm -f '${file}-wal' '${file}-shm' && cp "$HOME/backup.db" '${file}'`);
+    await host.server('start');
+    w.reconnect();
+    m.reconnect();
+
+    // The backup wins for what it contains, so a deletion it does not know of is undone. The
+    // desktop that made the deletion keeps it hidden for another minute.
     await vi.waitFor(async () => {
-      const after = await snapshot(w);
-      expect(after.hostId).not.toBe(before.hostId);
-      expect(Object.keys(after.tasks).sort()).toEqual(all);
-      expect(Object.keys(after.projects)).toEqual([projectId]);
+      reconnected();
+      const ids = sorted([kept, deletedSince, fromW, fromM]);
+      expect([await onHost(), m.ids('tasks')]).toEqual([ids, ids]);
+      expect(w.ids('tasks')).toEqual(sorted([kept, fromW, fromM]));
     }, CONNECT);
     for (const desktop of [w, m]) {
       expect(desktop.ids('projects')).toEqual([projectId]);
-      expect(desktop.ids('tasks')).toEqual(all);
+      expect(desktop.ids('terminals')).toEqual([shell.terminalId]);
     }
+    const worktree = m.row('workspaces', fromM.workspaceId as string)?.['path'] as string;
+    expect(existsSync(path.join(worktree, 'README.md'))).toBe(true);
+
+    await remove(m, deletedSince);
+    await remove(w, fromM);
+    await until(async () => {
+      await tasksAre(kept, fromW);
+      expect([...w.ids('terminals'), ...m.ids('terminals')]).toEqual([]);
+    });
+    await expect(createTask(m, projectId, { id: deletedBefore.id })).rejects.toThrow(
+      /already deleted/
+    );
+  }, 180_000);
+
+  // Today's desktop announcing the old protocol. A build from before 9.1 is not started here.
+  it('X12: a desktop that only speaks 9.0 works on a newer server, next to one that shares', async () => {
+    await startHost();
+    const old = await open('old', { protocol: '9.0.0' });
+    const m = await open('m');
+    expect([old.agreedMinor(), m.agreedMinor()]).toEqual([0, 1]);
+    expect(await old.catalogs.modeForHost(old.host)).toBe('unsupported');
+    const projectId = await addProject(old, 'project', await host.addRepository('repo'));
+    const task = await createTask(old, projectId, { worktree: true });
+    const worktree = old.row('workspaces', task.workspaceId as string)?.['path'] as string;
+    await until(() => expect(existsSync(path.join(worktree, 'README.md'))).toBe(true));
+    expect((await renameTask(old.db, old.catalogs, projectId, task.id, 'Renamed')).success).toBe(
+      true
+    );
+
+    const shell = { projectId, taskId: task.id, terminalId: randomUUID() };
+    const pane = await show(old, { ...shell, create: { name: 'Build' } });
+    pane.type('echo "sum=$((40 + 2))"\r');
+    await until(() => expect(pane.text()).toContain('sum=42'));
+
+    expect(await old.tasks.delete({ taskId: task.id, deleteWorktree: true })).toMatchObject({
+      success: true,
+    });
+    await until(() => expect(existsSync(worktree)).toBe(false));
+    expect(m.ids('tasks')).toEqual([]);
+    expect([...old.problems, ...m.problems]).toEqual([]);
   }, 120_000);
 
   describe('sessions', () => {
@@ -386,17 +523,22 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
 });
 `;
 
-    async function startSessions(options: { tmux?: boolean } = {}) {
-      await startHost();
+    async function startSessions({
+      serverEntry,
+      worktree,
+      ...options
+    }: { tmux?: boolean; serverEntry?: string; worktree?: boolean } = {}) {
+      await startHost({ serverEntry });
       await host.addCommand('claude', FAKE_AGENT);
       const w = await open('w', options);
       const projectId = await addProject(w, 'project', await host.addRepository('repo'));
       const agent = randomUUID();
-      const task = await createTask(w, projectId, { agent });
+      const task = await createTask(w, projectId, { agent, worktree });
       const base = { projectId, taskId: task.id };
       return {
         w,
         projectId,
+        task,
         agent: { ...base, conversationId: agent },
         shell: { ...base, terminalId: randomUUID() },
         /** The second computer, once it has the task. */
@@ -559,6 +701,163 @@ setTimeout(() => {
       },
       120_000
     );
+
+    it('X8: leaves stopping sessions and removing the worktree to the desktop that deletes', async () => {
+      const { w, task, agent, shell, openM } = await startSessions({ worktree: true });
+      const agentOnW = await show(w, agent);
+      await until(() => expect(agentOnW.text()).toContain('agent ready'));
+      const shellOnW = await show(w, { ...shell, create: { name: 'Build' } });
+      const pids = [...(await lines('agents.log')), await shellPid(shellOnW, 'w')];
+      const alive = async () =>
+        (
+          await host.sh(
+            `for p in ${pids.join(' ')}; do kill -0 $p 2>/dev/null && echo $p; done; true`
+          )
+        )
+          .split('\n')
+          .filter(Boolean);
+      expect(await alive()).toEqual(pids);
+      const worktree = w.row('workspaces', task.workspaceId as string)?.['path'] as string;
+      expect(existsSync(worktree)).toBe(true);
+      const m = await openM();
+
+      expect(w.hostCalls).toContain('catalog.createTask');
+      w.hostCalls.length = 0;
+      m.hostCalls.length = 0;
+      expect(await m.tasks.delete({ taskId: task.id, deleteWorktree: true })).toMatchObject({
+        success: true,
+      });
+      await until(() => expect(w.ids('tasks')).toEqual([]));
+      await vi.waitFor(async () => {
+        expect(await alive()).toEqual([]);
+        expect(existsSync(worktree)).toBe(false);
+      }, PROMPT);
+      // Long enough for anything W had queued, and for a clean-up pass on W.
+      await w.reconcileSweep.sweepHost(w.host);
+      await new Promise((done) => setTimeout(done, 1_500));
+
+      expect(m.hostCalls).toContain('catalog.remove');
+      expect(m.hostCalls).toContain('workspaceRegistry.deleteWorktree');
+      // It only asks the host whether the rows it misses were really deleted.
+      expect(w.hostCalls.filter((call) => call !== 'catalog.importBatch')).toEqual([]);
+    }, 120_000);
+
+    it.skipIf(!olderServer)(
+      'X12: runs an agent and a terminal on an older server',
+      async () => {
+        const { w, agent, shell } = await startSessions({ serverEntry: olderServer });
+        expect(w.agreedMinor()).toBe(0);
+        const onAgent = await show(w, agent, { cols: 90, rows: 25 });
+        await until(() => expect(onAgent.text()).toContain('agent ready'));
+        onAgent.type('hello\r');
+        await until(() => expect(onAgent.text()).toContain('heard hello'));
+        const onShell = await show(
+          w,
+          { ...shell, create: { name: 'Build' } },
+          { cols: 90, rows: 25 }
+        );
+        const pid = await shellPid(onShell, 'a');
+        onAgent.resizePane(120, 35);
+        await until(async () => expect((await lines('sizes.log')).at(-1)).toMatch(/^120x/));
+        onShell.close();
+        const again = await show(w, shell);
+        // Without session control a reopened terminal answers the queries in its old output again,
+        // and the answers end up at the prompt. Clear it, as a person would.
+        again.type('\x15');
+        expect(await shellPid(again, 'b')).toBe(pid);
+        expect(await lines('agents.log')).toHaveLength(1);
+        expect(w.problems).toEqual([]);
+      },
+      120_000
+    );
+
+    it('leaves a task in place when the reply to creating it is lost', async () => {
+      const { w, agent, openM } = await startSessions();
+      const { projectId } = agent;
+      const m = await openM();
+      const id = randomUUID();
+      w.stopHearingAt('catalog.createTask');
+      const failed = expect(createTask(w, projectId, { id })).rejects.toThrow(
+        /shared-host-unreachable/
+      );
+      await until(() => expect(m.ids('tasks')).toContain(id));
+      expect(w.ids('tasks')).not.toContain(id);
+      await w.disconnect();
+      await failed;
+
+      const shell = { projectId, taskId: id, terminalId: randomUUID() };
+      const shellOnM = await show(m, { ...shell, create: { name: 'Build' } });
+      const pid = await shellPid(shellOnM, 'm');
+      w.hostCalls.length = 0;
+      w.reconnect();
+      await vi.waitFor(() => {
+        expect(w.ready()).toBe(true);
+        expect(w.ids('tasks')).toContain(id);
+        expect(w.ids('terminals')).toContain(shell.terminalId);
+      }, CONNECT);
+
+      const shellOnW = await show(w, shell);
+      expect(await shellPid(shellOnW, 'w')).toBe(pid);
+      expect(w.hostCalls).not.toContain('catalog.remove');
+      expect(m.ids('tasks')).toContain(id);
+
+      shellOnW.close();
+      shellOnM.close();
+      expect(await w.tasks.delete({ taskId: id })).toMatchObject({ success: true });
+      await until(() => expect(m.ids('tasks')).not.toContain(id));
+    }, 180_000);
+
+    it('opens a task with a new worktree on both desktops after the reply to creating it is lost', async () => {
+      const { w, agent, openM } = await startSessions();
+      const { projectId } = agent;
+      const m = await openM();
+      const id = randomUUID();
+      w.stopHearingAt('catalog.createTask');
+      const failed = expect(createTask(w, projectId, { id, worktree: true })).rejects.toThrow(
+        /shared-host-unreachable/
+      );
+      await until(() => expect(m.ids('tasks')).toContain(id));
+      await w.disconnect();
+      await failed;
+      // Only the desktop that planned the worktree can make it.
+      expect(await m.tasks.provisionWorkspace(id)).toMatchObject({
+        success: false,
+        error: { type: 'missing-workspace' },
+      });
+
+      w.reconnect();
+      await vi.waitFor(() => {
+        expect(w.ready()).toBe(true);
+        expect(w.row('tasks', id)?.['workspace_id']).toBeTruthy();
+      }, CONNECT);
+      const workspaceId = w.row('tasks', id)?.['workspace_id'] as string;
+      const shell = { projectId, taskId: id, terminalId: randomUUID() };
+      const shellOnW = await show(w, { ...shell, create: { name: 'Build' } });
+      const pid = await shellPid(shellOnW, 'w');
+      const worktree = w.row('workspaces', workspaceId)?.['path'] as string;
+      expect(existsSync(path.join(worktree, 'README.md'))).toBe(true);
+      expect(await host.sh(`git -C '${worktree}' branch --show-current`)).toBe(`work/${id}`);
+      expect(await host.sh(`readlink /proc/${pid}/cwd`)).toBe(worktree);
+
+      await until(() => {
+        expect(m.row('tasks', id)?.['workspace_id']).toBe(workspaceId);
+        expect(m.row('workspaces', workspaceId)?.['path']).toBe(worktree);
+        expect(m.ids('terminals')).toContain(shell.terminalId);
+      });
+      const shellOnM = await show(m, shell);
+      expect(await shellPid(shellOnM, 'm')).toBe(pid);
+      expect(w.hostCalls).not.toContain('catalog.remove');
+
+      shellOnM.close();
+      shellOnW.close();
+      expect(await m.tasks.delete({ taskId: id, deleteWorktree: true })).toMatchObject({
+        success: true,
+      });
+      await until(() => {
+        expect(w.ids('tasks')).not.toContain(id);
+        expect(existsSync(worktree)).toBe(false);
+      });
+    }, 180_000);
 
     it('X11: keeps sessions and agent status through a restart of the server', async () => {
       const { w, agent, shell, openM } = await startSessions();

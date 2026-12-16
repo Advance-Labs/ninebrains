@@ -81,6 +81,11 @@ export const hostsContract = defineContract({
     input: connectionInputSchema,
     output: connectedClientsSchema,
   }),
+  /** From the protocol version agreed with the current connection; `unknown` without one. */
+  getSessionControlSupport: procedure({
+    input: z.object({ host: hostRefSchema }),
+    output: z.enum(['supported', 'unsupported', 'unknown']),
+  }),
   installServer: procedure({ input: connectionInputSchema, output: z.void() }),
   startServer: procedure({ input: connectionInputSchema, output: z.void() }),
   stopServer: procedure({ input: connectionInputSchema, output: z.void() }),

@@ -90,6 +90,11 @@ export function createSharedCatalogResolver(dependencies: {
           type: 'shared-host-deleted',
           message: `This ${kindLabel(error.kind)} was already deleted on ${await hostName(db, host)}.`,
         };
+      case 'not-found':
+        return {
+          type: 'shared-host-deleted',
+          message: `This ${kindLabel(error.kind)} is not on ${await hostName(db, host)} anymore.`,
+        };
       case 'rejected':
         return { type: 'shared-host-rejected', message: error.message };
     }

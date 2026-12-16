@@ -43,6 +43,14 @@ export type ApplyCatalogSnapshotInput = {
   snapshot: CatalogSnapshot;
   /** Records a local operation is still writing or deleting; see `LocalWrites`. */
   isHeld?: (kind: CatalogKind, id: string, reason: HoldReason) => boolean;
+  /**
+   * Records the host says were deleted. Others that are gone from the snapshot keep their rows: a
+   * catalog restored from a backup has lost them too. Null when the host could not be asked, and
+   * then nothing is removed.
+   */
+  confirmedDeletions: readonly CatalogRecordRef[] | null;
+  /** When this app started. A project deletion from before then is no longer running. */
+  startedAt: number;
   now?: () => number;
 };
 
@@ -60,8 +68,8 @@ export type AppliedCatalogChanges = {
   changedTerminals: TaskRef[];
   linkedConversations: string[];
   unlinkedConversations: string[];
-  /** Links whose conversation or task is not mirrored yet. Apply again when it arrives. */
-  hasWaitingLinks: boolean;
+  /** Linked conversations that are not mirrored yet. Apply again when one arrives. */
+  waitingConversations: string[];
   /** Shown projects whose repository is not mirrored yet, so nothing can list them. */
   projectsWithoutRepository: string[];
 };
@@ -86,7 +94,7 @@ class SnapshotApplier {
     changedTerminals: [],
     linkedConversations: [],
     unlinkedConversations: [],
-    hasWaitingLinks: false,
+    waitingConversations: [],
     projectsWithoutRepository: [],
   };
   private readonly snapshot: CatalogSnapshot;
@@ -113,18 +121,22 @@ class SnapshotApplier {
     this.applyTerminals();
     this.applyLinks();
 
-    // Absence means deletion only for a record the host has shown us before.
+    const confirmed = this.input.confirmedDeletions;
+    const confirmedKeys = new Set((confirmed ?? []).map(({ kind, id }) => `${kind}:${id}`));
     const missing: CatalogRecordRef[] = [];
     const sweep = (kind: CatalogKind, present: object, remove: (id: string) => boolean) => {
       for (const id of seen[kind]) {
         if (Object.hasOwn(present, id) || this.heldFor(kind, id, 'remove')) continue;
+        if (!confirmedKeys.has(`${kind}:${id}`) && this.isInUse(kind, id)) continue;
         if (remove(id)) missing.push({ kind, id });
       }
     };
-    sweep('conversation-link', this.snapshot.conversationLinks, (id) => this.unlink(id));
-    sweep('terminal', this.snapshot.terminals, (id) => this.removeTerminal(id));
-    sweep('task', this.snapshot.tasks, (id) => this.removeTask(id));
-    sweep('project', this.snapshot.projects, (id) => this.removeProject(id));
+    if (confirmed) {
+      sweep('conversation-link', this.snapshot.conversationLinks, (id) => this.unlink(id));
+      sweep('terminal', this.snapshot.terminals, (id) => this.removeTerminal(id));
+      sweep('task', this.snapshot.tasks, (id) => this.removeTask(id));
+      sweep('project', this.snapshot.projects, (id) => this.removeProject(id));
+    }
     removeSeenRecords(this.tx, connectionId, missing);
     addSeenRecords(
       this.tx,
@@ -177,8 +189,16 @@ class SnapshotApplier {
     }
     const hidden = this.isHidden(project.id);
     // `deletedAt` without a hidden mark is a local delete: in progress if the host has shown us
-    // this project, otherwise a leftover from another time that the host now contradicts.
-    if (row.deletedAt !== null && !hidden && seen) return;
+    // this project and it began in this run of the app. Otherwise it is a leftover that the host
+    // contradicts, for example from a crash before the deletion reached it.
+    if (
+      row.deletedAt !== null &&
+      !hidden &&
+      seen &&
+      textToMillis(row.deletedAt) >= this.input.startedAt
+    ) {
+      return;
+    }
     const revived = row.deletedAt !== null && !hidden;
     const renamed = row.name !== project.name;
     if (!revived && !renamed && row.repositoryWorkspaceId === project.repositoryWorkspaceId) {
@@ -275,10 +295,12 @@ class SnapshotApplier {
     const registry = createConversationRegistry(this.input.db);
     for (const link of Object.values(this.snapshot.conversationLinks)) {
       const row = registry.getLive(link.conversationId, this.tx);
-      if (!row || !this.hasTask(link.taskId)) {
-        this.changes.hasWaitingLinks = true;
+      if (!row) {
+        this.changes.waitingConversations.push(link.conversationId);
         continue;
       }
+      // Only a later snapshot, or the end of a hold, brings a missing task. Both apply again.
+      if (!this.hasTask(link.taskId)) continue;
       if (
         row.taskId === link.taskId &&
         row.projectId === link.projectId &&
@@ -389,6 +411,32 @@ class SnapshotApplier {
       { location: 'remote', sshConnectionId: this.input.connectionId },
       this.tx
     );
+  }
+
+  /** False for a record we no longer have, or are already deleting: forgetting it loses nothing. */
+  private isInUse(kind: CatalogKind, id: string): boolean {
+    const { tx } = this;
+    switch (kind) {
+      case 'project': {
+        const row = tx.select().from(projects).where(eq(projects.id, id)).get();
+        return row !== undefined && (row.deletedAt === null || this.isHidden(id));
+      }
+      case 'task': {
+        const row = tx.select().from(tasks).where(eq(tasks.id, id)).get();
+        return (
+          row !== undefined && row.deletedAt === null && this.isInUse('project', row.projectId)
+        );
+      }
+      case 'terminal': {
+        const row = tx.select().from(terminals).where(eq(terminals.id, id)).get();
+        return row !== undefined && this.isInUse('task', row.taskId);
+      }
+      case 'conversation-link': {
+        const row = createConversationRegistry(this.input.db).getLive(id, tx);
+        if (!row?.taskId || row.deletionTombstone !== null) return false;
+        return this.isInUse('task', row.taskId);
+      }
+    }
   }
 
   private hasProject(id: string): boolean {

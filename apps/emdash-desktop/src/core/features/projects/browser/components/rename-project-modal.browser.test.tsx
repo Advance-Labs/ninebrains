@@ -8,6 +8,11 @@ const mocks = vi.hoisted(() => ({
   complete: vi.fn(),
   dismiss: vi.fn(),
   renameProject: vi.fn(),
+  offlineReason: undefined as string | undefined,
+}));
+
+vi.mock('@core/features/projects/contributions/browser/shared-host-edits', () => ({
+  sharedHostEditDisabledReason: () => mocks.offlineReason,
 }));
 
 vi.mock('@core/features/projects/api/browser/stores/project-selectors', () => ({
@@ -47,6 +52,7 @@ describe('RenameProjectModal', () => {
     mocks.complete.mockReset();
     mocks.dismiss.mockReset();
     mocks.renameProject.mockReset();
+    mocks.offlineReason = undefined;
     host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);
@@ -113,6 +119,15 @@ describe('RenameProjectModal', () => {
 
     expect(mocks.renameProject).not.toHaveBeenCalled();
     expect(host.textContent).toContain('Project name cannot be empty.');
+  });
+
+  it('says why a project on an offline shared host cannot be renamed', async () => {
+    mocks.offlineReason = 'Live actions are unavailable while Zephyr is offline.';
+    const input = await renderModal();
+    await act(async () => setInputValue(input, 'Emdash Desktop'));
+    await act(async () => pressEnter(input));
+    expect(mocks.renameProject).not.toHaveBeenCalled();
+    expect(host.textContent).toContain(mocks.offlineReason);
   });
 
   it('shows the failure and re-enables submission', async () => {

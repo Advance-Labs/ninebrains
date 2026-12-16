@@ -4,7 +4,6 @@ import {
   LOCAL_HOST_REF,
   type HostRef,
 } from '@emdash/core/primitives/host/api';
-import { runtimeResolveErrorAsError } from '@emdash/core/services/runtime-broker/api';
 import { integrationPluginRegistry } from '@emdash/plugins/integrations';
 import { err, ok, secret } from '@emdash/shared';
 import { runWithTimeout } from '@emdash/shared/scheduling';
@@ -128,6 +127,7 @@ import { GitRepositoryService } from '@main/core/git/repository/service';
 import { providerAccountRegistry } from '@main/core/provider-accounts/provider-account-registry-instance';
 import { ensureAbsoluteDir } from '@main/core/runtime/files-helpers';
 import {
+  createSessionClientsResolver,
   killLifecycleAcpSessions,
   killLifecycleTerminalSessions,
   resolveLifecycleSessionTargets,
@@ -396,12 +396,7 @@ export async function bootServices(
     );
   const workspaceCreations = new WorkspaceCreations();
   // A shared host runs its own sessions; every other task's run in this app's workers.
-  const sessionClientsFor = async (host: HostRef) => {
-    if ((await catalogs.modeForHost(host)) !== 'shared') return clients;
-    const runtime = await runtimes.client(host);
-    if (!runtime.success) throw runtimeResolveErrorAsError(runtime.error);
-    return runtime.data;
-  };
+  const sessionClientsFor = createSessionClientsResolver({ catalogs, runtimes, local: clients });
   const sessionCleanupDependencies: SessionCleanupDependencies = {
     getAcpRuntimeClient: async (host) => (await sessionClientsFor(host)).acp,
     getProjectTerminals: (projectId: string) => {

@@ -1,5 +1,6 @@
 import type { ProjectHostAccess } from '@core/features/projects/api/browser/stores/project-context';
 import { ProjectSettingsStore } from '@core/features/projects/api/browser/stores/project-settings-store';
+import { ProjectSharingStore } from '@core/features/projects/api/browser/stores/project-sharing-store';
 import {
   workspaceChromeStore,
   type WorkspaceChromeStore,
@@ -24,6 +25,7 @@ export type ProjectScopedStoreContext = Readonly<{
 export const projectViewStoreToken = scopedStoreToken<ProjectViewStore>('projects.view');
 export const projectSettingsStoreToken =
   scopedStoreToken<ProjectSettingsStore>('projects.settings');
+export const projectSharingStoreToken = scopedStoreToken<ProjectSharingStore>('projects.sharing');
 export const workspaceChromeStoreToken = scopedStoreToken<WorkspaceChromeStore>(
   'projects.workspace-chrome'
 );
@@ -37,6 +39,11 @@ export const projectScopedStoreContributions: readonly ScopedStoreContribution<P
     contributeScopedStore({
       token: projectSettingsStoreToken,
       create: ({ project, host }) => new ProjectSettingsStore(project.id, host),
+      dispose: (store) => store.dispose(),
+    }),
+    contributeScopedStore({
+      token: projectSharingStoreToken,
+      create: ({ project, host }) => new ProjectSharingStore(project, host),
       dispose: (store) => store.dispose(),
     }),
     contributeScopedStore({

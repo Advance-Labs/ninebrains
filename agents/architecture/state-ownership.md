@@ -1,9 +1,13 @@
 # State Ownership
 
-Emdash has two durable state authorities:
+Emdash has two durable state authorities. Who owns a project's tasks depends on where the project
+lives (ADR 0009):
 
 - Desktop SQLite owns desktop entities such as projects, tasks, automations, conversations,
   and the bindings from those entities to host resources.
+- For a project on a **shared host** (a server at protocol 9.1 or later), the host's catalog owns
+  projects, tasks, terminal names and conversation links. Desktop rows mirror it. Automations and
+  per-desktop preferences stay on the desktop.
 - Each workspace host owns the resources on its machine: repositories, worktrees,
   branches, process state, and the per-record outcome annotations its registry writes.
 
@@ -18,10 +22,21 @@ registry and its observations are the observed truth (ADR 0001, ADR 0005).
 | Desktop entities | project, task, automation, conversation | Desktop SQLite | The entity itself; tombstones are authoritative. |
 | Host resources | repository, worktree, branch, path | Workspace host | Cached observation and optional desktop metadata. |
 | Bindings | task to workspace, project to host | Desktop SQLite | A desktop-owned reference to a host resource. |
+| Shared records | project, task, terminal name, conversation link on a shared host | Host catalog | A mirror. Written only after the host accepts the change. |
 
 This means `deletedAt` on a desktop entity means the entity is deleted. A deletion
 tombstone on a mirror row for a host resource means the desktop intends removal; the
 resource exists until the host executes the delete verb or observes it gone.
+
+## Shared Hosts
+
+- Write to the host first, then the local row. If the local write fails, undo the host write.
+- Refuse changes while a shared host is unreachable. Never treat `unreachable` as `local`, and never
+  queue the change.
+- Remove a local row only when the host confirms a deletion. A record missing from a snapshot is not
+  proof, because the catalog may have been restored from a backup.
+- Applying another desktop's deletion never performs a host action. The desktop that asked for it
+  already did.
 
 ## Mutation Model
 
@@ -62,4 +77,5 @@ activate/deactivate/delete) live on the host.
 
 See ADR 0005 (`docs/adr/0005-host-workspace-registry-plain-rpc-verbs.md`) and ADR 0006
 (`docs/adr/0006-tombstone-and-reconcile-deletion.md`) for the full model, and the
-glossary in `CONTEXT.md` for the vocabulary.
+glossary in `CONTEXT.md` for the vocabulary. ADR 0009
+(`docs/adr/0009-host-catalog-owns-shared-user-data.md`) covers shared hosts.

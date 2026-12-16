@@ -61,7 +61,7 @@ import type {
   TaskRow,
   WorkspaceInsert,
 } from '@core/services/app-db/node/schema';
-import { rememberUnpublishedWorkspace } from '../workspace-link-publisher';
+import { rememberPlannedWorktree, rememberUnpublishedWorkspace } from '../workspace-link-publisher';
 
 type ConvInsert = ConversationInsert;
 
@@ -426,6 +426,9 @@ export function finalizeCreateTask(
   return { task: { ...task, workspaceId: prepared.workspaceId }, initialConversation };
 }
 
+const UNCONFIRMED_CREATE_MESSAGE =
+  'The host stopped answering. The task may have been created; if so, it will appear here once the host reconnects. Check for it before you try again.';
+
 export async function createTask(
   db: AppDb,
   projects: Pick<ProjectAttachmentManager, 'requireAttached'>,
@@ -455,6 +458,13 @@ export async function createTask(
   if (catalog.data) {
     const shared = await catalog.data.createTask(catalogTask(prepared.data));
     if (!shared.success) {
+      // No answer is not a refusal: the task may be there, and others may already use it. So undo
+      // nothing, and make sure it can be opened when the host sync brings it here.
+      if (shared.error.type === 'shared-host-unreachable') {
+        const worktree = prepared.data.newWorkspaceValues;
+        if (worktree) rememberPlannedWorktree(db, params.id, worktree);
+        return err({ type: shared.error.type, message: UNCONFIRMED_CREATE_MESSAGE });
+      }
       if (hostInput) {
         await compensateHostConversationRecord(
           runtimes,
@@ -477,7 +487,11 @@ export async function createTask(
       }));
     });
   } catch (error) {
-    if (catalog.data) await catalog.data.remove('task', params.id);
+    if (catalog.data) {
+      const removed = await catalog.data.remove('task', params.id);
+      // The task is still there and needs its conversation.
+      if (!removed.success) throw error;
+    }
     if (hostInput) {
       await compensateHostConversationRecord(
         runtimes,

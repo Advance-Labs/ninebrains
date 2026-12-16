@@ -25,6 +25,8 @@ import {
   type PublishedSession,
   type SessionControlTransport,
 } from '@core/features/terminals/api/browser/pty/session-control';
+import { hostSupportsSessionControl } from '@core/features/terminals/api/browser/pty/session-control-support';
+import { SessionListWatch } from '@core/features/terminals/api/browser/pty/session-list-watch';
 import { getSessionViewer } from '@core/features/terminals/api/browser/pty/session-viewer';
 import { createXtermLogSink } from '@core/features/terminals/api/browser/pty/xterm-log-sink';
 import { type AgentStatus, type NotificationType } from '@core/primitives/agents/api';
@@ -52,6 +54,9 @@ export type ConversationInitialSizeResolver = (
 export class ConversationManagerStore implements Disposable {
   private _initialSizeResolver: ConversationInitialSizeResolver | null = null;
   private readonly tuiConnectors = new Map<string, TuiAgentsConnector>();
+  /** The latest live list, for conversations added after it arrived. Null when not current. */
+  private tuiSessions: TuiSessionList | null = null;
+  private tuiSessionsWatch: SessionListWatch | null = null;
   private offAgentStatusChanged: (() => void) | null = null;
   private offTuiSessionState: (() => void) | null = null;
   private offAcpSessionState: (() => void) | null = null;
@@ -248,39 +253,69 @@ export class ConversationManagerStore implements Disposable {
 
   private listenToTuiSessionState(): () => void {
     if (typeof window === 'undefined') return () => {};
-    let currentScope: ReturnType<typeof createScope> | undefined;
     const disposeReaction = reaction(
       () => ({ host: this.sessionHost(), accessKind: this.hostAccess?.state.kind }),
       ({ host, accessKind }) => {
-        void currentScope?.dispose();
-        currentScope = undefined;
+        this.tuiSessionsWatch?.stop();
+        this.tuiSessionsWatch = null;
         if (accessKind !== undefined && accessKind !== 'ready') return;
-        currentScope = createScope({ label: `conversation-manager:tui-sessions:${host}` });
-        const scope = currentScope;
-        void (async () => {
-          const client = await getConversationsClient();
-          if (scope.disposed) return;
-          const sessions = remote(conversationsContract.tui.sessions, client.tui.sessions, {
-            scope,
-            lingerMs: 15_000,
-          });
-          const member = sessions({ host, projectId: this.projectId });
-          observe(
-            member.states.list,
-            (snapshot) => this.handleTuiSessionListChanged(snapshot.value ?? {}),
-            { scope }
-          );
-        })();
+        this.tuiSessionsWatch = this.createTuiSessionsWatch(host);
+        this.tuiSessionsWatch.start();
       },
       { fireImmediately: true }
     );
     return () => {
       disposeReaction();
-      void currentScope?.dispose();
+      this.tuiSessionsWatch?.stop();
+      this.tuiSessionsWatch = null;
     };
   }
 
-  private handleTuiSessionListChanged(list: TuiSessionList): void {
+  private createTuiSessionsWatch(host: SerializedHostRef): SessionListWatch {
+    const watch = new SessionListWatch({
+      label: `conversation-manager:tui-sessions:${host}`,
+      controls: () => this.tuiControls(),
+      supportsControl: () => hostSupportsSessionControl(parseHostRef(host)),
+      subscribe: async (scope, failed) => {
+        const client = await getConversationsClient();
+        if (scope.disposed) return;
+        const sessions = remote(conversationsContract.tui.sessions, client.tui.sessions, {
+          scope,
+          lingerMs: 15_000,
+        });
+        observe(
+          sessions({ host, projectId: this.projectId }).states.list,
+          (snapshot) => {
+            if (snapshot.status === 'error') {
+              failed(snapshot.error);
+              return;
+            }
+            if (snapshot.value) watch.succeeded();
+            this.handleTuiSessionListChanged(snapshot.value);
+          },
+          { scope }
+        );
+      },
+      onLost: () => {
+        this.tuiSessions = null;
+      },
+      onFailed: (error) => {
+        log.warn('ConversationManagerStore: live sessions unavailable, retrying', { error });
+        // A local host has nothing to lose track of; a failed list has always read as empty.
+        if (!this.isRemote()) this.handleTuiSessionListChanged({});
+      },
+    });
+    return watch;
+  }
+
+  private *tuiControls(): Iterable<SessionControl> {
+    for (const { control } of this.tuiConnectors.values()) yield control;
+  }
+
+  /** Undefined while the list has not arrived, which says nothing about what is running. */
+  private handleTuiSessionListChanged(list: TuiSessionList | undefined): void {
+    if (!list) return;
+    this.tuiSessions = list;
     runInAction(() => {
       this._hasObservedTuiSessions = true;
       this.activeTuiSessionIds.clear();
@@ -297,8 +332,7 @@ export class ConversationManagerStore implements Disposable {
         }
       }
       for (const [conversationId, connector] of this.tuiConnectors) {
-        const session = list[conversationId];
-        connector.sessionChanged(session?.status === 'running' ? session : undefined);
+        connector.sessionChanged(list[conversationId]);
       }
       for (const conversationId of [...this.usageLimits.keys()]) {
         if (!(conversationId in list)) this.usageLimits.delete(conversationId);
@@ -473,6 +507,13 @@ export class ConversationManagerStore implements Disposable {
   }
 
   async hydrateConversation(conversationId: string): Promise<void> {
+    const hydrated = this.hydrate(conversationId);
+    // It restarts an agent that exited.
+    this.tuiConnectors.get(conversationId)?.control.expectStart(hydrated);
+    return hydrated;
+  }
+
+  private async hydrate(conversationId: string): Promise<void> {
     if (this.hostAccess?.liveAction.kind === 'disabled') {
       throw new Error('Live actions are unavailable for this Project.');
     }
@@ -632,9 +673,12 @@ export class ConversationManagerStore implements Disposable {
           const state = this.hostAccess?.state;
           return !state ? 0 : state.kind === 'ready' ? state.hostGeneration : undefined;
         },
-        () => this.isRemote()
+        () => this.isRemote(),
+        () => this.tuiSessionsWatch?.retry()
       );
       this.tuiConnectors.set(conversation.id, tuiConnector);
+      this.tuiSessionsWatch?.adopt(tuiConnector.control);
+      if (this.tuiSessions) tuiConnector.sessionChanged(this.tuiSessions[conversation.id]);
       connector = tuiConnector;
     }
     return new PtySession(
@@ -666,7 +710,7 @@ function createNoopConnector(): FrontendPtyConnector {
 type TuiAgentsConnector = FrontendPtyConnector & {
   control: SessionControl;
   /**
-   * Applies the live record, or undefined when the session is not running.
+   * Applies the live record, or undefined when the current list does not have the session.
    *
    * Without session control this re-sends the pane's last requested size when the running PTY reports a
    * different one. A resize issued before the PTY spawns (e.g. a freshly
@@ -680,7 +724,8 @@ type TuiAgentsConnector = FrontendPtyConnector & {
 function createTuiAgentsConnector(
   conversationId: string,
   generation: () => number | undefined,
-  isRemote: () => boolean
+  isRemote: () => boolean,
+  retry: () => void
 ): TuiAgentsConnector {
   let logBinding: ReplicaLog | null = null;
   let requestedSize: { cols: number; rows: number } | null = null;
@@ -727,7 +772,7 @@ function createTuiAgentsConnector(
       return (await client()).tui.uploadImage({ conversationId }, image);
     },
   };
-  const control = new SessionControl({ transport, isRemote });
+  const control = new SessionControl({ transport, isRemote, retry });
   return {
     control,
     async connect(terminal: Terminal) {
@@ -747,7 +792,7 @@ function createTuiAgentsConnector(
       control.update(session);
       const target = requestedSize;
       // Remote sessions reconcile in SessionControl, which knows who may set the size.
-      if (!session || !target || control.isShared) return;
+      if (session?.status !== 'running' || !target || control.isShared) return;
       if (session.cols === target.cols && session.rows === target.rows) return;
       const key = `${session.startedAt}:${target.cols}x${target.rows}`;
       if (key === lastReconcileKey) return;
