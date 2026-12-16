@@ -1,6 +1,8 @@
 import { LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { conversationWireEvents } from '@core/features/conversations/api/node';
 import { createConversationRegistry } from '@core/features/conversations/api/node/registry';
+import { terminalWireEvents } from '@core/features/terminals/api/node';
 import { appDbPokes } from '@core/services/app-db/node/pokes';
 import { CREATE_HOLD_MS, REMOVE_HOLD_MS } from './local-writes';
 import {
@@ -271,6 +273,41 @@ describe('HostCatalogService', () => {
       expect(h.row('conversations', 'c1')?.deletion_tombstone).toContain('"tombstonedAt":1');
       expect(h.row('conversations', 'c2')).toMatchObject({ untracked_at: null });
       expect(h.row('workspaces', 'ws-p1')).toMatchObject({ untracked_at: null });
+    });
+
+    it('tells open windows about terminals and conversations, and stops no session', async () => {
+      h.addProject('p1');
+      h.addTask('t1', 'p1');
+      h.addConversation('c1', 't1', 'p1');
+      await h.service.attachHost(HOST);
+      const terminalEvents = vi.spyOn(terminalWireEvents, 'emit');
+      const conversationEvents = vi.spyOn(conversationWireEvents, 'emit');
+      const task = { projectId: 'p1', taskId: 't1' };
+      const terminalName = () => h.row('terminals', 'x1')?.name;
+
+      h.runtime.createTerminal({
+        id: 'x1',
+        ...task,
+        name: 'sh',
+        shellId: 'system',
+        createdAt: CREATED_AT,
+      });
+      await eventually(() => expect(terminalName()).toBe('sh'));
+      h.runtime.updateTerminal({ id: 'x1', patch: { name: 'build' } });
+      await eventually(() => expect(terminalName()).toBe('build'));
+      h.runtime.remove({ kind: 'terminal', id: 'x1' });
+      await eventually(() => expect(terminalEvents).toHaveBeenCalledTimes(3));
+      expect(terminalEvents.mock.calls).toEqual(Array.from({ length: 3 }, () => [undefined, task]));
+
+      h.runtime.remove({ kind: 'conversation-link', id: 'c1' });
+      await eventually(() =>
+        expect(conversationEvents.mock.calls).toEqual([
+          [undefined, { type: 'removed', conversationId: 'c1' }],
+        ])
+      );
+      expect(h.calls).toEqual([]);
+      terminalEvents.mockRestore();
+      conversationEvents.mockRestore();
     });
 
     it('never touches local projects', async () => {

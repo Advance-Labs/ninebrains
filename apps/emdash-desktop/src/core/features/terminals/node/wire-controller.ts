@@ -50,6 +50,7 @@ import type { AppDb } from '@core/services/app-db/node/db';
 import { tasks, terminals } from '@core/services/app-db/node/schema';
 import { forwardLiveModel } from '@core/services/runtime-clients/node/forward-live-model';
 import type { AppSettingsService } from '@core/services/settings/node';
+import { terminalWireEvents } from './event-host';
 
 export type CreateTerminalsWireControllerOptions = Readonly<{
   db: AppDb;
@@ -95,6 +96,7 @@ export function createTerminalsWireController(
   options: CreateTerminalsWireControllerOptions
 ): Controller {
   return createController(terminalsContract, {
+    events: terminalWireEvents,
     list: (input) => listTerminals(options, input),
     create: (input) => createTerminal(options, input),
     delete: (input) => deleteTerminal(options, input),

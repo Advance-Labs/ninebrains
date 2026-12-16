@@ -226,6 +226,29 @@ describe('TaskManagerStore lifecycle', () => {
     manager.dispose();
   });
 
+  it('follows the name, pin, status, archive and removal made on another computer', async () => {
+    const manager = makeTaskManager();
+    taskListState.set({ tasks: [makeTask()] });
+    await manager.loadTasks();
+    const changed = {
+      name: 'Renamed',
+      isPinned: true,
+      status: 'done' as const,
+      archivedAt: '2026-01-02T00:00:00.000Z',
+    };
+
+    taskListState.set({ tasks: [makeTask(changed)] });
+    await vi.waitFor(() => expect(manager.tasks.get('task-1')?.data).toMatchObject(changed));
+    taskListState.set({ tasks: [makeTask({ archivedAt: undefined })] });
+    await vi.waitFor(() =>
+      expect(manager.tasks.get('task-1')?.data).not.toHaveProperty('archivedAt', changed.archivedAt)
+    );
+    taskListState.set({ tasks: [] });
+    await vi.waitFor(() => expect(manager.tasks.size).toBe(0));
+    expect(mocks.teardownTask).not.toHaveBeenCalled();
+    manager.dispose();
+  });
+
   it('puts the task back and says why when its shared host is offline', async () => {
     mocks.archiveMutation.mockReturnValueOnce(
       err({ type: 'shared-host-unreachable', message: 'Zephyr is offline.' })

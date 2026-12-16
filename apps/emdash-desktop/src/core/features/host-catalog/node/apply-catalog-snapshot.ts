@@ -45,6 +45,7 @@ export type ApplyCatalogSnapshotInput = {
 };
 
 type ChildRef = { id: string; projectId: string };
+type TaskRef = { projectId: string; taskId: string };
 
 export type AppliedCatalogChanges = {
   createdProjects: string[];
@@ -53,7 +54,8 @@ export type AppliedCatalogChanges = {
   mergedProjects: { from: string; to: string }[];
   changedTasks: ChildRef[];
   removedTasks: ChildRef[];
-  changedTerminals: boolean;
+  /** Tasks whose list of terminals changed. */
+  changedTerminals: TaskRef[];
   linkedConversations: string[];
   unlinkedConversations: string[];
   /** Links whose conversation or task is not mirrored yet. Apply again when it arrives. */
@@ -79,7 +81,7 @@ class SnapshotApplier {
     mergedProjects: [],
     changedTasks: [],
     removedTasks: [],
-    changedTerminals: false,
+    changedTerminals: [],
     linkedConversations: [],
     unlinkedConversations: [],
     hasWaitingLinks: false,
@@ -252,7 +254,10 @@ class SnapshotApplier {
           .where(eq(terminals.id, terminal.id))
           .run();
       }
-      this.changes.changedTerminals = true;
+      this.changes.changedTerminals.push({
+        projectId: terminal.projectId,
+        taskId: terminal.taskId,
+      });
     }
   }
 
@@ -311,7 +316,7 @@ class SnapshotApplier {
     if (!row) return true;
     if (this.isHeld('task', row.taskId)) return false;
     this.tx.delete(terminals).where(eq(terminals.id, id)).run();
-    this.changes.changedTerminals = true;
+    this.changes.changedTerminals.push({ projectId: row.projectId, taskId: row.taskId });
     return true;
   }
 

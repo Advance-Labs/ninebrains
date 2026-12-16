@@ -792,6 +792,30 @@ describe('ProjectManagerStore project creation', () => {
     });
   });
 
+  it('renames and leaves a project that another computer renamed or deleted', async () => {
+    const other = sshProject({ id: 'other' });
+    const manager = new ProjectManagerStore();
+    const loading = manager.load();
+    projectListState.set({ projects: [sshProject(), other] });
+    await loading;
+    projectListState.set({ projects: [sshProject({ name: 'Renamed' }), other] });
+    await vi.waitFor(() => expect(manager.projects.get('ssh-project-id')?.name).toBe('Renamed'));
+    mocks.navigationCurrentRef = {
+      viewId: 'task',
+      params: { projectId: 'ssh-project-id', taskId: 't' },
+      key: 'task',
+    };
+
+    projectListState.set({ projects: [other] });
+
+    await vi.waitFor(() => expect([...manager.projects.keys()]).toEqual(['other']));
+    expect(mocks.navigationNavigate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ viewId: 'project', params: { projectId: 'other' } })
+    );
+    expect(mocks.projectWireDelete).not.toHaveBeenCalled();
+    manager.dispose();
+  });
+
   it('rejects context hydration that completes after project deletion', async () => {
     const project = localProject();
     let resolveContextSpace: () => void = () => {};

@@ -65,6 +65,8 @@ export type ConversationEvent =
       >;
     }
   | { type: 'created'; conversation: Conversation }
+  /** It left its task here, on this computer or another. Its session may still be running. */
+  | { type: 'removed'; conversationId: string }
   | {
       type: 'agent-status-changed';
       conversationId: string;

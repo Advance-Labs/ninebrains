@@ -15,6 +15,7 @@ import { mapConversationRowToConversation } from '@core/features/conversations/a
 import { projectEvents } from '@core/features/projects/api/node/project-events';
 import { projectSubject } from '@core/features/projects/contributions/subject';
 import { taskSubject } from '@core/features/tasks/contributions/subject';
+import { terminalWireEvents } from '@core/features/terminals/api/node';
 import { workspaceRegistryTable as workspaces } from '@core/features/workspaces/api/node/registry';
 import type { Project } from '@core/primitives/projects/api';
 import type { AppDb } from '@core/services/app-db/node/db';
@@ -451,6 +452,10 @@ export class HostCatalogService implements HostCatalog {
     }
     for (const id of changes.removedProjects) projectEvents._emit('project:deleted', id);
     this.publishConversations(changes);
+    const tasksWithTerminals = new Map(
+      changes.changedTerminals.map((task) => [task.taskId, task] as const)
+    );
+    for (const task of tasksWithTerminals.values()) terminalWireEvents.emit(undefined, task);
 
     const tasksChanged = changes.changedTasks.length > 0 || changes.removedTasks.length > 0;
     if (tasksChanged) {
@@ -481,6 +486,7 @@ export class HostCatalogService implements HostCatalog {
     }
     for (const id of changes.unlinkedConversations) {
       conversationEvents._emit('conversation:deleted', id);
+      conversationWireEvents.emit(undefined, { type: 'removed', conversationId: id });
     }
   }
 

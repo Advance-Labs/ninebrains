@@ -143,13 +143,41 @@ export class ProjectManagerStore {
     for (const project of rows) {
       this._applyProjectSnapshot(project);
     }
+    const missing = [...this.projects].filter(
+      ([projectId]) => !seen.has(projectId) && !this.pendingCreationIds.has(projectId)
+    );
+    for (const [projectId, project] of missing) {
+      const context = project.context?.kind === 'available' ? project.context.context : undefined;
+      // Deleted on another computer, so nothing in this window has moved away from it yet.
+      this._dropProject(projectId, (id) => seen.has(id));
+      void context?.dispose().catch(() => log.error('Failed to dispose a removed Project context'));
+    }
+  }
+
+  private _dropProject(projectId: string, isKept: (projectId: string) => boolean): void {
+    const projectIds = [...this.projects.keys()];
+    const index = projectIds.indexOf(projectId);
+    const adjacentProjectId =
+      projectIds.slice(index + 1).find(isKept) ?? projectIds.slice(0, index).reverse().find(isKept);
     runInAction(() => {
-      for (const [projectId, project] of this.projects) {
-        if (seen.has(projectId) || this.pendingCreationIds.has(projectId)) continue;
-        this.projects.delete(projectId);
-        this._projectContextHydrations.delete(projectId);
-        if (project.context?.kind === 'available') void project.context.context.dispose();
-      }
+      this.projects.delete(projectId);
+      this._projectContextHydrations.delete(projectId);
+    });
+    const navigation = getNavigation();
+    const current = navigation.currentRef;
+    const currentProjectId =
+      current.viewId === 'project' || current.viewId === 'task'
+        ? (current.params as { projectId?: string }).projectId
+        : undefined;
+    if (currentProjectId === projectId) {
+      navigation.navigate(
+        adjacentProjectId ? projectViewDef({ projectId: adjacentProjectId }) : homeViewDef()
+      );
+    }
+    navigation.invalidateSubject(projectSubject({ projectId }));
+    getNavigationHistory().prune((entry) => {
+      const params = entry.ref.params as { projectId?: string };
+      return params.projectId === projectId;
     });
   }
 
@@ -260,30 +288,7 @@ export class ProjectManagerStore {
     ) {
       return;
     }
-    const projectIds = [...this.projects.keys()];
-    const missingIndex = projectIds.indexOf(projectId);
-    const adjacentProjectId =
-      projectIds[missingIndex + 1] ?? projectIds[missingIndex - 1] ?? undefined;
-    runInAction(() => {
-      this.projects.delete(projectId);
-      this._projectContextHydrations.delete(projectId);
-    });
-    const navigation = getNavigation();
-    const current = navigation.currentRef;
-    const currentProjectId =
-      current.viewId === 'project' || current.viewId === 'task'
-        ? (current.params as { projectId?: string }).projectId
-        : undefined;
-    if (currentProjectId === projectId) {
-      navigation.navigate(
-        adjacentProjectId ? projectViewDef({ projectId: adjacentProjectId }) : homeViewDef()
-      );
-    }
-    navigation.invalidateSubject(projectSubject({ projectId }));
-    getNavigationHistory().prune((entry) => {
-      const params = entry.ref.params as { projectId?: string };
-      return params.projectId === projectId;
-    });
+    this._dropProject(projectId, () => true);
     void context.dispose().catch(() => log.error('Failed to dispose a missing Project context'));
   }
 

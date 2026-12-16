@@ -57,6 +57,8 @@ export class ConversationManagerStore implements Disposable {
   private offAcpSessionState: (() => void) | null = null;
   private offConversationCreated: (() => void) | null = null;
   private offConversationChanges: (() => void) | null = null;
+  private offConversationRemoved: (() => void) | null = null;
+  private resyncing: Promise<void> | null = null;
   private readonly _disposeReaction: () => void;
   private readonly _disposeHostReaction: () => void;
   private _hasObservedTuiSessions = false;
@@ -159,6 +161,7 @@ export class ConversationManagerStore implements Disposable {
     this.offAcpSessionState = this.listenToAcpSessionState();
     this.offConversationCreated = this.listenToConversationCreated();
     this.offConversationChanges = this.listenToConversationChanges();
+    this.offConversationRemoved = this.listenToConversationRemoved();
     if (!hasPreloaded) void this.list.load();
   }
 
@@ -171,6 +174,43 @@ export class ConversationManagerStore implements Disposable {
     }
   }
 
+  /** Only this window forgets it. Other computers may still be using its session on the host. */
+  private removeFromView(conversationId: string): void {
+    this.sessions.get(conversationId)?.destroy();
+    this.sessions.delete(conversationId);
+    this.conversations.delete(conversationId);
+    this.tuiConnectors.delete(conversationId);
+  }
+
+  /** Reads what events missed by this window changed. */
+  private resync(): Promise<void> {
+    this.resyncing ??= this.reloadConversations()
+      .catch((error) => log.warn('ConversationManagerStore: resync failed', { error }))
+      .finally(() => {
+        this.resyncing = null;
+      });
+    return this.resyncing;
+  }
+
+  private async reloadConversations(): Promise<void> {
+    // One created while the read is in flight is missing from it, but not gone.
+    const known = [...this.conversations.keys()];
+    const client = await getConversationsClient();
+    const current = await client.getConversationsForTask({
+      projectId: this.projectId,
+      taskId: this.taskId,
+    });
+    const ids = new Set(current.map((conversation) => conversation.id));
+    runInAction(() => {
+      for (const conversation of current) {
+        const store = this.conversations.get(conversation.id);
+        if (store) Object.assign(store.data, conversation);
+        else this.addConversation(conversation);
+      }
+      for (const id of known) if (!ids.has(id)) this.removeFromView(id);
+    });
+  }
+
   private subscribeConversationEvents(onEvent: (event: ConversationEvent) => void): () => void {
     if (typeof window === 'undefined') return () => {};
     let disposed = false;
@@ -178,7 +218,7 @@ export class ConversationManagerStore implements Disposable {
     void getConversationsClient().then(async (client) => {
       const nextUnsubscribe = await client.events.subscribe(undefined, {
         onEvent,
-        onGap: () => void this.list.load(),
+        onGap: () => void this.resync(),
       });
       if (disposed) nextUnsubscribe();
       else unsubscribe = nextUnsubscribe;
@@ -316,8 +356,14 @@ export class ConversationManagerStore implements Disposable {
     return this.subscribeConversationEvents((event) => {
       if (event.type !== 'created') return;
       const { conversation } = event;
-      if (conversation.taskId !== this.taskId || conversation.projectId !== this.projectId) return;
+      const isOurs =
+        conversation.taskId === this.taskId && conversation.projectId === this.projectId;
       runInAction(() => {
+        if (!isOurs) {
+          // Moved to another task.
+          if (this.conversations.has(conversation.id)) this.removeFromView(conversation.id);
+          return;
+        }
         this.addConversation(conversation);
       });
     });
@@ -332,6 +378,13 @@ export class ConversationManagerStore implements Disposable {
       runInAction(() => {
         Object.assign(store.data, event.changes);
       });
+    });
+  }
+
+  private listenToConversationRemoved(): () => void {
+    return this.subscribeConversationEvents((event) => {
+      if (event.type !== 'removed' || !this.conversations.has(event.conversationId)) return;
+      runInAction(() => this.removeFromView(event.conversationId));
     });
   }
 
@@ -544,6 +597,8 @@ export class ConversationManagerStore implements Disposable {
     this.offConversationCreated = null;
     this.offConversationChanges?.();
     this.offConversationChanges = null;
+    this.offConversationRemoved?.();
+    this.offConversationRemoved = null;
     for (const session of this.sessions.values()) {
       session.destroy();
     }
