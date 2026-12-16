@@ -1657,6 +1657,16 @@ as before.
 | `src/core/features/conversations/api/browser/conversation-manager.ts` | Same for agent sessions; `reconcileSize` became `sessionChanged` and resends sizes itself only without session control | Its resend would fight the controller |
 | `src/core/features/terminals/browser/task-terminal/terminal-manager.test.ts`, `src/core/features/conversations/browser/conversation-manager.test.ts` | Viewer, takeover and older-server cases | Tests |
 
+Review fixes. Control is unknown again whenever the host is out of reach, and input waits while it is
+unknown, up to 10 seconds and 100,000 characters. Then it is dropped with a message, never sent. New
+files are `session-list-watch.ts`, `click-to-take-control.ts` and `shared-terminal-control.test.tsx`.
+
+| File | Change | Why |
+|---|---|---|
+| `src/core/features/conversations/api/browser/conversation-manager.ts` | A live list that has not arrived is ignored, not read as empty; the latest list is applied to conversations added later; a failed subscription is retried | After a reconnect, keys went to a session another computer controlled; later terminals held keys for good |
+| `src/core/features/terminals/api/browser/task-terminal/terminal-manager.ts` | Control is reset while the host is away; a failed subscription is retried | A former controller still thought it was in control; one failure turned control off for the task |
+| `src/core/features/terminals/browser/pty/use-pty.ts` | A plain click in a viewed terminal takes control; a viewer's wheel is not sent as arrow keys | Typing or clicking takes over; arrow keys moved selections in the other computer's program |
+
 ## 114. Operations on a shared host (`shared-host/f`)
 
 Every change to a shared task, conversation link, terminal or project is written to the host that

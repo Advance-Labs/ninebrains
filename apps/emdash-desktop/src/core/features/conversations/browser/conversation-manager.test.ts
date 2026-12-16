@@ -258,6 +258,57 @@ describe('ConversationManagerStore session hydration', () => {
     store.dispose();
   });
 
+  it('holds typing across a reconnect and applies the list to a conversation added later', async () => {
+    const takeControl = vi.fn(async () => ({ success: true, data: undefined }));
+    const sendInput = vi.fn(async () => ({ success: true, data: undefined }));
+    conversationsClientOverride.current = { tui: { resize: tuiResize, takeControl, sendInput } };
+    const store = new ConversationManagerStore('project-1', 'task-1', [], () =>
+      formatHostRef(hostRef('remote', 'connection-1'))
+    );
+    const internals = store as unknown as {
+      handleTuiSessionListChanged(list: Record<string, unknown> | undefined): void;
+      tuiSessionsDisconnected(): void;
+      addConversation(conversation: unknown): void;
+    };
+    const list = (viewerId: string, since: number) => ({
+      'conversation-1': {
+        status: 'running',
+        cols: 80,
+        rows: 24,
+        startedAt: 1,
+        controller: { viewerId, label: viewerId, since },
+      },
+    });
+    internals.handleTuiSessionListChanged(list('me', 1));
+    runInAction(() =>
+      internals.addConversation({
+        id: 'conversation-1',
+        projectId: 'project-1',
+        taskId: 'task-1',
+        providerId: 'claude',
+        title: 'Claude (1)',
+      })
+    );
+    const { connector } = store.sessions.get('conversation-1') as unknown as {
+      connector: { sendInput(data: string): void; control: { role: string } };
+    };
+    await vi.waitFor(() => expect(connector.control.role).toBe('controller'));
+
+    internals.tuiSessionsDisconnected();
+    internals.handleTuiSessionListChanged(undefined); // what the rebuilt observer reports first
+    connector.sendInput('a');
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(sendInput).not.toHaveBeenCalled();
+
+    internals.handleTuiSessionListChanged(list('other', 2));
+    await vi.waitFor(() => expect(sendInput).toHaveBeenCalledOnce());
+    expect(takeControl).toHaveBeenCalledOnce();
+    expect(takeControl.mock.invocationCallOrder[0]).toBeLessThan(
+      sendInput.mock.invocationCallOrder[0] ?? 0
+    );
+    store.dispose();
+  });
+
   it('marks closed ACP sessions inactive', () => {
     const store = new ConversationManagerStore('project-1', 'task-1', [], localSessionHost);
 

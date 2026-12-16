@@ -22,11 +22,13 @@ function setup(options: { remote?: boolean; viewer?: () => Promise<typeof ME> } 
     uploadImage: vi.fn(),
   };
   const onTakeControlFailed = vi.fn();
+  const onInputDropped = vi.fn();
   const control = new SessionControl({
     transport: transport as never,
     isRemote: () => options.remote ?? true,
     viewer: options.viewer ?? (async () => ME),
     onTakeControlFailed,
+    onInputDropped,
   });
   const publish = async (
     controller: SessionController | null | undefined,
@@ -39,7 +41,15 @@ function setup(options: { remote?: boolean; viewer?: () => Promise<typeof ME> } 
     settle(success ? { success } : ({ success, error: { type: 'io' } } as never));
     await flush();
   };
-  return { control, transport, calls, publish, settleTakeover, onTakeControlFailed };
+  return {
+    control,
+    transport,
+    calls,
+    publish,
+    settleTakeover,
+    onTakeControlFailed,
+    onInputDropped,
+  };
 }
 
 async function flush() {
@@ -220,7 +230,8 @@ describe('SessionControl input typed before the first record', () => {
 
     t.control.update(undefined);
     t.control.sendInput('b');
-    expect(t.calls).toEqual(['a', 'b']); // As before: the host answers that nothing is running.
+    expect(t.calls).toEqual(['a']);
+    expect(t.onInputDropped).toHaveBeenCalledExactlyOnceWith('not-running');
   });
 
   it('never delays a local terminal', () => {
@@ -334,11 +345,163 @@ describe('SessionControl without host support', () => {
     expect(t.transport.resize).toHaveBeenCalledExactlyOnceWith(120, 40);
   });
 
-  it('falls back when this computer has no identity', async () => {
-    const t = setup({ viewer: () => Promise.reject(new Error('no identity')) });
+  it('sends nothing without an identity, and asks for it again on the next key', async () => {
+    const viewer = vi.fn(async () => ME).mockRejectedValueOnce(new Error('no identity'));
+    const t = setup({ viewer });
     await t.publish(OTHER);
-    expect(t.control.role).toBe('unsupported');
+    expect(t.control.role).toBe('unknown');
+    await t.publish(OTHER);
+    expect(viewer).toHaveBeenCalledOnce();
+    t.control.sendInput('a');
+    await flush();
+    expect(t.calls).toEqual([]);
+    expect(t.transport.takeControl).toHaveBeenCalledOnce();
+  });
+});
+
+describe('SessionControl across a disconnect', () => {
+  it.each([
+    ['controller', MINE],
+    ['viewer', OTHER],
+  ])('holds keys from a former %s until the host says who controls it now', async (_r, before) => {
+    const t = setup();
+    await t.publish(before);
+    t.control.disconnected();
+    expect(t.control.role).toBe('unknown');
+    t.control.sendInput('a');
+    expect(t.calls).toEqual([]);
+
+    await t.publish({ ...OTHER, since: 30 });
+    expect(t.calls).toEqual([]);
+    expect(t.transport.takeControl).toHaveBeenCalledOnce();
+    await t.settleTakeover(true);
+    expect(t.calls).toEqual(['a']);
+  });
+
+  it('abandons a takeover in flight, with its keys', async () => {
+    const t = setup();
+    await t.publish(OTHER);
+    t.control.sendInput('a');
+    t.control.disconnected();
+    expect(t.onInputDropped).toHaveBeenCalledExactlyOnceWith('disconnected');
+    expect(t.control.takingControl).toBe(false);
+    await t.publish({ ...OTHER, since: 30 });
+    await t.settleTakeover(true);
+    expect(t.calls).toEqual([]);
+    expect(t.control.role).toBe('viewer');
+  });
+
+  it('forgets held keys and replies', async () => {
+    const t = setup();
+    t.control.sendInput('reply', 'reply');
+    t.control.sendInput('a');
+    t.control.disconnected();
+    await t.publish(MINE);
+    expect(t.calls).toEqual([]);
+    expect(t.onInputDropped).toHaveBeenCalledExactlyOnceWith('disconnected');
+  });
+
+  it('keeps showing the shared size meanwhile', async () => {
+    const t = setup();
+    await t.publish(OTHER);
+    t.control.disconnected();
+    expect(t.control.followsPane).toBe(false);
+    expect(t.control.publishedSize).toEqual({ cols: 80, rows: 24 });
+  });
+
+  it('says nothing and changes nothing for a local terminal', () => {
+    const t = setup({ remote: false });
+    t.control.disconnected();
     t.control.sendInput('a');
     expect(t.calls).toEqual(['a']);
+    expect(t.onInputDropped).not.toHaveBeenCalled();
+  });
+});
+
+describe('SessionControl limits on held keys', () => {
+  it('drops them after a while, says so, and never sends the rest of what was typed', async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    t.control.sendInput('rm -rf ./bu');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.onInputDropped).toHaveBeenCalledExactlyOnceWith('unknown');
+    t.control.sendInput('ild');
+    expect(t.onInputDropped).toHaveBeenCalledTimes(2);
+    await t.publish(MINE);
+    expect(t.calls).toEqual([]);
+    t.control.sendInput('ok');
+    expect(t.calls).toEqual(['ok']);
+  });
+
+  it('drops everything when there is too much, rather than sending a part', async () => {
+    const t = setup();
+    t.control.sendInput('a');
+    t.control.sendInput('x'.repeat(200_000));
+    t.control.sendInput('b');
+    expect(t.onInputDropped).toHaveBeenCalledWith('too-much');
+    await t.publish(MINE);
+    expect(t.calls).toEqual([]);
+  });
+
+  it('applies the same limit during a takeover', async () => {
+    const t = setup();
+    await t.publish(OTHER);
+    t.control.sendInput('a');
+    t.control.sendInput('x'.repeat(200_000));
+    await t.settleTakeover(true);
+    expect(t.calls).toEqual([]);
+    expect(t.onInputDropped).toHaveBeenCalledExactlyOnceWith('too-much');
+  });
+
+  it('never replays keys into a later process', async () => {
+    const t = setup();
+    await t.publish(OTHER);
+    t.control.sendInput('a');
+    t.control.update({ ...PANE, startedAt: 1, controller: OTHER, status: 'exited' });
+    expect(t.onInputDropped).toHaveBeenCalledExactlyOnceWith('not-running');
+    t.control.update({ ...PANE, startedAt: 2, controller: MINE, status: 'running' });
+    await t.settleTakeover(true);
+    expect(t.calls).toEqual([]);
+  });
+
+  it('holds keys for a session that is starting', async () => {
+    const t = setup();
+    t.control.update({ ...PANE, startedAt: 1, controller: MINE, status: 'starting' });
+    t.control.sendInput('a');
+    await flush();
+    expect(t.calls).toEqual([]);
+    await t.publish(MINE);
+    expect(t.calls).toEqual(['a']);
+  });
+
+  it('sends nothing when another computer takes over right after', async () => {
+    const t = setup();
+    await t.publish(OTHER);
+    t.control.sendInput('a');
+    await t.publish({ viewerId: 'third', label: 'Laptop', since: 40 });
+    await t.settleTakeover(true);
+    expect(t.calls).toEqual([]);
+    expect(t.onTakeControlFailed).toHaveBeenCalledExactlyOnceWith(true);
+  });
+});
+
+describe('SessionControl.takeControl for programmatic input', () => {
+  it('waits until it is known who is in control', async () => {
+    const t = setup();
+    const done = vi.fn();
+    void t.control.takeControl().then(done);
+    await flush();
+    expect(done).not.toHaveBeenCalled();
+    await t.publish(MINE);
+    expect(done).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it('refuses when that stays unknown', async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    const done = vi.fn();
+    void t.control.takeControl().then(done);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(done).toHaveBeenCalledExactlyOnceWith(false);
   });
 });

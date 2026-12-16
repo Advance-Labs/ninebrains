@@ -121,6 +121,69 @@ describe('TerminalManagerStore shared sessions', () => {
     store.dispose();
   });
 
+  type Control = { role: string; sendInput(data: string): void };
+  const controlOf = (store: TerminalManagerStore, id = 't1') =>
+    (store as unknown as { controls: Map<string, Control> }).controls.get(id) as Control;
+  const mine = { viewerId: 'me', label: 'Windows PC', since: 1 };
+  const live = (owner: unknown) => ({
+    status: 'live',
+    value: { sk: { cols: 80, rows: 24, startedAt: 1, controller: owner } },
+  });
+
+  it('forgets who was in control while the host is away', async () => {
+    const state = observable.box<ProjectHostAccessState>({ kind: 'ready', hostGeneration: 1 });
+    const hostAccess = {
+      get state() {
+        return state.get();
+      },
+      liveAction: { kind: 'enabled' },
+    } as ProjectHostAccess;
+    const store = new TerminalManagerStore('p', 'task', hostAccess, true);
+    store.list.setValue([record as never]);
+    await store.hydrateTerminal('t1');
+    await vi.waitFor(() => expect(observeSessions).toHaveBeenCalledOnce());
+    observeSessions.mock.calls[0]?.[1](live(mine));
+    await vi.waitFor(() => expect(controlOf(store).role).toBe('controller'));
+
+    runInAction(() =>
+      state.set({ kind: 'degraded', situation: 'offline', recovery: 'automatic' } as never)
+    );
+    expect(controlOf(store).role).toBe('unknown');
+
+    runInAction(() => state.set({ kind: 'ready', hostGeneration: 2 }));
+    await vi.waitFor(() => expect(observeSessions).toHaveBeenCalledTimes(2));
+    observeSessions.mock.calls[1]?.[1]({ status: 'loading', value: undefined });
+    controlOf(store).sendInput('a');
+    observeSessions.mock.calls[1]?.[1](live(controller));
+    await vi.waitFor(() => expect(takeControl).toHaveBeenCalledOnce());
+    expect(controlOf(store).role).not.toBe('unknown');
+    store.dispose();
+  });
+
+  it('retries a failed session subscription, holding keys until then', async () => {
+    vi.useFakeTimers();
+    try {
+      const store = new TerminalManagerStore('p', 'task', undefined, true);
+      store.list.setValue([record as never]);
+      await store.hydrateTerminal('t1');
+      await vi.advanceTimersByTimeAsync(0);
+      observeSessions.mock.calls[0]?.[1]({ status: 'error', error: new Error('lost') });
+      expect(controlOf(store).role).toBe('unknown');
+      controlOf(store).sendInput('a');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sendInput).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(observeSessions).toHaveBeenCalledTimes(2);
+      observeSessions.mock.calls[1]?.[1](live(mine));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sendInput).toHaveBeenCalledExactlyOnceWith({ ...key, data: 'a' });
+      store.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('passes the viewer when creating, but not when hydrating a hidden terminal', async () => {
     const store = await open({});
     expect(hydrateTerminal.mock.calls[0]?.[0]).not.toHaveProperty('viewer');

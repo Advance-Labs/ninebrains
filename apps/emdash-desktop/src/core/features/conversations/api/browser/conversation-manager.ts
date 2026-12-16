@@ -25,6 +25,7 @@ import {
   type PublishedSession,
   type SessionControlTransport,
 } from '@core/features/terminals/api/browser/pty/session-control';
+import { SessionListWatch } from '@core/features/terminals/api/browser/pty/session-list-watch';
 import { getSessionViewer } from '@core/features/terminals/api/browser/pty/session-viewer';
 import { createXtermLogSink } from '@core/features/terminals/api/browser/pty/xterm-log-sink';
 import { type AgentStatus, type NotificationType } from '@core/primitives/agents/api';
@@ -52,6 +53,8 @@ export type ConversationInitialSizeResolver = (
 export class ConversationManagerStore implements Disposable {
   private _initialSizeResolver: ConversationInitialSizeResolver | null = null;
   private readonly tuiConnectors = new Map<string, TuiAgentsConnector>();
+  /** The latest live list, for conversations added after it arrived. Null when not current. */
+  private tuiSessions: TuiSessionList | null = null;
   private offAgentStatusChanged: (() => void) | null = null;
   private offTuiSessionState: (() => void) | null = null;
   private offAcpSessionState: (() => void) | null = null;
@@ -248,39 +251,67 @@ export class ConversationManagerStore implements Disposable {
 
   private listenToTuiSessionState(): () => void {
     if (typeof window === 'undefined') return () => {};
-    let currentScope: ReturnType<typeof createScope> | undefined;
+    let watch: SessionListWatch | undefined;
     const disposeReaction = reaction(
       () => ({ host: this.sessionHost(), accessKind: this.hostAccess?.state.kind }),
       ({ host, accessKind }) => {
-        void currentScope?.dispose();
-        currentScope = undefined;
+        watch?.stop();
+        watch = undefined;
         if (accessKind !== undefined && accessKind !== 'ready') return;
-        currentScope = createScope({ label: `conversation-manager:tui-sessions:${host}` });
-        const scope = currentScope;
-        void (async () => {
-          const client = await getConversationsClient();
-          if (scope.disposed) return;
-          const sessions = remote(conversationsContract.tui.sessions, client.tui.sessions, {
-            scope,
-            lingerMs: 15_000,
-          });
-          const member = sessions({ host, projectId: this.projectId });
-          observe(
-            member.states.list,
-            (snapshot) => this.handleTuiSessionListChanged(snapshot.value ?? {}),
-            { scope }
-          );
-        })();
+        watch = this.createTuiSessionsWatch(host);
+        watch.start();
       },
       { fireImmediately: true }
     );
     return () => {
       disposeReaction();
-      void currentScope?.dispose();
+      watch?.stop();
     };
   }
 
-  private handleTuiSessionListChanged(list: TuiSessionList): void {
+  private createTuiSessionsWatch(host: SerializedHostRef): SessionListWatch {
+    const watch = new SessionListWatch({
+      label: `conversation-manager:tui-sessions:${host}`,
+      subscribe: async (scope, failed) => {
+        const client = await getConversationsClient();
+        if (scope.disposed) return;
+        const sessions = remote(conversationsContract.tui.sessions, client.tui.sessions, {
+          scope,
+          lingerMs: 15_000,
+        });
+        observe(
+          sessions({ host, projectId: this.projectId }).states.list,
+          (snapshot) => {
+            if (snapshot.status === 'error') {
+              failed(snapshot.error);
+              return;
+            }
+            if (snapshot.value) watch.succeeded();
+            this.handleTuiSessionListChanged(snapshot.value);
+          },
+          { scope }
+        );
+      },
+      onLost: () => this.tuiSessionsDisconnected(),
+      onFailed: (error) => {
+        log.warn('ConversationManagerStore: live sessions unavailable, retrying', { error });
+        // A local host has nothing to lose track of; a failed list has always read as empty.
+        if (!this.isRemote()) this.handleTuiSessionListChanged({});
+      },
+    });
+    return watch;
+  }
+
+  /** Who controls a session can change while its host is away. */
+  private tuiSessionsDisconnected(): void {
+    this.tuiSessions = null;
+    for (const { control } of this.tuiConnectors.values()) control.disconnected();
+  }
+
+  /** Undefined while the list has not arrived, which says nothing about what is running. */
+  private handleTuiSessionListChanged(list: TuiSessionList | undefined): void {
+    if (!list) return;
+    this.tuiSessions = list;
     runInAction(() => {
       this._hasObservedTuiSessions = true;
       this.activeTuiSessionIds.clear();
@@ -297,8 +328,7 @@ export class ConversationManagerStore implements Disposable {
         }
       }
       for (const [conversationId, connector] of this.tuiConnectors) {
-        const session = list[conversationId];
-        connector.sessionChanged(session?.status === 'running' ? session : undefined);
+        connector.sessionChanged(list[conversationId]);
       }
       for (const conversationId of [...this.usageLimits.keys()]) {
         if (!(conversationId in list)) this.usageLimits.delete(conversationId);
@@ -635,6 +665,7 @@ export class ConversationManagerStore implements Disposable {
         () => this.isRemote()
       );
       this.tuiConnectors.set(conversation.id, tuiConnector);
+      if (this.tuiSessions) tuiConnector.sessionChanged(this.tuiSessions[conversation.id]);
       connector = tuiConnector;
     }
     return new PtySession(
@@ -666,7 +697,7 @@ function createNoopConnector(): FrontendPtyConnector {
 type TuiAgentsConnector = FrontendPtyConnector & {
   control: SessionControl;
   /**
-   * Applies the live record, or undefined when the session is not running.
+   * Applies the live record, or undefined when the current list does not have the session.
    *
    * Without session control this re-sends the pane's last requested size when the running PTY reports a
    * different one. A resize issued before the PTY spawns (e.g. a freshly
@@ -747,7 +778,7 @@ function createTuiAgentsConnector(
       control.update(session);
       const target = requestedSize;
       // Remote sessions reconcile in SessionControl, which knows who may set the size.
-      if (!session || !target || control.isShared) return;
+      if (session?.status !== 'running' || !target || control.isShared) return;
       if (session.cols === target.cols && session.rows === target.rows) return;
       const key = `${session.startedAt}:${target.cols}x${target.rows}`;
       if (key === lastReconcileKey) return;
