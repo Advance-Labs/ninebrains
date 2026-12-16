@@ -247,6 +247,16 @@ export async function createCatalogHarness() {
       });
       if (taskId && projectId) registry.annotate(id, { taskId, projectId });
     },
+    /** Every `table.column` that stores a project id, from the migrated schema. */
+    projectIdColumns(): string[] {
+      const rows = sqlite
+        .prepare(
+          `SELECT m.name || '.' || c.name AS name FROM sqlite_master m, pragma_table_info(m.name) c
+           WHERE m.type = 'table' AND c.name LIKE '%project_id' ORDER BY 1`
+        )
+        .all() as { name: string }[];
+      return rows.map(({ name }) => name);
+    },
     /** Tables with a row that contains this text anywhere, found from the schema. */
     tablesContaining(text: string): string[] {
       const tables = sqlite

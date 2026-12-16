@@ -143,6 +143,22 @@ describe('HostCatalogService', () => {
         `INSERT INTO search_index(item_type, item_id, project_id, task_id, title, keywords)
          VALUES ('task', 't1', 'old-p', NULL, 'Task t1', 'branch')`
       );
+      h.run(
+        `INSERT INTO automations (id, name, project_id, created_at, updated_at)
+         VALUES ('a1', 'Nightly', 'old-p', 1, 1)`
+      );
+      const place = { projectId: 'old-p', taskId: 't1', conversationId: 'c1' };
+      h.run(
+        `INSERT INTO notifications (id, kind, group_key, title, body, payload, created_at)
+         VALUES ('n1', 'k', 'g', 't', 'b', ?, 1)`,
+        JSON.stringify({
+          version: '1',
+          target: { kind: 'task', ...place },
+          source: { kind: 'conversation', ...place },
+          sound: null,
+        })
+      );
+      const columns = h.projectIdColumns();
 
       await h.service.attachHost(HOST);
 
@@ -154,6 +170,21 @@ describe('HostCatalogService', () => {
         deleted_at: null,
       });
       expect(h.tablesContaining('old-p')).toEqual(['host_catalog_project_merges']);
+      // A new column here needs a move in merge-project.ts and a seeded row above.
+      expect(columns).toEqual([
+        'automations.project_id',
+        'conversations.project_id',
+        'host_catalog_hidden_projects.project_id',
+        'host_catalog_project_merges.new_project_id',
+        'host_catalog_project_merges.old_project_id',
+        'project_remotes.project_id',
+        'project_settings.project_id',
+        'search_index.project_id',
+        'tasks.project_id',
+        'terminals.project_id',
+      ]);
+      expect(h.row('automations', 'a1')).toMatchObject({ project_id: 'host-p', revision: 2 });
+      expect(String(h.row('notifications', 'n1')?.payload).match(/host-p/g)).toHaveLength(2);
       expect(h.row('tasks', 't1')).toMatchObject({ project_id: 'host-p' });
       expect(h.row('terminals', 'x1')).toMatchObject({ project_id: 'host-p' });
       expect(h.row('conversations', 'c1')).toMatchObject({ project_id: 'host-p', task_id: 't1' });

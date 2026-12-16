@@ -37,7 +37,10 @@ const PROJECT_MEMENTOS = [
   packsProjectPrefsMemento,
 ];
 
-/** Stored once for the app, naming projects inside the value. */
+/**
+ * Stored once for the app, naming projects inside the value. `lanes.grid` and `brain.sessions` are
+ * left out: lanes and Brain sessions only run on local projects, whose ids never change.
+ */
 const APP_MEMENTOS = [
   gatesPrefsIndexMemento,
   packsPrefsIndexMemento,
