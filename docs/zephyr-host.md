@@ -168,8 +168,9 @@ Then check which version answers:
 - `catalog.db` stays where it is and the earlier server ignores it. Each computer shows its own lists
   until you update again.
 
-These steps follow from `install.sh` and the service's unit file. The whole sequence has not been run
-with an older server.
+Switching `current` back was run between two local builds of the same code, with the service running:
+the earlier version answered, with the same lists. It has not been run with a server from before the
+service, and neither has the download of a published version.
 
 ### Back up the shared lists
 
@@ -230,5 +231,6 @@ temporary home and a separate systemd user manager. **Nothing here has run on Ze
 | `ssh2` socket forwarding works against WSL's `sshd` | **True** for a temporary `sshd` in WSL running without root (OpenSSH 9.6p1 and 10.4p1), from Windows and from Linux, through the app's own connection code to a real server. It fails when `sshd_config` has `AllowTcpForwarding no`, `AllowStreamLocalForwarding no` or `DisableForwarding yes`; `setup-wsl.sh` warns about these. Not tested against the system `sshd` |
 | `KillMode=process` leaves tmux running | **True.** A terminal's tmux session kept its process id through stop and start, restart, `kill -9` of the server, and uninstall |
 | The server artifact builds and runs | **True** for linux-x64 with `--native`. linux-arm64 and the Docker build are unverified |
+| A server installed with `setup-wsl.sh --tarball` keeps the shared lists | **True.** A project, a task and the host id were the same after a service restart, a stop and start, an update, going back, and restoring a backup. `sudo` and the package step were simulated |
 | Claude and Codex stay signed in under a lingering service | **Unverified** |
 | Lingering starts the service at boot | **Unverified.** The command was only simulated |
