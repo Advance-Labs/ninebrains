@@ -4,6 +4,7 @@ import {
   parseNativeAbsolute,
   type HostFileRef,
 } from '@emdash/core/primitives/path/api';
+import { isWorktreeInUse } from '@emdash/core/runtimes/workspace-registry/api';
 import type { HostRuntimesClient, RuntimeBroker } from '@emdash/core/services/runtime-broker/api';
 import { err, ok, type Result } from '@emdash/shared';
 import { log } from '@emdash/shared/logger';
