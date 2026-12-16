@@ -108,6 +108,8 @@ export function createDesktopWireOptions(
       getDiagnosticLogAttachment: () => appOperations.getDiagnosticLogAttachment(),
       submitFeedback: (input) => appOperations.submitFeedback(input),
     },
+    catalogs: services.catalogs,
+    hostCatalog: services.hostCatalog,
     hostIsReachable: services.hostIsReachable,
     issueProviders: services.issueProviders,
     lanes: services.ninebrains.lanes,

@@ -17,6 +17,7 @@ import {
   getTaskStore,
   taskHostActionAvailability,
 } from '@core/features/tasks/api/browser/task-state/task-selectors';
+import { ReportedTaskError } from '@core/features/tasks/api/browser/stores/task-manager';
 import { taskViewScope } from '@core/features/tasks/contributions/scopes';
 import { taskViewDef } from '@core/features/tasks/contributions/views';
 import { getTaskComposition } from '@core/features/workbench/api/browser/task-composition-selectors';
@@ -407,7 +408,9 @@ const taskScopeImplementation = {
     execute: () => {
       void getTaskManagerStore(params.projectId)
         ?.archiveTask(params.taskId)
-        .catch(() => toast.error('Could not archive task'));
+        .catch((error: unknown) => {
+          if (!(error instanceof ReportedTaskError)) toast.error('Could not archive task');
+        });
     },
   }),
   'task.convertAutomation': (params) => ({

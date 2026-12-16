@@ -1,6 +1,7 @@
 import {
   parseHostRef,
   sshConnectionIdOf,
+  type HostRef,
   type SerializedHostRef,
 } from '@emdash/core/primitives/host/api';
 import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
@@ -34,12 +35,13 @@ export type LifecycleSessionContext = {
 };
 
 export type SessionCleanupDependencies = {
-  getAcpRuntimeClient(): Promise<AcpRuntimeClient>;
+  /** Each client is the one that runs the sessions of tasks on `host`. */
+  getAcpRuntimeClient(host: HostRef): Promise<AcpRuntimeClient>;
   getProjectTerminals(
     projectId: string
   ): Pick<TerminalsRuntimeClient, 'killTmuxSessions'> | undefined;
-  getTerminalsRuntimeClient(): Promise<TerminalsRuntimeClient>;
-  getTuiAgentsRuntimeClient(): Promise<TuiAgentsRuntimeClient>;
+  getTerminalsRuntimeClient(host: HostRef): Promise<TerminalsRuntimeClient>;
+  getTuiAgentsRuntimeClient(host: HostRef): Promise<TuiAgentsRuntimeClient>;
 };
 
 type SessionTargetSets = {
@@ -111,11 +113,11 @@ export async function resolveLifecycleSessionTargets(
 export async function killLifecycleAcpSessions(
   dependencies: SessionCleanupDependencies,
   _db: AppDb,
-  _operation: LifecycleSessionScope,
+  operation: LifecycleSessionScope,
   targets: LifecycleSessionTargets
 ): Promise<void> {
   if (targets.acpConversationIds.length === 0) return;
-  const client = await dependencies.getAcpRuntimeClient();
+  const client = await dependencies.getAcpRuntimeClient(parseHostRef(operation.hostRef));
   for (const conversationId of targets.acpConversationIds) {
     const result = await client.terminate({ conversationId });
     if (!result.success && !isMissingError(result.error)) {
@@ -132,7 +134,7 @@ export async function killLifecycleTerminalSessions(
   targets: LifecycleSessionTargets
 ): Promise<void> {
   if (targets.tuiConversationIds.length > 0) {
-    const tui = await dependencies.getTuiAgentsRuntimeClient();
+    const tui = await dependencies.getTuiAgentsRuntimeClient(parseHostRef(operation.hostRef));
     for (const conversationId of targets.tuiConversationIds) {
       const result = await tui.delete({ conversationId });
       if (!result.success && !isMissingError(result.error)) {
@@ -142,7 +144,9 @@ export async function killLifecycleTerminalSessions(
   }
 
   if (context.workspacePath) {
-    const terminalClient = await dependencies.getTerminalsRuntimeClient();
+    const terminalClient = await dependencies.getTerminalsRuntimeClient(
+      parseHostRef(operation.hostRef)
+    );
     const workspace = hostFileRefFromNativePath(
       context.workspacePath,
       sshConnectionIdOf(parseHostRef(operation.hostRef))

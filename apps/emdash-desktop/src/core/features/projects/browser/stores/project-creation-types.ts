@@ -38,7 +38,8 @@ export type ProjectCreationError =
   | { type: 'repository-response-incomplete'; message: string }
   | { type: 'initialize-failed'; message: string };
 
-export type ProjectCreationCompletion = Result<void, ProjectCreationError>;
+/** `projectId` can differ from the proposed id: a shared host may already have the project. */
+export type ProjectCreationCompletion = Result<{ projectId: string }, ProjectCreationError>;
 
 export type StartProjectCreationResult =
   | { kind: 'existing'; projectId: string }

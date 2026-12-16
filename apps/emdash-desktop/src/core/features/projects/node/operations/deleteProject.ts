@@ -4,6 +4,7 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { AutomationsService } from '@core/features/automations/api/node/automations-service';
 import type { ProjectAttachmentManager } from '@core/features/projects/api/node/project-attachment-manager';
 import { projectEvents } from '@core/features/projects/api/node/project-events';
+import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import { projectSubject } from '@core/features/projects/contributions/subject';
 import {
   killTaskSessions,
@@ -34,12 +35,16 @@ import type { MementosRuntimeClient } from '@core/services/runtime-broker/api/cl
  * provenance worktrees remove through the fail-fast verb, unreachable ones get durable
  * deletion tombstones for the reconcile sweep (ADR 0006). Nothing submits to the
  * operations kernel.
+ *
+ * A project on a shared host is deleted for every computer: its host record goes first, and
+ * nothing is deleted while the host is unreachable. See `hideProject` for the other choice.
  */
 
 export type ProjectDeletionResult = Result<void, MutationError>;
 
 export type ProjectDeletionDependencies = {
   db: AppDb;
+  catalogs: Pick<SharedCatalogResolver, 'forProject'>;
   runtimes: WorkspaceRemovalBroker;
   automations: Pick<AutomationsService, 'removeProjectDeployments'>;
   getMementosRuntimeClient(): Promise<MementosRuntimeClient>;
@@ -72,6 +77,9 @@ export async function deleteProject(
     return err({ type: 'project-not-found', message: `Project ${projectId} was not found` });
   }
 
+  const catalog = await dependencies.catalogs.forProject(projectId);
+  if (!catalog.success) return catalog;
+
   // Tombstone first: admission checks (task/automation creation and deletion
   // preconditions) read `deletedAt`, so the cascade below runs against a project
   // already marked as deleting. Zero rows updated means a concurrent delete won.
@@ -87,6 +95,17 @@ export async function deleteProject(
     return err({ type: 'project-deleting', message: 'Project is already being deleted.' });
   }
   appDbPokes.projects.poke({ projectId });
+
+  const taskRows = await db.select().from(tasks).where(eq(tasks.projectId, projectId));
+  const registryRows = await loadProjectRegistryRows(db, project);
+  if (catalog.data) {
+    const removed = await catalog.data.remove('project', projectId);
+    if (!removed.success) {
+      await db.update(projects).set({ deletedAt: null }).where(eq(projects.id, projectId));
+      appDbPokes.projects.poke({ projectId });
+      return removed;
+    }
+  }
   await dependencies.projects.invalidate(projectId, 'deletion').catch((error: unknown) => {
     dependencies.logger.warn('deleteProject: failed to dispose project attachment', {
       projectId,
@@ -94,8 +113,6 @@ export async function deleteProject(
     });
   });
 
-  const taskRows = await db.select().from(tasks).where(eq(tasks.projectId, projectId));
-  const registryRows = await loadProjectRegistryRows(db, project);
   const registryRowById = new Map(registryRows.map((row) => [row.id, row]));
   const repository = {
     location: project.repositoryLocation,
@@ -123,6 +140,7 @@ export async function deleteProject(
       workspace: row,
       host: operationHostRef({ workspace: row, repository }),
       createdAt,
+      shared: catalog.data !== null,
     });
   }
   appDbPokes.workspaces.poke({ projectId });

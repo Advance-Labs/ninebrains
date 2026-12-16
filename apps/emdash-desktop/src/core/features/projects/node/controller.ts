@@ -1,8 +1,14 @@
 import type { HostRef } from '@emdash/core/primitives/host/api';
 import type { GitCredentialsService } from '@core/features/github/api/node/services/git-credentials-service';
+import type { HostCatalog } from '@core/features/host-catalog/api/node/host-catalog';
 import type { ProjectAttachmentManager } from '@core/features/projects/api/node/project-attachment-manager';
+import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import type { ProjectSettingsService } from '@core/features/projects/api/node/settings/project-settings-service';
 import type { ProjectSettingsDomainPatch } from '@core/features/projects/api/project-settings-page';
+import type {
+  ProjectRemovalMode,
+  ProjectRemovalScope,
+} from '@core/features/projects/api/wire-contract';
 import type { WorkspacePlacementResolver } from '@core/features/workspaces/api/node/placement/workspace-placement-resolver';
 import type {
   MigrateProjectConfigRequest,
@@ -13,13 +19,16 @@ import { createProject, inspectProjectPath } from './operations/create-project';
 import { deleteProject, type ProjectDeletionDependencies } from './operations/deleteProject';
 import { ensureDefaultRepositoriesRoot } from './operations/ensure-default-repositories-root';
 import { getProjects } from './operations/getProjects';
+import { hideProject } from './operations/hide-project';
 import { initializeRepository } from './operations/initialize-repository';
 import { renameProject } from './operations/renameProject';
 import { resolveRepositoryDestination } from './operations/resolve-repository-destination';
 import { updateProjectConnection } from './operations/updateProjectConnection';
 import { countProjectsUsingGithubAccount } from './settings/count-projects-using-github-account';
 
-export type ProjectOperationDependencies = CreateProjectDependencies & {
+export type ProjectOperationDependencies = Omit<CreateProjectDependencies, 'catalogs' | 'hostCatalog'> & {
+  catalogs: SharedCatalogResolver;
+  hostCatalog: Pick<HostCatalog, 'hideProject' | 'isHidden' | 'unhideProject'>;
   placement: WorkspacePlacementResolver;
   projectDeletion: ProjectDeletionDependencies;
   projectSettings: ProjectSettingsService;
@@ -47,6 +56,14 @@ export function createProjectOperations(dependencies: ProjectOperationDependenci
         throw new Error(result.error.message);
       }
     },
+    removeProject: (projectId: string, scope: ProjectRemovalScope) =>
+      scope === 'this-computer'
+        ? hideProject(dependencies, projectId)
+        : deleteProject(projectDeletion, projectId),
+    getProjectRemovalMode: async (projectId: string): Promise<ProjectRemovalMode> => {
+      const mode = await dependencies.catalogs.modeForProject(projectId);
+      return mode === 'unsupported' ? 'local' : mode;
+    },
     getProjectSettingsPage: (projectId: string) =>
       projectSettings.getProjectSettingsPage(projectId),
     updateProjectSettings: (projectId: string, patch: ProjectSettingsDomainPatch) =>
@@ -59,6 +76,7 @@ export function createProjectOperations(dependencies: ProjectOperationDependenci
       countProjectsUsingGithubAccount(db, accountId),
     updateProjectConnection: (projectId: string, connectionId: string) =>
       updateProjectConnection(db, dependencies.runtimes, projects, projectId, connectionId),
-    renameProject: (projectId: string, name: string) => renameProject(db, projectId, name),
+    renameProject: (projectId: string, name: string) => 
+      renameProject(db, dependencies.catalogs, projectId, name),
   };
 }

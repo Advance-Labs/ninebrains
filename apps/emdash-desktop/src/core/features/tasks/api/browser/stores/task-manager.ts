@@ -5,7 +5,7 @@ import { toast } from '@emdash/ui/react/primitives';
 import { createLiveJobReplicaCache, LiveJobFailedError } from '@emdash/wire/live';
 import { optimistic, remote, type OptimisticView, type RemoteModel } from '@emdash/wire/state';
 import { makeObservable, observable, runInAction, toJS } from 'mobx';
-import { match } from 'ts-pattern';
+import { match, P } from 'ts-pattern';
 import { PROJECT_LIVE_ACCESS_REQUIRED_MESSAGE } from '@core/features/projects/api/attachments';
 import type { ProjectHostAccess } from '@core/features/projects/api/browser/stores/project-context';
 import { getProjectManagerStore } from '@core/features/projects/api/browser/stores/project-selectors';
@@ -31,6 +31,7 @@ import { log } from '@core/primitives/logging/browser/logger';
 import { getNavigation } from '@core/primitives/navigation/browser/navigation-selectors';
 import { reconcileKeyedEntities } from '@core/primitives/reconcile/browser/keyed-entity-reconciler';
 import type { ScopedStoreLookup } from '@core/primitives/scoped-stores/browser';
+import { sharedHostWriteErrorSchema } from '@core/primitives/shared-host/api';
 import {
   isProvisioned,
   isRegistered,
@@ -107,6 +108,12 @@ function formatCreateTaskError(error: CreateTaskError, opts?: { isSshProject?: b
     .with({ type: 'provision-timeout' }, (e) => `Provisioning timed out after ${e.timeoutMs}ms.`)
     .with({ type: 'workspace-unavailable' }, (e) => e.message)
     .with({ type: 'workspace-tombstone-pending' }, (e) => e.message)
+    .with(
+      {
+        type: P.union('shared-host-unreachable', 'shared-host-deleted', 'shared-host-rejected'),
+      },
+      (e) => e.message
+    )
     .exhaustive();
 }
 
@@ -127,8 +134,17 @@ function formatErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** A refused change the user has already been told about. */
+export class ReportedTaskError extends Error {}
+
 function throwIfMutationFailed(result: SharedResult<unknown, unknown>): void {
-  if (!result.success) throw new Error(formatErrorMessage(result.error));
+  if (result.success) return;
+  const refused = sharedHostWriteErrorSchema.safeParse(result.error);
+  if (refused.success) {
+    toast.error('The task was not changed', { description: refused.data.message });
+    throw new ReportedTaskError(refused.data.message);
+  }
+  throw new Error(formatErrorMessage(result.error));
 }
 
 export function wireErrorToWorkspaceError(error: unknown): WorkspaceError {

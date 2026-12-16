@@ -38,6 +38,8 @@ import {
 } from '@core/features/gates/node/wire-controller';
 import type { GitCredentialsService } from '@core/features/github/api/node/services/git-credentials-service';
 import { createGithubWireController } from '@core/features/github/node/wire-controller';
+import type { HostCatalog } from '@core/features/host-catalog/api/node/host-catalog';
+import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import { createIntegrationsWireController } from '@core/features/integrations/node/wire-controller';
 import type { IssueProviderRegistry } from '@core/features/issues/node/registry';
 import { createIssuesWireController } from '@core/features/issues/node/wire-controller';
@@ -142,6 +144,7 @@ export type DesktopControllerContext = {
   readonly appSettings: AppSettingsService;
   readonly automations: AutomationsService;
   readonly browserOperations: BrowserOperations;
+  readonly catalogs: SharedCatalogResolver;
   readonly compensation: CompensationRunner;
   readonly db: AppDb;
   readonly devPerfOperations: DevPerfOperations;
@@ -149,6 +152,7 @@ export type DesktopControllerContext = {
   readonly github: Omit<Parameters<typeof createGithubWireController>[0], 'logger' | 'telemetry'>;
   readonly gitCredentials: GitCredentialsService;
   readonly hostAvailability: HostAvailabilityService;
+  readonly hostCatalog: HostCatalog;
   readonly hostIsReachable: HostReachabilityProbe;
   readonly hostOperations: DesktopHostControllerOperations;
   readonly issueProviders: IssueProviderRegistry;
@@ -299,6 +303,7 @@ export const desktopNodeControllers = {
   terminals: {
     create: ({
       appSettings,
+      catalogs,
       db,
       gitCredentials,
       logger,
@@ -311,6 +316,7 @@ export const desktopNodeControllers = {
     }) =>
       createTerminalsWireController({
         db,
+        catalogs,
         projects,
         runtimes,
         sessionLaunchContexts,
@@ -367,8 +373,10 @@ export const desktopNodeControllers = {
   },
   projects: {
     create: ({
+      catalogs,
       db,
       gitCredentials,
+      hostCatalog,
       projectDeletion,
       projects,
       projectSettings,
@@ -380,6 +388,8 @@ export const desktopNodeControllers = {
         desktopDomainContracts.projects,
         createProjectsWireController({
           db,
+          catalogs,
+          hostCatalog,
           placement: workspacePlacement,
           projectDeletion,
           projects,
@@ -391,9 +401,10 @@ export const desktopNodeControllers = {
       ),
   },
   automations: {
-    create: ({ automations, db, logger, runtimes, taskService }) =>
+    create: ({ automations, catalogs, db, logger, runtimes, taskService }) =>
       createAutomationsWireController({
         db,
+        catalogs,
         getProjectById: (projectId) => getProjectById(db, projectId),
         logger,
         runtime: {
@@ -409,6 +420,7 @@ export const desktopNodeControllers = {
   },
   conversations: {
     create: ({
+      catalogs,
       compensation,
       db,
       hostIsReachable,
@@ -423,6 +435,7 @@ export const desktopNodeControllers = {
     }) =>
       createConversationsWireController({
         db,
+        catalogs,
         logger,
         projects,
         getProviderEnv: async (providerId) => (await providerSettings.getItem(providerId))?.env,

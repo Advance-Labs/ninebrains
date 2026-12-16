@@ -141,6 +141,7 @@ describe('deleteProject', () => {
     const telemetry = { capture: vi.fn() };
     const dependencies: ProjectDeletionDependencies = {
       db: fixture.db,
+      catalogs: { forProject: async () => ({ success: true, data: null }) },
       runtimes,
       automations: automations as unknown as ProjectDeletionDependencies['automations'],
       getMementosRuntimeClient: async () => mementos as unknown as MementosRuntimeClient,

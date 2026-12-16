@@ -72,7 +72,7 @@ export const RenameTaskModal = observer(function RenameTaskModal({
     try {
       const result = await task.rename(normalizedName);
       if (!result.success) {
-        setError('Task not found.');
+        setError('message' in result.error ? result.error.message : 'Task not found.');
         setIsSubmitting(false);
         return;
       }

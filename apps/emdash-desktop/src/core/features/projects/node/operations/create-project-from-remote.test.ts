@@ -27,6 +27,8 @@ describe('createProjectFromRemote', () => {
 
   const dependencies = {
     db: {} as never,
+    catalogs: { forHost: async () => ok(null) },
+    hostCatalog: { isHidden: () => false, unhideProject: vi.fn() },
     runtimes: { client },
     mintCloneCredentials: vi.fn(async () => undefined),
   };

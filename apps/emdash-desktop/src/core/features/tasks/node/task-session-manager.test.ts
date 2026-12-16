@@ -1,4 +1,4 @@
-import { LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
+import { hostRef, LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TaskProvider } from '@core/features/projects/api/node/project-provider';
 import {
@@ -110,5 +110,50 @@ describe('executeTeardown', () => {
 
     await manager.teardownTask('task-1', 'archive');
     expect(hostDeactivate).toHaveBeenCalledExactlyOnceWith({ workspaceId: 'workspace-1' });
+  });
+});
+
+describe('a task on a shared host', () => {
+  const shared = {
+    ...(dependencies as object),
+    catalogs: { modeForHost: async () => 'shared' },
+    workspaceIdentity: {
+      resolve: async () => ({
+        workspaceId: 'workspace-1',
+        projectId: 'project-1',
+        host: hostRef('remote', 'zephyr'),
+        path: '/repo/task',
+      }),
+    },
+  };
+  const otherTasks = (rows: object[]) => ({
+    select: () => ({ from: () => ({ where: () => ({ limit: async () => rows }) }) }),
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('is stopped on the host even though this desktop never opened it', async () => {
+    const manager = new TaskSessionManager({ ...shared, db: otherTasks([]) } as never);
+    await manager.stopUnloadedTask('task-1', 'workspace-1');
+    expect(hostDeactivate).toHaveBeenCalledExactlyOnceWith({ workspaceId: 'workspace-1' });
+  });
+
+  it('keeps the workspace running for a task the other computer has there', async () => {
+    const manager = new TaskSessionManager({
+      ...shared,
+      db: otherTasks([{ id: 'task-2' }]),
+    } as never);
+    await manager.stopUnloadedTask('task-1', 'workspace-1');
+
+    const { task } = makeTask();
+    await manager.registerTask(
+      task.taskId,
+      { taskProvider: task, persistData: { workspaceId: 'workspace-1' } },
+      'project-1'
+    );
+    await manager.teardownTask('task-1', 'archive');
+    expect(hostDeactivate).not.toHaveBeenCalled();
   });
 });

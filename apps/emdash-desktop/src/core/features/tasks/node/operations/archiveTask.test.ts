@@ -26,6 +26,7 @@ const db = {
 const taskSessions = {
   forceRemoveTask: mocks.forceRemoveTask,
   teardownTask: mocks.teardownTask,
+  stopUnloadedTask: vi.fn(),
 };
 
 const localCatalogs = { forProject: async () => ok(null) };

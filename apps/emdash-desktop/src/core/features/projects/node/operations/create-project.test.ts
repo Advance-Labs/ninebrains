@@ -24,7 +24,7 @@ describe('project creation without a git repository', () => {
   let ensureRepository: ReturnType<typeof vi.fn>;
   let createWorkspace: ReturnType<typeof vi.fn>;
   let invalidate: ReturnType<typeof vi.fn>;
-  let dependencies: Parameters<typeof initializeRepository>[0];
+  let dependencies: Parameters<typeof initializeRepository>[0] & Parameters<typeof createProject>[0];
 
   beforeEach(() => {
     rows = [];
@@ -51,6 +51,7 @@ describe('project creation without a git repository', () => {
     });
     dependencies = {
       db: createFakeDb(rows),
+      catalogs: { forHost: async () => ok(null) },
       runtimes: {
         client: vi.fn().mockResolvedValue({
           success: true,
@@ -62,7 +63,7 @@ describe('project creation without a git repository', () => {
         }),
       },
       projects: { invalidate },
-    } as unknown as Parameters<typeof initializeRepository>[0];
+    } as unknown as typeof dependencies;
   });
 
   afterEach(() => {
