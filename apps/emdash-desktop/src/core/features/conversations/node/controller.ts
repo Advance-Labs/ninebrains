@@ -1,4 +1,5 @@
 import type { SerializedHostRef } from '@emdash/core/primitives/host/api';
+import type { SessionViewer } from '@emdash/core/primitives/session-control/api';
 import type { ConversationsRuntimeBroker } from '@core/features/conversations/api/runtime-adapter';
 import type { TaskSessionManager } from '@core/features/tasks/api/node/task-session-manager';
 import type { TelemetryService } from '@core/primitives/telemetry/api/telemetry';
@@ -48,7 +49,8 @@ export function createConversationOperations(dependencies: {
       projectId: string,
       taskId: string,
       conversationId: string,
-      initialSize?: { cols: number; rows: number }
+      initialSize?: { cols: number; rows: number },
+      viewer?: SessionViewer
     ) =>
       hydrateConversation(
         db,
@@ -57,7 +59,8 @@ export function createConversationOperations(dependencies: {
         taskId,
         conversationId,
         telemetry,
-        initialSize
+        initialSize,
+        viewer
       ),
     dehydrateConversation: (projectId: string, taskId: string, conversationId: string) =>
       dehydrateConversation(db, dependencies.taskSessions, projectId, taskId, conversationId),

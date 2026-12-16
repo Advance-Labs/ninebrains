@@ -146,13 +146,14 @@ export function createConversationsWireController(
       ),
     deleteConversation: ({ projectId, taskId, conversationId }) =>
       conversationOperations.deleteConversation(projectId, taskId, conversationId),
-    hydrateConversation: ({ projectId, taskId, conversationId, initialSize }) =>
+    hydrateConversation: ({ projectId, taskId, conversationId, initialSize, viewer }) =>
       withAttachedProject(options.projects, projectId, async () => {
         await conversationOperations.hydrateConversation(
           projectId,
           taskId,
           conversationId,
-          initialSize
+          initialSize,
+          viewer
         );
         return ok<void>();
       }),
@@ -280,6 +281,14 @@ export function createConversationsWireController(
       },
       resize: (input, meta) =>
         run(input.conversationId, (client) => client.tuiAgents.resize(input, callOptions(meta))),
+      takeControl: (input, meta) =>
+        run(input.conversationId, (client) =>
+          client.tuiAgents.takeControl(input, callOptions(meta))
+        ),
+      uploadImage: ({ conversationId }, file, meta) =>
+        run(conversationId, (client) =>
+          client.tuiAgents.uploadImage({ conversationId }, file, callOptions(meta))
+        ),
       output: async ({ conversationId }) =>
         resolveConversationRuntimeSource(options, target(conversationId), (client) =>
           client.tuiAgents.output.handle({ conversationId }).asLiveSource()

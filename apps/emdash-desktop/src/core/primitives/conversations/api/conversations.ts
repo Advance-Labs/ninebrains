@@ -1,3 +1,4 @@
+import type { SessionViewer } from '@emdash/core/primitives/session-control/api';
 import type { AgentProviderId } from '@emdash/plugins/agents/types';
 import type { AgentStatus } from '@core/primitives/agents/api';
 
@@ -126,6 +127,8 @@ export type CreateConversationParams = {
   collaborationMode?: string;
   isInitialConversation?: boolean;
   initialSize?: { cols: number; rows: number };
+  /** Who is creating, so a shared terminal session starts under its control. */
+  viewer?: SessionViewer;
   initialPrompt?: string;
   initialQueue?: InitialQueuePrompt[];
   /** Transport type: 'pty' (default) uses the terminal/PTY path; 'acp' uses the Agent Client Protocol. */

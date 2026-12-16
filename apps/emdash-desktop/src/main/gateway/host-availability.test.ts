@@ -139,6 +139,7 @@ function createFixture() {
       connection: driver.managed,
       server: {} as never,
       runtime: {
+        agreedMinor: () => supervisor.attachment.currentHandshake()?.agreedMinor,
         client: async () => {
           await supervisor.awaitUsable();
           return supervisor.attachment;

@@ -1,10 +1,12 @@
 import type { GitCredentialsSessionSpec } from '@emdash/core/primitives/git-credentials/api';
 import { sshConnectionIdOf, type HostRef } from '@emdash/core/primitives/host/api';
 import type { HostFileRef } from '@emdash/core/primitives/path/api';
+import type { SessionViewer } from '@emdash/core/primitives/session-control/api';
 import type {
   TerminalShellAvailability,
   TerminalShellId,
 } from '@emdash/core/primitives/terminal-shell/api';
+import { terminalSessionKey } from '@emdash/core/runtimes/terminals/api';
 import { err, ok, type Result } from '@emdash/shared';
 import type { Logger } from '@emdash/shared/logger';
 import { type LiveSource } from '@emdash/wire/rpc';
@@ -41,6 +43,7 @@ import type { TelemetryService } from '@core/primitives/telemetry/api/telemetry'
 import { lifecycleScriptNodeIdFromTerminalId, type Terminal } from '@core/primitives/terminals/api';
 import type { AppDb } from '@core/services/app-db/node/db';
 import { tasks, terminals } from '@core/services/app-db/node/schema';
+import { forwardLiveModel } from '@core/services/runtime-clients/node/forward-live-model';
 import type { AppSettingsService } from '@core/services/settings/node';
 
 export type CreateTerminalsWireControllerOptions = Readonly<{
@@ -101,8 +104,27 @@ export function createTerminalsWireController(
       ),
     resize: (input, meta) =>
       withTerminalRuntime(options, input, (client, key) =>
-        client.resize({ key, cols: input.cols, rows: input.rows }, callOptions(meta))
+        client.resize(
+          { key, cols: input.cols, rows: input.rows, viewer: input.viewer },
+          callOptions(meta)
+        )
       ),
+    takeControl: (input, meta) =>
+      withTerminalRuntime(options, input, (client, key) =>
+        client.takeControl(
+          { key, cols: input.cols, rows: input.rows, viewer: input.viewer },
+          callOptions(meta)
+        )
+      ),
+    uploadImage: (input, file, meta) =>
+      withTerminalRuntime(options, input, (client, key) =>
+        client.uploadImage({ key }, file, callOptions(meta))
+      ),
+    sessions: forwardLiveModel(terminalsContract.sessions, (key, name) =>
+      resolveRuntimeSource(options, key.workspaceId, (client) =>
+        client.terminals.sessions.state(undefined, name).asLiveSource()
+      )
+    ),
     kill: (input, meta) =>
       withTerminalRuntime(options, input, (client, key) => client.kill({ key }, callOptions(meta))),
   });
@@ -134,6 +156,7 @@ async function createTerminal(
     name: string;
     shell?: TerminalShellId;
     initialSize?: { cols: number; rows: number };
+    viewer?: SessionViewer;
   }
 ): Promise<Result<TerminalCreateResult, TerminalControllerError>> {
   const shell = input.shell ?? (await options.settings.get('terminal')).defaultShell;
@@ -151,7 +174,7 @@ async function createTerminal(
     .returning();
 
   const terminal = mapTerminalRowToTerminal(row);
-  const hydrated = await startRuntimeTerminal(options, terminal, input.initialSize);
+  const hydrated = await startRuntimeTerminal(options, terminal, input.initialSize, input.viewer);
   if (!hydrated.success) {
     await options.db.delete(terminals).where(eq(terminals.id, input.id)).execute();
     return hydrated;
@@ -162,7 +185,7 @@ async function createTerminal(
     project_id: input.projectId,
     task_id: input.taskId,
   });
-  return ok({ terminal, key: hydrated.data.key });
+  return ok({ terminal, ...hydrated.data });
 }
 
 async function deleteTerminal(
@@ -228,6 +251,7 @@ async function hydrateTerminal(
     taskId: string;
     terminalId: string;
     initialSize?: { cols: number; rows: number };
+    viewer?: SessionViewer;
   }
 ): Promise<Result<TerminalHydrateResult, TerminalControllerError>> {
   const [row] = await options.db
@@ -242,7 +266,12 @@ async function hydrateTerminal(
     )
     .limit(1);
   if (!row) return err(terminalError('missing-terminal', `Terminal ${input.terminalId} not found`));
-  return startRuntimeTerminal(options, mapTerminalRowToTerminal(row), input.initialSize);
+  return startRuntimeTerminal(
+    options,
+    mapTerminalRowToTerminal(row),
+    input.initialSize,
+    input.viewer
+  );
 }
 
 async function getShellAvailability(
@@ -257,7 +286,8 @@ async function getShellAvailability(
 async function startRuntimeTerminal(
   options: CreateTerminalsWireControllerOptions,
   terminal: Terminal,
-  initialSize: { cols: number; rows: number } = DEFAULT_TERMINAL_SIZE
+  initialSize: { cols: number; rows: number } = DEFAULT_TERMINAL_SIZE,
+  viewer?: SessionViewer
 ): Promise<Result<TerminalHydrateResult, TerminalControllerError>> {
   const context = await resolveTerminalContext(options, terminal);
   if (!context.success) return context;
@@ -280,6 +310,7 @@ async function startRuntimeTerminal(
         cols: initialSize.cols,
         rows: initialSize.rows,
       },
+      viewer,
     })
   );
   if (!result.success) return result;
@@ -288,6 +319,7 @@ async function startRuntimeTerminal(
       workspaceId: context.data.identity.workspaceId,
       terminalId: context.data.key.id,
     },
+    sessionKey: terminalSessionKey(context.data.key),
   });
 }
 

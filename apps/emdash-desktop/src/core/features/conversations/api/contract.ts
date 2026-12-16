@@ -3,6 +3,7 @@ import {
   runtimeResolveErrorSchema,
   type RuntimeResolveError,
 } from '@emdash/core/primitives/runtime-resolution/api';
+import { sessionViewerSchema } from '@emdash/core/primitives/session-control/api';
 import { acpApiContract, sessionSummarySchema } from '@emdash/core/runtimes/acp/api/client';
 import { tuiAgentsContract, tuiSessionListSchema } from '@emdash/core/runtimes/tui-agents/api';
 import type { Result } from '@emdash/shared';
@@ -163,6 +164,17 @@ const conversationsTuiContract = defineContract({
     tuiAgentsContract.sendInput.output
   ),
   resize: runtimeFallibleProcedure(tuiAgentsContract.resize.input, tuiAgentsContract.resize.output),
+  takeControl: runtimeFallibleProcedure(
+    tuiAgentsContract.takeControl.input,
+    tuiAgentsContract.takeControl.output
+  ),
+  uploadImage: uploadFile({
+    input: tuiAgentsContract.uploadImage.input,
+    accept: tuiAgentsContract.uploadImage.accept,
+    maxSize: tuiAgentsContract.uploadImage.maxSize,
+    result: tuiAgentsContract.uploadImage.result,
+    error: projectAttachmentErrorUnion(tuiAgentsContract.uploadImage.error),
+  }),
   output: tuiAgentsContract.output,
   sessions: desktopTuiSessions,
 });
@@ -186,6 +198,7 @@ export const conversationsContract = defineContract({
   hydrateConversation: fallible({
     input: conversationLocation.extend({
       initialSize: z.object({ cols: z.number(), rows: z.number() }).optional(),
+      viewer: sessionViewerSchema.optional(),
     }),
     data: z.void(),
     error: projectAttachmentErrorSchema,

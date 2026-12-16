@@ -1,3 +1,4 @@
+import { hostRef, LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
 import { scriptsContract } from '@emdash/core/runtimes/scripts/api';
 import type { TerminalDevServer, TerminalDevServerList } from '@emdash/core/runtimes/terminals/api';
 import { terminalsContract } from '@emdash/core/runtimes/terminals/api';
@@ -96,7 +97,7 @@ export async function createDevServerBridge(
   });
   const scriptMember = scriptDevServers(undefined);
   const stopHandler = async (server: PreviewServer) => {
-    const devServer = await findDevServerForPreview(dependencies, previous, server);
+    const devServer = await findDevServerForPreview(dependencies, previous, server, hostContext);
     if (!devServer) return;
     const result = await sendInterrupt(client, devServer);
     if (!result.success) {
@@ -215,7 +216,7 @@ async function handleDevServerAdded(
   server: TerminalDevServer,
   hostContext: DevServerHostContext
 ): Promise<void> {
-  const context = await resolveServerContext(dependencies, server);
+  const context = await resolveServerContext(dependencies, server, hostContext);
   if (!context) return;
   await dependencies.previewServers.registerDetectedTarget({
     projectId: context.projectId,
@@ -235,7 +236,7 @@ async function handleDevServerRemoved(
   hostContext: DevServerHostContext,
   reason: 'local-probe-failed' | 'source-detached'
 ): Promise<void> {
-  const context = await resolveServerContext(dependencies, server);
+  const context = await resolveServerContext(dependencies, server, hostContext);
   if (!context) return;
   await dependencies.previewServers.handleTerminalSourceClosed({
     projectId: context.projectId,
@@ -249,7 +250,8 @@ async function handleDevServerRemoved(
 
 async function resolveServerContext(
   dependencies: DevServerBridgeDependencies,
-  server: TerminalDevServer
+  server: TerminalDevServer,
+  hostContext: DevServerHostContext
 ): Promise<
   | {
       projectId: string;
@@ -259,7 +261,11 @@ async function resolveServerContext(
   | undefined
 > {
   const workspacePath = nativePathFromHost(server.key.workspace.path);
-  const workspace = await dependencies.resolveWorkspace(workspacePath, server.key.workspace.host);
+  // Ninebrains: on a shared host the key carries the connection id of whichever desktop started
+  // the terminal, so the host must come from this bridge's own connection.
+  const host =
+    hostContext.transport === 'ssh' ? hostRef('remote', hostContext.connectionId) : LOCAL_HOST_REF;
+  const workspace = await dependencies.resolveWorkspace(workspacePath, host);
   if (!workspace) return undefined;
   const parsed = parsePtySessionId(server.key.id);
   return {
@@ -281,7 +287,8 @@ function detectedPreviewUrl(server: TerminalDevServer): DetectedPreviewUrl {
 async function findDevServerForPreview(
   dependencies: DevServerBridgeDependencies,
   devServers: Map<string, TerminalDevServer>,
-  preview: PreviewServer
+  preview: PreviewServer,
+  hostContext: DevServerHostContext
 ): Promise<TerminalDevServer | undefined> {
   if (preview.source.kind !== 'terminal-output') return undefined;
   for (const devServer of devServers.values()) {
@@ -289,7 +296,7 @@ async function findDevServerForPreview(
     if (preview.kind === 'direct' && devServer.host !== preview.host) continue;
     if (devServer.port !== (preview.kind === 'direct' ? preview.port : preview.remotePort))
       continue;
-    const context = await resolveServerContext(dependencies, devServer);
+    const context = await resolveServerContext(dependencies, devServer, hostContext);
     if (!context) continue;
     if (context.projectId !== preview.projectId) continue;
     if (context.workspaceId !== preview.workspaceId) continue;

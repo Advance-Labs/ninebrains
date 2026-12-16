@@ -1,7 +1,8 @@
 import { hostRef, LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
+import { terminalSessionKey } from '@emdash/core/runtimes/terminals/api';
 import { err, ok } from '@emdash/shared';
 import type { LiveSource } from '@emdash/wire/rpc';
-import { encodeTopic } from '@emdash/wire/rpc';
+import { encodeTopic, type WireFile } from '@emdash/wire/rpc';
 import { describe, expect, it, vi } from 'vitest';
 import { hostFileRefFromNativePath } from '@core/primitives/desktop-runtime/api';
 import { terminalsContract } from '../api';
@@ -14,6 +15,7 @@ const identity = {
   host: LOCAL_HOST_REF,
   path: '/repo/worktree',
 } as const;
+const viewer = { viewerId: 'desktop-1', label: 'Windows PC' };
 const controllerDeps = {
   db: {} as never,
   logger: { warn: vi.fn() } as never,
@@ -173,6 +175,7 @@ describe('createTerminalsWireController', () => {
         projectId: identity.projectId,
         taskId: terminalRow.taskId,
         terminalId: terminalRow.id,
+        viewer,
       })
     ).resolves.toEqual(
       ok({
@@ -180,10 +183,15 @@ describe('createTerminalsWireController', () => {
           workspaceId: identity.workspaceId,
           terminalId: `${identity.projectId}:${terminalRow.taskId}:${terminalRow.id}`,
         },
+        sessionKey: terminalSessionKey({
+          workspace: hostFileRefFromNativePath(identity.path),
+          id: terminalRow.id,
+        }),
       })
     );
     expect(start).toHaveBeenCalledWith(
       expect.objectContaining({
+        viewer,
         spec: expect.objectContaining({
           shellSetup: 'source .workspace-env',
           tmux: true,
@@ -196,6 +204,66 @@ describe('createTerminalsWireController', () => {
       taskId: terminalRow.taskId,
     });
     expect(requireAttached).toHaveBeenCalledWith(identity.projectId);
+  });
+
+  it('forwards the viewer, takeover and image upload to the host runtime', async () => {
+    const resize = vi.fn(async () => ok(undefined));
+    const takeControl = vi.fn(async () => ok(undefined));
+    const uploadImage = vi.fn(async () => ok({ path: '/state/uploads/1.png' }));
+    const controller = createTerminalsWireController({
+      ...controllerDeps,
+      runtimes: {
+        client: async () => ok({ terminals: { resize, takeControl, uploadImage } }),
+      } as unknown as TerminalsRuntimeBroker,
+      workspaceIdentity: { resolve: vi.fn(async () => identity) },
+    });
+    const terminal = { workspaceId: identity.workspaceId, terminalId: 'project-1:task-1:t1' };
+    const key = { workspace: hostFileRefFromNativePath(identity.path), id: terminal.terminalId };
+    const size = { cols: 100, rows: 40 };
+
+    await controller.call('resize', { ...terminal, ...size, viewer });
+    expect(resize).toHaveBeenCalledWith({ key, ...size, viewer }, {});
+    await controller.call('takeControl', { ...terminal, ...size, viewer });
+    expect(takeControl).toHaveBeenCalledWith({ key, ...size, viewer }, {});
+
+    const file: WireFile = {
+      name: '../../evil.png',
+      mimeType: 'image/png',
+      size: 1,
+      stream: async function* () {
+        yield new Uint8Array([1]);
+      },
+      bytes: async () => new Uint8Array([1]),
+      file: async () => ({
+        name: 'image.png',
+        mimeType: 'image/png',
+        stream: async function* () {
+          yield new Uint8Array([1]);
+        },
+      }),
+      cancel: () => {},
+    };
+    await expect(controller.call('uploadImage', terminal, { uploadFile: file })).resolves.toEqual(
+      ok({ path: '/state/uploads/1.png' })
+    );
+    expect(uploadImage).toHaveBeenCalledWith({ key }, expect.anything(), {});
+  });
+
+  it('resolves the sessions source for the workspace host', async () => {
+    const state = vi.fn(() => ({ asLiveSource: () => liveSource() }));
+    const controller = createTerminalsWireController({
+      ...controllerDeps,
+      runtimes: {
+        client: async () => ok({ terminals: { sessions: { state } } }),
+      } as unknown as TerminalsRuntimeBroker,
+      workspaceIdentity: { resolve: vi.fn(async () => identity) },
+    });
+    const lease = controller.acquireLive(
+      encodeTopic(terminalsContract.sessions.states.list.id, { workspaceId: identity.workspaceId })
+    );
+    await lease?.ready();
+    expect(state).toHaveBeenCalledWith(undefined, 'list');
+    await lease?.release();
   });
 
   it('resolves the output source for the workspace host', async () => {
