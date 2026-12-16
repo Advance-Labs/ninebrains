@@ -8,8 +8,8 @@ export type ProjectVisibilityError =
   | { type: 'not-remote'; projectId: string };
 
 /**
- * The desktop side of a shared host's catalog. Built once by `createHostCatalog` in
- * `main/bootstrap/boot/phases/services.ts` and exposed as `ServicesBundle.hostCatalog`.
+ * The desktop side of every shared host's catalog. `bootServices` builds the one
+ * `HostCatalogService` before `TaskService` and exposes it as `ServicesBundle.hostCatalog`.
  */
 export interface HostCatalog {
   /** Writes to the host. Pass this to whatever creates, changes or deletes shared records. */
@@ -20,8 +20,8 @@ export interface HostCatalog {
    */
   hideProject(projectId: string): Promise<Result<void, ProjectVisibilityError>>;
   /**
-   * Shows a hidden project again with its tasks and settings. Call it when the user opens a
-   * repository whose `gateway.createProject` result `isHidden`. A visible project succeeds.
+   * Shows a hidden project again with its tasks and settings. Opening the repository again must
+   * come here: `gateway.createProject` returns the hidden project's id. A shown project succeeds.
    */
   unhideProject(projectId: string): Promise<Result<void, ProjectVisibilityError>>;
   isHidden(projectId: string): boolean;
