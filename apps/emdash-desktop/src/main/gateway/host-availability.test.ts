@@ -138,6 +138,7 @@ function createFixture() {
       host: hostRef('remote', 'host'),
       connection: driver.managed,
       server: {} as never,
+      otherClients: async () => null,
       runtime: {
         client: async () => {
           await supervisor.awaitUsable();

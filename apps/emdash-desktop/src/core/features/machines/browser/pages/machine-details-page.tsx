@@ -34,6 +34,7 @@ import {
   asAvailableProject,
   getProjectStore,
 } from '@core/features/projects/api/browser/stores/project-selectors';
+import { useAppSettingsKey } from '@core/features/settings/api/browser/use-app-settings-key';
 import { AgentsPanel } from '@core/features/settings/contributions/browser/agents-page/AgentsPanel';
 import { SkillsPanel } from '@core/features/skills/contributions/browser/SkillsPanel';
 import { WorkspaceDetailPage } from '@core/features/workspaces/contributions/browser/workspace-detail-page';
@@ -48,11 +49,15 @@ import { MachineHostKeysRow } from '../components/machine-host-keys';
 import { ResourceUtilizationRow } from '../components/machine-resources';
 import { deriveMachineStatusKind } from '../components/machine-status-kind';
 import { MachineSystemDependenciesCard } from '../components/machine-system-dependencies';
+import { TmuxSuggestion } from '../components/tmux-suggestion';
 import { WorkspaceRuntimeRow } from '../components/workspace-server-card';
 import { WorkspacesListView } from '../components/workspaces-list-view';
+import { serverActionWarning, type DisruptiveServerAction } from '../server-action-warning';
 import { useHostServerState } from '../use-host-server-state';
+import { useHostSettings } from '../use-host-settings';
 import { useMachineMetrics } from '../use-machine-metrics';
 import { useMachineAvailability } from '../use-machine-status-kind';
+import { fetchOtherClients, useOtherClients } from '../use-other-clients';
 
 type MachineDetailsSection =
   | 'system'
@@ -125,6 +130,11 @@ export const MachineDetailsPage = observer(function MachineDetailsPage({
   const machineStatus = deriveMachineStatusKind({ availability });
   const serverUsable = isServerUsable(workspaceServer.state);
   const metrics = useMachineMetrics(machine?.id, serverUsable);
+  const otherClients = useOtherClients(machine?.id, connected && serverUsable);
+  const hostSettings = useHostSettings(machine?.id, !!machine && serverUsable);
+  const appDefaultTmux = useAppSettingsKey('project').value?.tmuxByDefault;
+  // Undefined until both are known, so nothing claims tmux is off while loading.
+  const tmux = hostSettings.settings ? (hostSettings.settings.tmux ?? appDefaultTmux) : undefined;
 
   useEffect(() => {
     setName(machine?.name ?? '');
@@ -180,6 +190,21 @@ export const MachineDetailsPage = observer(function MachineDetailsPage({
     } catch {
       toast.error('Could not disconnect the Machine');
     }
+  };
+
+  const guarded = async (action: DisruptiveServerAction) => {
+    const warning = serverActionWarning(action, await fetchOtherClients(machine.id), tmux);
+    if (warning) {
+      const outcome = await openConfirm({ ...warning, variant: 'destructive' });
+      if (!outcome.success) return;
+    }
+    await workspaceServer[action]();
+  };
+  const serverActions = {
+    ...workspaceServer,
+    stop: () => guarded('stop'),
+    restart: () => guarded('restart'),
+    update: () => guarded('update'),
   };
 
   const editConnectionSettings = () => {
@@ -322,7 +347,8 @@ export const MachineDetailsPage = observer(function MachineDetailsPage({
                     connected={connected}
                     loading={workspaceServer.loading}
                     state={workspaceServer.state}
-                    actions={workspaceServer}
+                    actions={serverActions}
+                    otherClients={otherClients}
                   />
                 </div>
                 <div
@@ -336,6 +362,7 @@ export const MachineDetailsPage = observer(function MachineDetailsPage({
 
             {serverUsable ? (
               <>
+                {tmux === false ? <TmuxSuggestion update={hostSettings.update} /> : null}
                 <HostSettingsCard machineId={machine.id} />
                 <MachineSystemDependenciesCard
                   machineId={machine.id}

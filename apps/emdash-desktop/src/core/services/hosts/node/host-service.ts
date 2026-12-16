@@ -10,6 +10,7 @@ import type { SshConnectionManager } from '@core/primitives/ssh/api/node/ssh-con
 import type { HostServerState } from '../api';
 import type { HostService } from '../api/node/host-service';
 import { ManagedHostConnection } from './managed-host-connection';
+import { otherConnections, OwnConnections } from './own-connections';
 import { RemoteHostWorkspaceServer } from './remote-host-workspace-server';
 import { translateHostPreparationError } from './runtime-resolution';
 import type { HostStateModel } from './state-model';
@@ -23,6 +24,8 @@ import { RemoteWorkspaceServerDaemon } from './workspace-server/provision/daemon
 import { RemoteHostProbe } from './workspace-server/provision/host-probe';
 import { WorkspaceServerInstaller } from './workspace-server/provision/installer';
 import { WorkspaceServerProvisioner } from './workspace-server/provision/provisioner';
+
+const CLIENT_COUNT_TIMEOUT_MS = 5_000;
 
 export type CreateHostServiceOptions = {
   scope: Scope;
@@ -81,7 +84,15 @@ export function createHostService(options: CreateHostServiceOptions): HostServic
     },
   };
   const host = new RemoteHostProbe(id, ssh);
-  const wire = createWorkspaceServerDialer({ ssh, client: options.client });
+  const own = new OwnConnections();
+  const wire = createWorkspaceServerDialer({
+    ssh,
+    client: options.client,
+    openTransport: async (target) => {
+      if (target.kind !== 'ssh') throw new Error('Expected SSH target');
+      return own.track(await openSshWorkspaceServerTransport(target, ssh));
+    },
+  });
   const installer = new WorkspaceServerInstaller({
     ssh,
     baseUrl: options.installBaseUrl,
@@ -136,9 +147,9 @@ export function createHostService(options: CreateHostServiceOptions): HostServic
           signal.removeEventListener('abort', abort)
         );
       },
-      open: (target, signal) => {
+      open: async (target, signal) => {
         if (target.kind !== 'ssh') throw new Error('Expected SSH target');
-        return openSshWorkspaceServerTransport(target, ssh, { signal });
+        return own.track(await openSshWorkspaceServerTransport(target, ssh, { signal }));
       },
       cancel: () => {
         void provisioner.cancel();
@@ -172,6 +183,9 @@ export function createHostService(options: CreateHostServiceOptions): HostServic
   });
   scope.add(() => host.drop());
 
+  const readyAttachment = () =>
+    peek(managed.availability).kind === 'ready' ? managed.supervisor.attachment : undefined;
+
   const service: HostService = {
     host: options.host,
     connection: managed,
@@ -203,11 +217,20 @@ export function createHostService(options: CreateHostServiceOptions): HostServic
       },
     },
     server,
+    otherClients: async () => {
+      const attachment = readyAttachment();
+      if (!attachment) return null;
+      const before = own.count;
+      const signal = AbortSignal.any([scope.signal, AbortSignal.timeout(CLIENT_COUNT_TIMEOUT_MS)]);
+      const health = await attachment.client.health(undefined, { signal }).catch(() => undefined);
+      // Servers before protocol 9.1 do not report a count.
+      if (health?.connectedClients === undefined) return null;
+      return otherConnections(health.connectedClients, before, own.count);
+    },
   };
   return {
     service,
-    readyAttachment: () =>
-      peek(managed.availability).kind === 'ready' ? managed.supervisor.attachment : undefined,
+    readyAttachment,
     connectSsh: () => managed.connectSsh(),
     ensureSsh: () => managed.supervisor.ensureSsh(),
     sshDisconnected: () => managed.supervisor.sshDisconnected(),
