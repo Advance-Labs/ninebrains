@@ -64,10 +64,14 @@ export async function createTestHost(options: { serverEntry?: string } = {}) {
     TERM: 'xterm-256color',
     PATH: `${binDirectory}:${path.dirname(process.execPath)}:/usr/local/bin:/usr/bin:/bin`,
     TMPDIR: path.join(home, 'tmp'),
-    TMUX_TMPDIR: path.join(home, 'tmux'),
     GIT_CONFIG_NOSYSTEM: '1',
   };
-  for (const directory of [binDirectory, env['TMPDIR'], env['TMUX_TMPDIR'], layout.runDirectory]) {
+  for (const directory of [
+    binDirectory,
+    env['TMPDIR'],
+    path.join(home, 'tmux'),
+    layout.runDirectory,
+  ]) {
     if (directory) await mkdir(directory, { recursive: true });
   }
   await writeFile(
@@ -91,6 +95,17 @@ export async function createTestHost(options: { serverEntry?: string } = {}) {
     await symlink(`versions/${VERSION}`, layout.currentLink);
   };
   await install(options.serverEntry);
+
+  /** Puts an executable on the host's PATH. */
+  const addCommand = async (name: string, script: string) => {
+    await writeFile(path.join(binDirectory, name), script);
+    await chmod(path.join(binDirectory, name), 0o755);
+  };
+  // Sessions get an allowlisted environment without TMUX_TMPDIR, so the variable alone would leave
+  // them on this user's real tmux server.
+  const tmux = execFileSync('/bin/sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim();
+  const tmuxDirectory = path.join(home, 'tmux');
+  await addCommand('tmux', `#!/bin/sh\nTMUX_TMPDIR='${tmuxDirectory}' exec '${tmux}' "$@"\n`);
 
   const server = (action: 'start' | 'stop' | 'status') =>
     sh(`'${layout.currentLauncher}' ${action} --socket '${layout.socketPath}'`);
@@ -116,16 +131,11 @@ export async function createTestHost(options: { serverEntry?: string } = {}) {
       );
       return directory;
     },
-    /** Puts an executable on the host's PATH. */
-    async addCommand(name: string, script: string): Promise<void> {
-      await writeFile(path.join(binDirectory, name), script);
-      await chmod(path.join(binDirectory, name), 0o755);
-    },
+    addCommand,
     async dispose(): Promise<void> {
       await ssh.close();
       await server('stop').catch(() => {});
-      await sh('tmux kill-server').catch(() => {});
-      await sh(`for s in "$TMUX_TMPDIR"/tmux-*/*; do tmux -S "$s" kill-server; done`).catch(
+      await sh(`for s in '${tmuxDirectory}'/tmux-*/*; do tmux -S "$s" kill-server; done`).catch(
         () => {}
       );
       await rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

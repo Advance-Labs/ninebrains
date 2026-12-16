@@ -6,6 +6,7 @@ import { renameTask } from '@core/features/tasks/node/operations/renameTask';
 import { setTaskPinned } from '@core/features/tasks/node/operations/setTaskPinned';
 import { updateTaskStatus } from '@core/features/tasks/node/operations/updateTaskStatus';
 import type { Desktop } from './testing/desktop';
+import type { Pane, PaneTarget } from './testing/pane';
 import { createTestHost, sharedHostUnavailable, type TestHost } from './testing/test-host';
 
 /**
@@ -21,6 +22,9 @@ else if (!olderServer) {
     'X9 and X12 skipped: EMDASH_TEST_OLDER_WORKSPACE_SERVER names no older server build.'
   );
 }
+
+// The terminal code's only use of the UI kit is a toast, which `onTakeControlFailed` replaces.
+vi.mock('@emdash/ui/react/primitives', () => ({ toast: {} }));
 
 /** How soon one desktop must see what the other did. */
 const PROMPT = { timeout: 5_000, interval: 25 };
@@ -43,7 +47,7 @@ describe.skipIf(unavailable !== null)('two desktops on one workspace server', ()
   }
 
   /** Each desktop gets its own copy of every module, so no in-memory event can reach the other. */
-  async function open(name: string): Promise<Desktop> {
+  async function open(name: string, options: { tmux?: boolean } = {}): Promise<Desktop> {
     vi.resetModules();
     const { openDesktop } = await import('./testing/desktop');
     const { openFixture } = await import('@tooling/utils/db');
@@ -51,6 +55,7 @@ describe.skipIf(unavailable !== null)('two desktops on one workspace server', ()
       name,
       connectConfig: host.connectConfig,
       database: await openFixture('empty'),
+      ...options,
     });
     cleanup.push(() => desktop.close());
     await vi.waitFor(
@@ -58,6 +63,20 @@ describe.skipIf(unavailable !== null)('two desktops on one workspace server', ()
       CONNECT
     );
     return desktop;
+  }
+
+  /** Shows an agent or terminal in a window of this desktop, opening its task first. */
+  async function show(
+    desktop: Desktop,
+    target: PaneTarget,
+    size = { cols: 100, rows: 30 }
+  ): Promise<Pane> {
+    const opened = await desktop.tasks.provisionWorkspace(target.taskId);
+    if (!opened.success) throw new Error(JSON.stringify(opened.error));
+    const { openPane } = await import('./testing/pane');
+    const pane = await openPane(desktop, target, size);
+    cleanup.push(async () => pane.close());
+    return pane;
   }
 
   const until = (check: () => void) => vi.waitFor(check, PROMPT);
@@ -324,4 +343,235 @@ describe.skipIf(unavailable !== null)('two desktops on one workspace server', ()
       expect(desktop.ids('tasks')).toEqual(all);
     }
   }, 120_000);
+
+  describe('sessions', () => {
+    /**
+     * Stands in for Claude Code. It logs its start and every size it is given, answers each line,
+     * and reports `work` and `done` through the hooks the host installed, as Claude does.
+     */
+    const FAKE_AGENT = `#!/usr/bin/env node
+const fs = require('node:fs');
+const { execFileSync } = require('node:child_process');
+if (process.argv.includes('--version')) { console.log('2.1.0 (Claude Code)'); process.exit(0); }
+const home = process.env.HOME;
+const log = (file, text) => fs.appendFileSync(home + '/' + file, text + '\\n');
+const size = () => process.stdout.columns + 'x' + process.stdout.rows;
+const hook = (name) => {
+  const settings = JSON.parse(fs.readFileSync(home + '/.claude/settings.json', 'utf8'));
+  for (const { hooks } of settings.hooks[name]) for (const { command } of hooks)
+    execFileSync('/bin/sh', ['-c', command], { input: JSON.stringify({ session_id: 'fake' }) });
+};
+log('agents.log', String(process.pid));
+log('sizes.log', size());
+process.stdout.on('resize', () => log('sizes.log', size()));
+console.log('agent ready');
+require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  if (line === 'work') hook('UserPromptSubmit');
+  if (line === 'done') hook('Stop');
+  console.log('heard ' + line);
+});
+`;
+
+    async function startSessions(options: { tmux?: boolean } = {}) {
+      await startHost();
+      await host.addCommand('claude', FAKE_AGENT);
+      const w = await open('w', options);
+      const projectId = await addProject(w, 'project', await host.addRepository('repo'));
+      const agent = randomUUID();
+      const task = await createTask(w, projectId, { agent });
+      const base = { projectId, taskId: task.id };
+      return {
+        w,
+        projectId,
+        agent: { ...base, conversationId: agent },
+        shell: { ...base, terminalId: randomUUID() },
+        /** The second computer, once it has the task. */
+        async openM(): Promise<Desktop> {
+          const m = await open('m', options);
+          await until(() => expect(m.ids('tasks')).toEqual([task.id]));
+          await m.openProject(projectId);
+          return m;
+        },
+      };
+    }
+
+    const lines = async (file: string) =>
+      (await host.sh(`cat "$HOME/${file}" 2>/dev/null || true`)).split('\n').filter(Boolean);
+    /** The process id a shell reports for itself. */
+    async function shellPid(pane: Pane, tag: string): Promise<string> {
+      pane.type(`echo "${tag}=[$$]"\r`);
+      await until(() => expect(pane.text()).toMatch(new RegExp(`${tag}=\\[\\d+\\]`)));
+      return new RegExp(`${tag}=\\[(\\d+)\\]`).exec(pane.text())![1]!;
+    }
+
+    it('X2: opens the agent that is already running on the other desktop', async () => {
+      const { w, agent, openM } = await startSessions();
+      const onW = await show(w, agent);
+      await until(() => expect(onW.text()).toContain('agent ready'));
+      onW.type('from w\r');
+      await until(() => expect(onW.text()).toContain('heard from w'));
+      const started = await lines('agents.log');
+      expect(started).toHaveLength(1);
+
+      const m = await openM();
+      const onM = await show(m, agent);
+      await until(() => expect(onM.text()).toContain('heard from w'));
+      onM.type('from m\r');
+      for (const pane of [onW, onM]) {
+        await until(() => expect(pane.text()).toContain('heard from m'));
+      }
+      expect(await lines('agents.log')).toEqual(started);
+      expect(await host.sh('tmux -L ninebrains list-sessions')).toMatch(/^[^\n]+$/); // Just one.
+      expect(onM.session()?.status).toBe('running');
+      expect([...w.problems, ...m.problems]).toEqual([]);
+    }, 120_000);
+
+    it('X3: opens the shell that is already running on the other desktop, with its name', async () => {
+      const { w, shell, openM } = await startSessions();
+      const onW = await show(w, { ...shell, create: { name: 'Build' } });
+      const pid = await shellPid(onW, 'w');
+
+      const m = await openM();
+      await until(() =>
+        expect(m.row('terminals', shell.terminalId)).toMatchObject({ name: 'Build' })
+      );
+      const onM = await show(m, shell);
+      await until(() => expect(onM.text()).toContain(`w=[${pid}]`));
+      expect(await shellPid(onM, 'm')).toBe(pid);
+      expect([...w.problems, ...m.problems]).toEqual([]);
+    }, 120_000);
+
+    // The limit in the scenario is 5 minutes. EMDASH_TEST_AWAY_MS=330000 waits that long.
+    const away = Number(process.env['EMDASH_TEST_AWAY_MS'] ?? 2_000);
+    it(
+      `X4: keeps both running for the other desktop after the first has quit for ${away} ms`,
+      async () => {
+        const { w, agent, shell, openM } = await startSessions();
+        const agentOnW = await show(w, agent);
+        await until(() => expect(agentOnW.text()).toContain('agent ready'));
+        const shellOnW = await show(w, { ...shell, create: { name: 'Build' } });
+        const pid = await shellPid(shellOnW, 'w');
+        const started = await lines('agents.log');
+        agentOnW.close();
+        shellOnW.close();
+        await w.close();
+        await new Promise((done) => setTimeout(done, away));
+
+        const m = await openM();
+        const agentOnM = await show(m, agent);
+        const shellOnM = await show(m, shell);
+        agentOnM.type('still here\r');
+        await until(() => expect(agentOnM.text()).toContain('heard still here'));
+        expect(await lines('agents.log')).toEqual(started);
+        expect(await shellPid(shellOnM, 'm')).toBe(pid);
+        expect(m.problems).toEqual([]);
+      },
+      120_000 + away
+    );
+
+    it('X5: gives the size to the desktop that takes control, once', async () => {
+      const { w, agent, openM } = await startSessions();
+      const onW = await show(w, agent, { cols: 100, rows: 30 });
+      await until(() => {
+        expect(onW.text()).toContain('agent ready');
+        expect(onW.role()).toBe('controller');
+      });
+      const m = await openM();
+      const onM = await show(m, agent, { cols: 140, rows: 40 });
+      await until(() => expect(onM.role()).toBe('viewer'));
+      expect(onM.controllerLabel()).toBe('w');
+      expect(onM.grid()).toEqual([100, 30]);
+      const before = await lines('sizes.log');
+      expect(before.at(-1)).toMatch(/^100x/);
+
+      onM.type('mine\r');
+      await until(() => {
+        expect(onM.text()).toContain('heard mine');
+        expect([onW.role(), onM.role()]).toEqual(['viewer', 'controller']);
+        expect([onW.grid(), onM.grid()]).toEqual([
+          [140, 40],
+          [140, 40],
+        ]);
+      });
+      // Long enough for two desktops that disagree to have answered each other many times.
+      await new Promise((done) => setTimeout(done, 1_500));
+      const after = (await lines('sizes.log')).slice(before.length);
+      expect(after).toHaveLength(1);
+      expect(after[0]).toMatch(/^140x/);
+      expect(onW.controllerLabel()).toBe('m');
+      expect([...w.problems, ...m.problems]).toEqual([]);
+    }, 120_000);
+
+    // tmux answers queries itself, so without it the answer has to come from one of the desktops.
+    it.each([{ tmux: true }, { tmux: false }])(
+      'X6: answers a cursor position query once (%o)',
+      async (options) => {
+        const { w, shell, openM } = await startSessions(options);
+        await host.addCommand(
+          'ask-cursor',
+          `#!/usr/bin/env node
+let got = '';
+process.stdin.setRawMode(true);
+process.stdin.on('data', (data) => (got += data));
+process.stdout.write('\\x1b[6n');
+setTimeout(() => {
+  process.stdin.setRawMode(false);
+  console.log('replies=[' + (got.match(/\\x1b\\[\\d+;\\d+R/g) ?? []).length + ']');
+  process.exit();
+}, 1500);
+`
+        );
+        const onW = await show(w, { ...shell, create: { name: 'Build' } });
+        await shellPid(onW, 'w');
+        const m = await openM();
+        const onM = await show(m, shell);
+        await until(() => expect([onW.role(), onM.role()]).toEqual(['controller', 'viewer']));
+        onW.type('ask-cursor\r');
+        for (const pane of [onW, onM]) {
+          await until(() => expect(pane.text()).toMatch(/replies=\[\d+\]/));
+          expect(pane.text()).toContain('replies=[1]');
+        }
+        expect(await shellPid(onM, 'm')).toMatch(/\d+/); // M takes control; now only M answers.
+        onM.type('clear; ask-cursor\r');
+        await until(() =>
+          expect(
+            onM
+              .text()
+              .match(/replies=\[\d+\]/g)
+              ?.at(-1)
+          ).toBe('replies=[1]')
+        );
+        expect([...w.problems, ...m.problems]).toEqual([]);
+      },
+      120_000
+    );
+
+    it('X11: keeps sessions and agent status through a restart of the server', async () => {
+      const { w, agent, shell, openM } = await startSessions();
+      const agentOnW = await show(w, agent);
+      await until(() => expect(agentOnW.text()).toContain('agent ready'));
+      const shellOnW = await show(w, { ...shell, create: { name: 'Build' } });
+      const pid = await shellPid(shellOnW, 'w');
+      const started = await lines('agents.log');
+      const m = await openM();
+      const status = (desktop: Desktop) =>
+        desktop.row('conversations', agent.conversationId)?.['agent_status'];
+      agentOnW.type('work\r');
+      await until(() => expect([status(w), status(m)]).toEqual(['working', 'working']));
+
+      await host.server('stop');
+      await host.server('start');
+      await vi.waitFor(() => {
+        expect(w.ready()).toBe(true);
+        expect(m.ready()).toBe(true);
+      }, CONNECT);
+      const agentOnM = await show(m, agent);
+      const shellOnM = await show(m, shell);
+      expect(await shellPid(shellOnM, 'm')).toBe(pid);
+      agentOnM.type('done\r');
+      await until(() => expect(agentOnM.text()).toContain('heard done'));
+      await until(() => expect([status(w), status(m)]).toEqual(['completed', 'completed']));
+      expect(await lines('agents.log')).toEqual(started);
+    }, 180_000);
+  });
 });

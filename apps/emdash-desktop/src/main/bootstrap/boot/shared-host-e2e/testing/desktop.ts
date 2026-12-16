@@ -9,6 +9,7 @@ import { createScope } from '@emdash/shared/concurrency';
 import { peek } from '@emdash/wire/state';
 import type { Database } from 'better-sqlite3';
 import type { ConnectConfig } from 'ssh2';
+import { loadActiveAgentStatusConversationIds } from '@core/features/conversations/node/load-active-agent-status-conversation-ids';
 import { createConversationDeletionSweepKind } from '@core/features/conversations/node/sweep/conversation-deletion-sweep';
 import { ConversationBackfillService } from '@core/features/conversations/node/sync/conversation-backfill';
 import { ConversationSyncService } from '@core/features/conversations/node/sync/conversation-sync-service';
@@ -54,6 +55,7 @@ import { createAppSettingsService } from '@core/services/settings/node';
 import { createHostReachabilityProbe } from '@core/services/ssh/node/host-reachability';
 import { SshConnectionManager } from '@core/services/ssh/node/lifecycle/ssh-connection-manager';
 import { acceptAnyHostKey } from '@core/services/ssh/node/testing/accept-any-host-key';
+import { TuiAgentStatusBridge } from '@main/core/agent-status/tui-agent-status-bridge';
 import { GitRepositoryFetchService } from '@main/core/git/repository/fetch-service';
 import { GitRepositoryService } from '@main/core/git/repository/service';
 import { ensureAbsoluteDir } from '@main/core/runtime/files-helpers';
@@ -64,6 +66,7 @@ import {
   type SessionCleanupDependencies,
 } from '@main/core/runtime/operations/session-cleanup';
 import { withCompensation } from '@main/core/utils/compensation';
+import { setAppDb } from '@main/db/instance';
 import { createDesktopHostAvailability } from '@main/gateway/host-availability';
 import { createDesktopRuntimeBroker } from '@main/gateway/runtime-broker';
 import { HostAttachmentRegistry } from '@main/host/host-attachment-registry';
@@ -86,8 +89,9 @@ export async function openDesktop(options: {
   name: string;
   connectConfig: ConnectConfig;
   database: { db: AppDb; sqlite: Database; close(): void };
+  tmux?: boolean;
 }) {
-  const { name, connectConfig, database } = options;
+  const { name, connectConfig, database, tmux = true } = options;
   const connectionId = `ssh-${name}`;
   const host = hostRef('remote', connectionId);
   const viewer: SessionViewer = { viewerId: `viewer-${name}`, label: name };
@@ -114,7 +118,7 @@ export async function openDesktop(options: {
   await appSettings.initialize();
   await appSettings.update('project', {
     ...(await appSettings.get('project')),
-    tmuxByDefault: true,
+    tmuxByDefault: tmux,
   });
 
   const manager = new SshConnectionManager({ hostKeys: acceptAnyHostKey });
@@ -305,6 +309,19 @@ export async function openDesktop(options: {
       registrySync.detachHost(target);
       reconcileSweep.detachHost(target);
     },
+  });
+  // The service behind the bridge reads the database the app opened.
+  setAppDb(database as never);
+  const agentStatus = new TuiAgentStatusBridge();
+  agentStatus.initialize({
+    runtimes,
+    onLocalWorkerStateChanged: () => () => {},
+    loadActiveConversationIds: (target) => loadActiveAgentStatusConversationIds(db, target, 'pty'),
+  });
+  attachments.register({
+    label: 'tui-agent-status',
+    attach: (target) => (isLocalHostRef(target) ? undefined : agentStatus.attachHost(target)),
+    detach: (target) => agentStatus.detachHost(target),
   });
   const triggers = createReconcileSweepTriggers();
   installReconcileSweepTriggers(triggers);
