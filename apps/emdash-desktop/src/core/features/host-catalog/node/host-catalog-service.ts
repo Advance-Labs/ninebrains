@@ -31,6 +31,7 @@ import {
   isImportFinished,
   markImportFinished,
   markImportNeeded,
+  markImportStarted,
   markViewStateMoved,
   readHiddenProjectIds,
   readHostState,
@@ -39,8 +40,8 @@ import {
   resolveProjectId,
 } from './catalog-state';
 import {
+  connectedCatalogMode,
   createHostCatalogGateway,
-  remoteCatalogMode,
   type CatalogClient,
 } from './host-catalog-gateway';
 import { buildImportBatch, hasUnseenRecords } from './import-batch';
@@ -102,6 +103,7 @@ export class HostCatalogService implements HostCatalog {
       hosts: options.hosts,
       writesFor: (id) => this.writesFor(id),
       waitForImport: (id) => this.waitForImport(id),
+      hasShared: (id) => readHostState(options.db, id) !== undefined,
       onError: options.onError,
     });
     // Links and projects can arrive before the mirror rows they point to.
@@ -127,7 +129,7 @@ export class HostCatalogService implements HostCatalog {
     const connectionId = sshConnectionIdOf(host);
     if (this.disposed || isLocalHostRef(host) || !connectionId) return;
     this.detachHost(host);
-    const mode = remoteCatalogMode(this.options.hosts, host);
+    const mode = connectedCatalogMode(this.options.hosts, host);
     if (mode === 'unsupported') {
       // Anything created while the host had no catalog must reach it once it has one.
       markImportNeeded(this.options.db, connectionId);
@@ -368,7 +370,9 @@ export class HostCatalogService implements HostCatalog {
     if (readHostState(db, connectionId)?.hostId !== hostId) {
       db.transaction((tx) => {
         forgetSeenRecords(tx, connectionId);
-        markImportNeeded(tx, connectionId);
+        // Before the request: the host may keep the rows even if its answer never arrives, and
+        // from then on an offline change here would lose against the host's copy.
+        markImportStarted(tx, connectionId, hostId);
       });
     }
     const batch = buildImportBatch(db, connectionId);

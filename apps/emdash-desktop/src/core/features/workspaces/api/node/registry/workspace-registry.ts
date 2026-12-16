@@ -375,6 +375,28 @@ export class WorkspaceRegistry {
       .run().changes;
   }
 
+  /**
+   * Makes an untracked row live again without a host record, for a row the host still uses. The
+   * next snapshot refreshes it. Does nothing while a deletion is pending, on another host, or when
+   * a different live row has the path.
+   */
+  trackAgain(id: string, host: WorkspaceHostIdentity, tx?: DrizzleTx): number {
+    const row = this.getAny(id, tx);
+    if (!row || row.untrackedAt === null || row.deletionTombstone !== null) return 0;
+    if (!sameWorkspaceHost(row, host)) return 0;
+    if (
+      row.path !== null &&
+      this.findLiveByPath(host.location, host.sshConnectionId, row.path, tx)
+    ) {
+      return 0;
+    }
+    return this.source(tx)
+      .update(workspaces)
+      .set({ untrackedAt: null, updatedAt: this.now() })
+      .where(eq(workspaces.id, id))
+      .run().changes;
+  }
+
   purge(ids: readonly string[], tx?: DrizzleTx): number {
     if (ids.length === 0) return 0;
     const source = this.source(tx);

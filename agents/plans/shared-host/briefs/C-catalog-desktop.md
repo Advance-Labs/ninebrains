@@ -14,7 +14,8 @@ Models: `conversations/node/sync/` and `workspaces/node/sync/`. Read
   A task may arrive before its workspace or conversation mirror does; tolerate either order.
 - **Refresh.** Trigger the existing project, task and conversation update events so open windows
   change without a reload.
-- **Gateway.** Implement `CatalogGateway`. Unknown or disconnected is `unreachable`, never `local`.
+- **Gateway.** Implement `CatalogGateway`. Disconnected is `unreachable`, never
+  `local`, unless the host was never shared; see the mode table in `01-contracts.md`.
 - **Connecting a computer with no projects** must still load the catalog once Zephyr is connected.
 
 **Done when:** DB tests cover first import, repeat import, merge, deletion, `hostId` change keeping

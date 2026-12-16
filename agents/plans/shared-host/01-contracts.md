@@ -31,7 +31,8 @@ export function supportsSharedHost(agreedMinor: number): boolean {
 | Result | Meaning |
 |---|---|
 | `hosts.get(host)` is undefined, and the host is local | `local` |
-| `agreedMinor()` is undefined | Not ready: `unreachable`, never `local` |
+| `agreedMinor()` is undefined, and this desktop has sent the host an import | Not ready: `unreachable`, never `local` |
+| `agreedMinor()` is undefined, and it never has | `unsupported`: today's local behavior, until the first import |
 | A number | `supportsSharedHost(minor)` decides between `shared` and `unsupported` |
 
 ## 2. Catalog
@@ -309,7 +310,7 @@ export type CatalogGatewayError =
   | { type: 'rejected'; message: string };
 
 export interface CatalogGateway {
-  /** 'local': desktop-owned. 'unsupported': older server. Both keep today's behavior. */
+  /** 'local': desktop-owned. 'unsupported': older server, or offline and never shared. Both keep today's behavior. */
   modeFor(host: HostRef): Promise<'shared' | 'local' | 'unsupported' | 'unreachable'>;
   createProject(host: HostRef, input: CreateProjectInput): Promise<Result<CatalogProject, CatalogGatewayError>>;
   updateProject(host: HostRef, input: UpdateProjectInput): Promise<Result<CatalogProject, CatalogGatewayError>>;
@@ -328,3 +329,9 @@ step fails, compensate with `remove`.
 
 `unreachable` must never be treated as `local`. That would create a task the other computer cannot
 see.
+
+An offline host is `unreachable` only once this desktop has sent it an import, which is when a row
+for it appears in `host_catalog_state`. Before that the host cannot hold a newer copy of anything
+here, and the first import uploads the rows as they are by then: offline edits and creates arrive,
+deleted rows are not offered. The row is written just before the request, not after the answer,
+because the host can keep the rows even when its answer is lost.

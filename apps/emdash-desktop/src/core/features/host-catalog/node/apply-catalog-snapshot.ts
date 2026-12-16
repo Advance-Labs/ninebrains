@@ -11,6 +11,7 @@ import {
   createConversationRegistry,
 } from '@core/features/conversations/api/node/registry';
 import {
+  createWorkspaceRegistry,
   liveWorkspaces,
   workspaceRegistryTable as workspaces,
 } from '@core/features/workspaces/api/node/registry';
@@ -157,6 +158,7 @@ class SnapshotApplier {
       changes.mergedProjects.push({ from: twin.id, to: project.id });
     }
 
+    if (!this.isHidden(project.id)) this.trackRepository(project.repositoryWorkspaceId);
     const row = tx.select().from(projects).where(eq(projects.id, project.id)).get();
     if (!row) {
       if (this.isHeld('project', project.id)) return;
@@ -363,6 +365,18 @@ class SnapshotApplier {
       .where(eq(hostCatalogHiddenProjects.projectId, id))
       .run();
     return true;
+  }
+
+  /**
+   * Deleting our own project for this repository stops tracking it, and the workspace sync never
+   * starts again by itself. Another computer's project needs it back.
+   */
+  private trackRepository(workspaceId: string): void {
+    createWorkspaceRegistry(this.input.db).trackAgain(
+      workspaceId,
+      { location: 'remote', sshConnectionId: this.input.connectionId },
+      this.tx
+    );
   }
 
   private hasProject(id: string): boolean {

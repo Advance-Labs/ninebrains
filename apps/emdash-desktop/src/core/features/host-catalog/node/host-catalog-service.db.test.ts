@@ -472,6 +472,10 @@ describe('HostCatalogService', () => {
       h.host.agreedMinor = 0;
       expect(await gateway.modeFor(HOST)).toBe('unsupported');
       h.host.agreedMinor = undefined;
+      expect(await gateway.modeFor(HOST)).toBe('unsupported');
+      h.host.agreedMinor = 1;
+      await h.service.attachHost(HOST);
+      h.host.agreedMinor = undefined;
       expect(await gateway.modeFor(HOST)).toBe('unreachable');
       expect(await gateway.createProject(HOST, catalogProject('p1'))).toMatchObject({
         error: { type: 'host-unreachable' },

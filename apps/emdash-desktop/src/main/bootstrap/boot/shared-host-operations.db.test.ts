@@ -1,5 +1,5 @@
 import type { WorkspaceRecord } from '@emdash/core/runtimes/workspace-registry/api';
-import { ok } from '@emdash/shared';
+import { err, ok } from '@emdash/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   catalogProject,
@@ -19,7 +19,12 @@ import {
 } from '@core/features/projects/node/operations/deleteProject';
 import { hideProject } from '@core/features/projects/node/operations/hide-project';
 import { renameProject } from '@core/features/projects/node/operations/renameProject';
+import { archiveTask } from '@core/features/tasks/node/operations/archiveTask';
+import { deleteTask } from '@core/features/tasks/node/operations/deleteTask';
+import { renameTask } from '@core/features/tasks/node/operations/renameTask';
+import { setTaskPinned } from '@core/features/tasks/node/operations/setTaskPinned';
 import { updateTaskStatus } from '@core/features/tasks/node/operations/updateTaskStatus';
+import { createTerminalsWireController } from '@core/features/terminals/node/wire-controller';
 import { hostPathFromNative } from '@core/primitives/desktop-runtime/api';
 
 /** The operations, the desktop's host catalog and a catalog host, over a test wire. */
@@ -55,6 +60,39 @@ describe('shared-host operations with the real host catalog', () => {
       { type: 'ssh', id, name: 'Mine', path: '/repos/ws-p1', connectionId: 'ssh-1' }
     );
 
+  const projectDeletion = (
+    over: { killAcp?: () => Promise<void>; online?: boolean } = {}
+  ): ProjectDeletionDependencies =>
+    ({
+      db: h.db,
+      catalogs,
+      projects,
+      runtimes: {
+        client: async () =>
+          over.online === false
+            ? err({ type: 'unavailable', message: 'offline' })
+            : ok({ workspaceRegistry: {} }),
+      },
+      automations: { removeProjectDeployments: async () => {} },
+      getMementosRuntimeClient: async () => ({
+        deleteBySubject: async () => ok(),
+        deleteOrphans: async () => ok(),
+      }),
+      logger: { warn: vi.fn() },
+      pullRequests: { deleteProjectData: async () => {} },
+      sessionCleanup: {
+        resolve: async () => ({
+          acpConversationIds: ['chat'],
+          tuiConversationIds: [],
+          terminalSessionIds: [],
+          tmuxSessionIdentities: [],
+        }),
+        killAcp: over.killAcp ?? (async () => {}),
+        killTerminals: async () => {},
+      },
+      telemetry: { capture: vi.fn() },
+    }) as unknown as ProjectDeletionDependencies;
+
   it('adds a project, and another computer sees a later rename', async () => {
     await h.service.attachHost(HOST);
     expect(await add('mine')).toMatchObject({ success: true, data: { id: 'mine' } });
@@ -86,33 +124,7 @@ describe('shared-host operations with the real host catalog', () => {
     await h.service.attachHost(HOST);
     const killAcp = vi.fn(async () => {});
 
-    const result = await deleteProject(
-      {
-        db: h.db,
-        catalogs,
-        projects,
-        runtimes: { client: async () => ok({ workspaceRegistry: {} }) },
-        automations: { removeProjectDeployments: async () => {} },
-        getMementosRuntimeClient: async () => ({
-          deleteBySubject: async () => ok(),
-          deleteOrphans: async () => ok(),
-        }),
-        logger: { warn: vi.fn() },
-        pullRequests: { deleteProjectData: async () => {} },
-        sessionCleanup: {
-          resolve: async () => ({
-            acpConversationIds: ['chat'],
-            tuiConversationIds: [],
-            terminalSessionIds: [],
-            tmuxSessionIdentities: [],
-          }),
-          killAcp,
-          killTerminals: async () => {},
-        },
-        telemetry: { capture: vi.fn() },
-      } as unknown as ProjectDeletionDependencies,
-      'p1'
-    );
+    const result = await deleteProject(projectDeletion({ killAcp }), 'p1');
 
     expect(result.success).toBe(true);
     expect(killAcp).toHaveBeenCalledOnce();
@@ -134,7 +146,208 @@ describe('shared-host operations with the real host catalog', () => {
     expect(result).toMatchObject({ success: false, error: { type: 'shared-host-unreachable' } });
     expect(h.row('tasks', 't1')?.status).toBe('in_progress');
   });
+
+  describe('changes made offline before the host was ever shared', () => {
+    const telemetry = { capture: vi.fn() };
+
+    beforeEach(() => {
+      h.addProject('mine', 'ws-p1');
+      for (const id of ['edited', 'archived', 'deleted']) {
+        h.addTask(id, 'mine');
+        h.addTerminal(`${id}-sh`, id, 'mine');
+        h.addConversation(`${id}-chat`, id, 'mine');
+      }
+      h.host.agreedMinor = undefined;
+    });
+
+    const terminals = () =>
+      createTerminalsWireController({
+        db: h.db,
+        catalogs,
+        logger: { warn: vi.fn() },
+        projects: { requireAttached: () => ok({}) },
+        settings: { get: async () => ({ defaultShell: 'system' }) },
+        telemetry,
+        terminalShell: { getColorEnv: async () => ({}) },
+        sessionLaunchContexts: {
+          resolve: async () => ok({ workspace: workspaceIdentity, tmux: true, env: {} }),
+        },
+        resolveSessionGitCredentials: async () => undefined,
+        runtimes: {
+          client: async () =>
+            ok({ terminals: { start: async () => ok(), kill: async () => ok() } }),
+        },
+        workspaceIdentity: { resolve: async () => workspaceIdentity },
+      } as never);
+
+    async function change(): Promise<void> {
+      const { db } = h;
+      const sessions = {
+        forceRemoveTask: async () => {},
+        teardownTask: async () => ok<void>(),
+        stopUnloadedTask: async () => {},
+      };
+      const results = [
+        await renameTask(db, catalogs, 'mine', 'edited', 'New name'),
+        await updateTaskStatus(db, catalogs, 'edited', 'done', telemetry),
+        await setTaskPinned(db, catalogs, 'edited', true),
+        await archiveTask(db, catalogs, sessions, 'mine', 'archived', telemetry),
+        await deleteTask(projectDeletion({ online: false }) as never, { taskId: 'deleted' }),
+        await terminals().call('create', {
+          id: 'created-sh',
+          projectId: 'mine',
+          taskId: 'edited',
+          name: 'Created',
+        }),
+        await terminals().call('rename', { terminalId: 'archived-sh', name: 'Renamed' }),
+        await terminals().call('delete', {
+          projectId: 'mine',
+          taskId: 'edited',
+          terminalId: 'edited-sh',
+        }),
+      ];
+      expect(results.map((result) => (result as { success: boolean }).success)).toEqual(
+        results.map(() => true)
+      );
+      h.addTask('created', 'mine');
+    }
+
+    function expectChanges(
+      snapshot: Awaited<ReturnType<CatalogHarness['snapshot']>>,
+      project: string
+    ) {
+      expect(snapshot.tasks['edited']).toMatchObject({
+        projectId: project,
+        name: 'New name',
+        status: 'done',
+        isPinned: true,
+      });
+      expect(snapshot.tasks['archived']).toMatchObject({
+        projectId: project,
+        archivedAt: expect.any(Number),
+      });
+      expect(snapshot.tasks['created']).toMatchObject({ projectId: project });
+      expect(snapshot.tasks['deleted']).toBeUndefined();
+      expect(Object.keys(snapshot.terminals).sort()).toEqual(['archived-sh', 'created-sh']);
+      expect(snapshot.terminals['archived-sh']?.name).toBe('Renamed');
+      expect(Object.keys(snapshot.conversationLinks).sort()).toEqual([
+        'archived-chat',
+        'edited-chat',
+      ]);
+
+      expect(h.row('tasks', 'edited')).toMatchObject({
+        project_id: project,
+        name: 'New name',
+        status: 'done',
+        is_pinned: 1,
+      });
+      expect(h.row('tasks', 'archived')?.archived_at).not.toBeNull();
+      expect(h.ids('terminals')).toEqual(['archived-sh', 'created-sh']);
+      expect(h.errors).toEqual([]);
+    }
+
+    it('reach the host when it turns out to be shared', async () => {
+      await change();
+      h.host.agreedMinor = 1;
+      await h.service.attachHost(HOST);
+
+      expectChanges(await h.snapshot(), 'mine');
+      expect(h.ids('projects')).toEqual(['mine']);
+      expect(h.ids('tasks')).toEqual(['archived', 'created', 'edited']);
+      // Its conversation goes with it: still marked for deletion, and offered to nobody.
+      expect(h.row('conversations', 'deleted-chat')?.deletion_tombstone).not.toBeNull();
+    });
+
+    it('join the project another computer already shared', async () => {
+      h.runtime.createProject(catalogProject('theirs', 'ws-p1'));
+      h.runtime.createTask(catalogTask('their-task', 'theirs'));
+      await change();
+      h.host.agreedMinor = 1;
+      await h.service.attachHost(HOST);
+
+      expectChanges(await h.snapshot(), 'theirs');
+      expect(h.ids('projects')).toEqual(['theirs']);
+      expect(h.ids('tasks')).toEqual(['archived', 'created', 'edited', 'their-task']);
+    });
+
+    it('keep a deleted project deleted', async () => {
+      expect((await deleteProject(projectDeletion({ online: false }), 'mine')).success).toBe(true);
+      h.host.agreedMinor = 1;
+      await h.service.attachHost(HOST);
+
+      expect(await h.snapshot()).toMatchObject({ projects: {}, tasks: {}, terminals: {} });
+      expect(h.ids('projects')).toEqual([]);
+      expect(h.ids('tasks')).toEqual([]);
+    });
+
+    it('never delete another computer’s project for the same repository', async () => {
+      h.addWorkspace('my-worktree');
+      h.run(
+        `UPDATE workspaces SET kind = 'worktree', config = ? WHERE id = 'my-worktree'`,
+        JSON.stringify({
+          version: '2',
+          git: {
+            kind: 'create-branch',
+            branchName: 'b',
+            fromBranch: { type: 'local', branch: 'main' },
+          },
+          workspace: { kind: 'new-worktree' },
+        })
+      );
+      h.run(`UPDATE tasks SET workspace_id = 'my-worktree' WHERE id = 'edited'`);
+      h.runtime.createProject(catalogProject('theirs', 'ws-p1'));
+      h.runtime.createTask(catalogTask('their-task', 'theirs'));
+      expect((await deleteProject(projectDeletion({ online: false }), 'mine')).success).toBe(true);
+      expect(h.row('workspaces', 'ws-p1')?.untracked_at).not.toBeNull();
+      h.host.agreedMinor = 1;
+      await h.service.attachHost(HOST);
+
+      const snapshot = await h.snapshot();
+      expect(Object.keys(snapshot.projects)).toEqual(['theirs']);
+      expect(Object.keys(snapshot.tasks)).toEqual(['their-task']);
+      expect(h.ids('projects')).toEqual(['theirs']);
+      expect(h.ids('tasks')).toEqual(['their-task']);
+      // Usable here: its repository is tracked again. Our own worktree still goes.
+      expect(h.row('workspaces', 'ws-p1')).toMatchObject({
+        untracked_at: null,
+        deletion_tombstone: null,
+      });
+      expect(h.row('workspaces', 'my-worktree')?.deletion_tombstone).not.toBeNull();
+    });
+
+    it('are refused once the host may hold our rows, even if its answer was lost', async () => {
+      const importBatch = h.runtime.importBatch;
+      h.runtime.importBatch = (input) => {
+        importBatch(input);
+        throw new Error('connection lost');
+      };
+      h.host.agreedMinor = 1;
+      await h.service.attachHost(HOST);
+      h.service.detachHost(HOST);
+      h.host.agreedMinor = undefined;
+
+      expect(await renameTask(h.db, catalogs, 'mine', 'edited', 'New name')).toMatchObject({
+        success: false,
+        error: { type: 'shared-host-unreachable' },
+      });
+    });
+
+    it('stay local on a server that never had a catalog', async () => {
+      h.host.agreedMinor = 0;
+      await h.service.attachHost(HOST);
+      h.host.agreedMinor = undefined;
+      await change();
+      expect(h.row('tasks', 'edited')?.name).toBe('New name');
+    });
+  });
 });
+
+const workspaceIdentity = {
+  projectId: 'mine',
+  workspaceId: 'ws-p1',
+  host: HOST,
+  path: '/repos/ws-p1',
+};
 
 function repositoryRecord(): WorkspaceRecord {
   return {
