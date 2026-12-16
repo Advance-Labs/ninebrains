@@ -1542,3 +1542,15 @@ Nothing changes for users yet: every new field is optional and the new procedure
 | `src/core/features/terminals/api/wire-contract.ts`, `src/core/features/terminals/node/{wire-controller,wire-controller.test}.ts` | `viewer`, `sessionKey`, `takeControl`, `uploadImage` and a `sessions` live model, all forwarded | The renderer could not see a terminal's controller or size |
 | `src/core/features/conversations/api/{contract,node/types}.ts`, `src/core/features/conversations/node/{controller,createConversation,hydrateConversation,launch-tui-conversation,tui-conversation-provider,tui-conversation-provider.test,wire-controller,wire-controller.test}.ts`, `src/core/primitives/conversations/api/conversations.ts` | The same for agent terminals; `viewer` passed through to start and resume only when given | Starting a session gives the starter control |
 | `src/main/core/preview-servers/{dev-server-bridge,dev-server-bridge.test}.ts` | The host comes from the bridge's own connection, not from the terminal key | On a shared host the key carries the other desktop's connection id, so the preview was never found. Same result for local and single-desktop hosts |
+
+## 109. Shared host catalog storage (`shared-host/b`)
+
+The host catalog from section 108 now keeps its data in `catalog.db` instead of memory. New files
+are in `packages/core/src/runtimes/catalog/node/` and `packages/core/drizzle-catalog.config.ts`.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/package.json` | `db:generate:catalog` script | Generates and bundles the catalog's migrations like the other stores |
+| `apps/emdash-desktop/scripts/{db-generate,db-generate.test}.ts`, `agents/workflows/flows.md` | `catalog` added as the sixth schema | `pnpm run db:generate catalog` is the one supported way to add a migration |
+| `apps/workspace-server/src/wire/{serve-socket,serve.test}.ts` | `serveSocket` counts open sockets and adds `connectedClients` to `health` | Shows whether another computer is connected. Stdio mode has no count, so the field stays absent there |
+| `apps/workspace-server/docs/{daemon,client-connection}.md` | `catalog.db`, what to do when it is unreadable, and `connectedClients` | The server now refuses to start on a damaged catalog |
