@@ -20,11 +20,8 @@ Some of this has not been tried on Zephyr. See [What is proven](#what-is-proven)
 - A Ninebrains checkout on the Linux disk:
 
   ```bash
-  git clone --branch ninebrains/sync-gjlth https://github.com/Advance-Labs/ninebrains.git ~/ninebrains-src
+  git clone https://github.com/Advance-Labs/ninebrains.git ~/ninebrains-src
   ```
-
-  The branch must be on GitHub first. Leave out `--branch ninebrains/sync-gjlth` once this work is on
-  `main`.
 
 ## 1. Set up WSL
 
