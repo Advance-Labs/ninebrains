@@ -45,6 +45,7 @@ import { createWorkspaceIdentityService } from '@core/features/workspaces/node/w
 import { appSettingsContributions } from '@core/manifests/node/settings-contributions';
 import type { AppDb } from '@core/services/app-db/node/db';
 import { sshConnections } from '@core/services/app-db/node/schema';
+import { HostRuntimeConnection } from '@core/services/hosts/node/host-runtime-connection';
 import { createHosts } from '@core/services/hosts/node/hosts';
 import { ReconcileSweepService } from '@core/services/reconcile-sweep/node/reconcile-sweep-service';
 import {
@@ -78,6 +79,28 @@ const viewState = {
   listBySubject: async () => ok([]),
 };
 
+/**
+ * Records every procedure this computer calls on the host from now on. Each desktop has its own
+ * copy of the class, so this never records the other one.
+ */
+function recordHostCalls(): string[] {
+  const calls: string[] = [];
+  const recorded = new WeakSet<HostRuntimeConnection>();
+  const { establish } = HostRuntimeConnection.prototype;
+  HostRuntimeConnection.prototype.establish = function (...args) {
+    if (!recorded.has(this)) {
+      recorded.add(this);
+      const { call } = this.connection;
+      this.connection.call = (procedure, input, options) => {
+        calls.push(procedure);
+        return call(procedure, input, options);
+      };
+    }
+    return establish.apply(this, args);
+  };
+  return calls;
+}
+
 export type Desktop = Awaited<ReturnType<typeof openDesktop>>;
 
 /**
@@ -103,6 +126,7 @@ export async function openDesktop(options: {
 
   const appScope = createScope({ label: `desktop:${name}` });
   const problems: string[] = [];
+  const hostCalls = recordHostCalls();
   const onError = (context: string, error: unknown) => {
     problems.push(`${context}: ${describe(error)}`);
   };
@@ -378,6 +402,7 @@ export async function openDesktop(options: {
     conversations,
     reconcileSweep,
     problems,
+    hostCalls,
     rows,
     row: (table: string, id: string) => rows(`SELECT * FROM ${table} WHERE id = ?`, id)[0],
     ids: (table: 'projects' | 'tasks' | 'terminals' | 'conversations' | 'workspaces') => {
