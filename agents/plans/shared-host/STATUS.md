@@ -1,7 +1,7 @@
 # Build status
 
-Built and merged on `ninebrains/sync-gjlth`, 2026-12-16. Nothing is pushed, published or merged to
-`main`, and Zephyr has not been touched. The phone client (lane M) is held.
+Built on `ninebrains/sync-gjlth` and merged to `main` in #203, 2026-12-16. The workspace server is not
+published, and Zephyr is not set up yet. The phone client (lane M) is held.
 
 ## Checked
 

@@ -6,6 +6,36 @@ Hand-written notes go under Unreleased and move into the next release.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
+Work in the same live terminals and agent sessions from more than one computer. Put a project on one
+machine that stays on, such as a Linux box or a Windows PC with WSL2, and connect each computer to it
+over SSH. Every computer shows the same projects, tasks, terminals and conversations; one at a time
+has control, and typing or **Take over** moves it. Closing Ninebrains or turning a computer off stops
+nothing on that machine.
+
+This is the first release with shared sessions, so treat it as early. The machine needs the new
+workspace server, which is not published as a download yet and has to be built from source. Update
+Ninebrains on every computer before you update the server. To set it up, follow
+[docs/zephyr-host.md](https://github.com/Advance-Labs/ninebrains/blob/main/docs/zephyr-host.md).
+Projects on your own computer's disk work as before and are not shared.
+
+**On Windows, install 0.3.0 by hand once.** In 0.2.10 and earlier, **Restart now** closes the app and
+installs nothing. Close Ninebrains, then run `Ninebrains-0.3.0-win-x64.exe` from this release. Updates
+after that work from the app. 0.2.11 and 0.2.12 were never published; their fixes ship here.
+
+### Features
+
+- **shared-host:** share live sessions between computers on one host (#203) (2d75fd0)
+- **site:** link each homepage feature to its docs page (#195) (efd7bb3)
+
+### Fixes
+
+- **updates:** keep the staged Windows installer until it runs (#201) (ba92fec)
+- **sidebar:** stop task drags bouncing back to their old slot (#198) (4cf9a43)
+- **terminals:** let agents' OSC 8 links through tmux (#197) (8769cae)
+- **workbench:** keep a task's saved tabs when the conversation list fails to load (#196) (905ad27)
+
 ## [0.2.12] - 2026-12-14
 
 Restart-to-update works on Windows again. Until now, **Restart now** closed the app and

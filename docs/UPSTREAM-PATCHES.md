@@ -1749,3 +1749,9 @@ it. New files are that folder, `apps/workspace-server/src/api/worktree-guard.ts`
 | `apps/emdash-desktop/src/core/services/ssh/node/transport/transports.ts` | Passes on which jump hosts could not be checked | The refusal says why, and what to do |
 | `agents/risky-areas/ssh.md`, `agents/workflows/remote-development.md` | Jump-host rule; path of the host-key code | Docs match the code |
 | `apps/workspace-server/docs/daemon.md`, `apps/workspace-server/docs/packaging.md` | Remaining state files, the hook token, the worker list and the release jobs | Same |
+
+## 118. Release 0.3.0 (`chore/release-0.3.0`)
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/package.json` | `version` 0.2.12 → 0.3.0 | Written by `pnpm run release:prepare 0.3.0`; `release.yml` refuses a version that does not match |
