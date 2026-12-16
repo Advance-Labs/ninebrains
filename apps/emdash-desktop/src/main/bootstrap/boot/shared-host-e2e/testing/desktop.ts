@@ -7,7 +7,7 @@ import {
 import { ok } from '@emdash/shared';
 import { createScope } from '@emdash/shared/concurrency';
 import { peek } from '@emdash/wire/state';
-import { openFixture } from '@tooling/utils/db';
+import type { Database } from 'better-sqlite3';
 import type { ConnectConfig } from 'ssh2';
 import { createConversationDeletionSweepKind } from '@core/features/conversations/node/sweep/conversation-deletion-sweep';
 import { ConversationBackfillService } from '@core/features/conversations/node/sync/conversation-backfill';
@@ -42,6 +42,7 @@ import { WorkspaceRegistryBackfillService } from '@core/features/workspaces/node
 import { WorkspaceRegistrySyncService } from '@core/features/workspaces/node/sync/workspace-registry-sync-service';
 import { createWorkspaceIdentityService } from '@core/features/workspaces/node/workspace-identity-source';
 import { appSettingsContributions } from '@core/manifests/node/settings-contributions';
+import type { AppDb } from '@core/services/app-db/node/db';
 import { sshConnections } from '@core/services/app-db/node/schema';
 import { createHosts } from '@core/services/hosts/node/hosts';
 import { ReconcileSweepService } from '@core/services/reconcile-sweep/node/reconcile-sweep-service';
@@ -81,13 +82,16 @@ export type Desktop = Awaited<ReturnType<typeof openDesktop>>;
  * `bootServices` does it. Left out: the local workers, the window and integrations, so the local
  * host and view state are stubs.
  */
-export async function openDesktop(options: { name: string; connectConfig: ConnectConfig }) {
-  const { name, connectConfig } = options;
+export async function openDesktop(options: {
+  name: string;
+  connectConfig: ConnectConfig;
+  database: { db: AppDb; sqlite: Database; close(): void };
+}) {
+  const { name, connectConfig, database } = options;
   const connectionId = `ssh-${name}`;
   const host = hostRef('remote', connectionId);
   const viewer: SessionViewer = { viewerId: `viewer-${name}`, label: name };
-  const fixture = await openFixture('empty');
-  const { db, sqlite } = fixture;
+  const { db, sqlite } = database;
   sqlite.pragma('foreign_keys = ON');
   await db
     .insert(sshConnections)
@@ -421,7 +425,7 @@ export async function openDesktop(options: { name: string; connectConfig: Connec
       await projects.release();
       await appScope.dispose();
       await manager.disconnectAll();
-      fixture.close();
+      database.close();
     },
   };
 }

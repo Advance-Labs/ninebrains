@@ -12,7 +12,7 @@ import { workspaceServerLayout } from '@core/services/hosts/node/workspace-serve
 const exec = promisify(execFile);
 const REPOSITORY = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  '../../../../../../..'
+  '../../../../../../../..'
 );
 const BUILT_SERVER = path.join(REPOSITORY, 'apps/workspace-server/dist/index.mjs');
 const VERSION = '9.9.9';
@@ -46,9 +46,9 @@ function commandWorks(command: string, args: string[]): boolean {
 export type TestHost = Awaited<ReturnType<typeof createTestHost>>;
 
 /**
- * One real workspace server under a temporary home directory, reached over real SSH. The SSH
- * server runs in this process: it runs commands with that home and forwards Unix sockets, which is
- * all a desktop needs from sshd.
+ * One real workspace server under a temporary home directory, reached over real SSH. By default the
+ * SSH server runs in this process: it runs commands with that home and forwards Unix sockets, which
+ * is all a desktop needs. Set EMDASH_TEST_SSHD to the path of an OpenSSH `sshd` to use that instead.
  */
 export async function createTestHost(options: { serverEntry?: string } = {}) {
   // Unix socket paths are limited to 107 bytes, so the directory name stays short.
@@ -95,7 +95,8 @@ export async function createTestHost(options: { serverEntry?: string } = {}) {
   const server = (action: 'start' | 'stop' | 'status') =>
     sh(`'${layout.currentLauncher}' ${action} --socket '${layout.socketPath}'`);
 
-  const ssh = await startSshServer(env);
+  const sshd = process.env['EMDASH_TEST_SSHD'];
+  const ssh = sshd ? await startOpenSsh(sshd, env) : await startSshServer(env);
   await server('start');
 
   return {
@@ -106,7 +107,6 @@ export async function createTestHost(options: { serverEntry?: string } = {}) {
     install,
     binDirectory,
     connectConfig: ssh.connectConfig,
-    dropConnections: ssh.dropConnections,
     log: () => readFile(`${layout.socketPath}.log`, 'utf8').catch(() => ''),
     /** A repository with one commit on `main`. Returns its path. */
     async addRepository(name: string): Promise<string> {
@@ -131,6 +131,72 @@ export async function createTestHost(options: { serverEntry?: string } = {}) {
       await rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     },
   };
+}
+
+/** OpenSSH as this user, on loopback, with keys made for this run. */
+async function startOpenSsh(sshd: string, env: NodeJS.ProcessEnv) {
+  const directory = path.join(env['HOME'] ?? '', 'sshd');
+  await mkdir(directory, { mode: 0o700 });
+  const hostKey = ssh2.utils.generateKeyPairSync('ed25519');
+  const userKey = ssh2.utils.generateKeyPairSync('ed25519');
+  await writeFile(path.join(directory, 'host'), hostKey.private, { mode: 0o600 });
+  await writeFile(path.join(directory, 'user.pub'), userKey.public);
+  const port = await freePort();
+  await writeFile(
+    path.join(directory, 'config'),
+    [
+      `Port ${port}`,
+      'ListenAddress 127.0.0.1',
+      `HostKey ${directory}/host`,
+      'PidFile none',
+      `AuthorizedKeysFile ${directory}/user.pub`,
+      'PasswordAuthentication no',
+      'KbdInteractiveAuthentication no',
+      'StrictModes no',
+      `SetEnv ${Object.entries(env)
+        .map(([name, value]) => `${name}=${value}`)
+        .join(' ')}`,
+      '',
+    ].join('\n')
+  );
+  const child = spawn(sshd, ['-D', '-e', '-f', path.join(directory, 'config')], {
+    stdio: 'ignore',
+  });
+  await waitForPort(port);
+  const connectConfig: ConnectConfig = {
+    host: '127.0.0.1',
+    port,
+    username: os.userInfo().username,
+    privateKey: userKey.private,
+    readyTimeout: 10_000,
+  };
+  return {
+    connectConfig,
+    close: async () => {
+      child.kill();
+    },
+  };
+}
+
+async function freePort(): Promise<number> {
+  const server = net.createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as net.AddressInfo;
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
+async function waitForPort(port: number): Promise<void> {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const open = await new Promise<boolean>((resolve) => {
+      const socket = net.connect(port, '127.0.0.1');
+      socket.once('connect', () => resolve(true)).once('error', () => resolve(false));
+      socket.once('connect', () => socket.destroy());
+    });
+    if (open) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`Nothing is listening on port ${port}`);
 }
 
 async function startSshServer(env: NodeJS.ProcessEnv) {
@@ -182,7 +248,6 @@ async function startSshServer(env: NodeJS.ProcessEnv) {
   };
   return {
     connectConfig,
-    dropConnections,
     close: () => {
       dropConnections();
       return new Promise<void>((resolve) => server.close(() => resolve()));

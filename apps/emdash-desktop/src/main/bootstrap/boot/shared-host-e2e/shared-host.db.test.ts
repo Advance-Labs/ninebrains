@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renameTask } from '@core/features/tasks/node/operations/renameTask';
 import { setTaskPinned } from '@core/features/tasks/node/operations/setTaskPinned';
 import { updateTaskStatus } from '@core/features/tasks/node/operations/updateTaskStatus';
-import type { Desktop } from './desktop';
-import { createTestHost, sharedHostUnavailable, type TestHost } from './test-host';
+import type { Desktop } from './testing/desktop';
+import { createTestHost, sharedHostUnavailable, type TestHost } from './testing/test-host';
 
 /**
  * The X scenarios of agents/plans/shared-host/02-execution.md: two desktops with their own
@@ -45,8 +45,13 @@ describe.skipIf(unavailable !== null)('two desktops on one workspace server', ()
   /** Each desktop gets its own copy of every module, so no in-memory event can reach the other. */
   async function open(name: string): Promise<Desktop> {
     vi.resetModules();
-    const { openDesktop } = await import('./desktop');
-    const desktop = await openDesktop({ name, connectConfig: host.connectConfig });
+    const { openDesktop } = await import('./testing/desktop');
+    const { openFixture } = await import('@tooling/utils/db');
+    const desktop = await openDesktop({
+      name,
+      connectConfig: host.connectConfig,
+      database: await openFixture('empty'),
+    });
     cleanup.push(() => desktop.close());
     await vi.waitFor(
       () => expect(desktop.ready(), desktop.problems.join('\n')).toBe(true),

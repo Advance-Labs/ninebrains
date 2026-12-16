@@ -63,6 +63,7 @@ describe('setup-wsl.sh', () => {
           PATH: `${join(root, 'bin')}:/usr/bin:/bin`,
           HOME: join(root, 'home'),
           XDG_RUNTIME_DIR: root,
+          SSHD_CONFIG_DIR: join(root, 'home'),
         },
       });
 
@@ -77,6 +78,22 @@ describe('setup-wsl.sh', () => {
       expect(result.stdout).toContain('current/bin/emdash-workspace-server service install\n');
       expect(await readdir(join(root, 'home'))).toEqual([]);
       expect((await readdir(root)).sort()).toEqual(['bin', 'home']);
+    });
+
+    it.each([
+      ['AllowTcpForwarding no', true],
+      ['  allowstreamlocalforwarding No', true],
+      ['DisableForwarding yes', true],
+      ['#AllowTcpForwarding no', false],
+      ['AllowTcpForwarding yes', false],
+    ])('checks whether sshd lets the desktop through: %s', async (line, blocks) => {
+      await writeFile(join(root, 'home/sshd_config'), `Port 22\n${line}\n`);
+      const result = dryRun('--version', '1.2.3');
+      if (result.stdout.includes('systemd is not running')) return;
+
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stderr.includes('sshd blocks forwarding')).toBe(blocks);
+      expect(result.stderr.includes(line)).toBe(blocks);
     });
 
     it('takes the version from a local archive and checks its checksum', async (context) => {
