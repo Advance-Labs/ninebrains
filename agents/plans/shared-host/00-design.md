@@ -106,7 +106,9 @@ Rules:
    transaction.
 5. **Deleted ids stay deleted.** The host keeps a tombstone, so a late create cannot revive one.
 6. **Absence means deletion only from a trusted snapshot:** the same `hostId` as before, and the
-   desktop has finished its first import. Applying a deletion touches local rows only; it never
+   desktop has finished its first import. The host must also confirm it: the desktop offers the
+   missing rows with `importBatch` and removes only those returned in `skippedDeleted`. A restored
+   backup keeps the `hostId` but has lost rows; the host takes those back. Applying a deletion touches local rows only; it never
    kills a session or removes files.
 7. **A new `hostId` means a wiped or different host.** The desktop keeps its rows and imports again.
 8. **Worktrees and conversations stay where they are.** The catalog refers to them by id.
