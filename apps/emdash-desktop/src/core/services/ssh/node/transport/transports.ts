@@ -1,5 +1,8 @@
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import { Duplex, type Readable, type Writable } from 'node:stream';
+import { MANAGED_KNOWN_HOSTS, type JumpHostSshConfig } from '../host-keys/jump-host-trust';
+import { hostKeyRejectionFromStderr } from './host-key-rejection';
+import { parseProxyJumpSpec, splitProxyJumpSpec } from './proxy-jump-spec';
 
 type SshChild = ChildProcessByStdio<Writable, Readable, Readable>;
 
@@ -20,7 +23,7 @@ export interface TransportResult {
 export type SpawnProcess = (
   command: string,
   args: string[],
-  options: { shell?: boolean; stdio: ['pipe', 'pipe', 'pipe'] }
+  options: { shell?: boolean; cwd?: string; stdio: ['pipe', 'pipe', 'pipe'] }
 ) => SshChild;
 
 type TerminableProcess = {
@@ -46,6 +49,8 @@ const SAFE_HOSTNAME = /^[a-zA-Z0-9._\-[\]:]+$/;
 const SAFE_USERNAME = /^[a-zA-Z0-9._\-@]+$/;
 const SAFE_SSH_ALIAS = /^[A-Za-z0-9._@%+:/[\]-]+$/;
 const MAX_DEBUG_LOG_LINES = 64;
+/** How long a closed stdout waits for the exit status and stderr that explain it. */
+const EXIT_REASON_GRACE_MS = 500;
 
 function hasExited(child: TerminableProcess): boolean {
   return child.exitCode !== null || child.signalCode !== null;
@@ -63,7 +68,11 @@ export function terminateProxyChild(
   timer.unref?.();
 }
 
-export function childToDuplex(child: SshChild): Duplex {
+export function childToDuplex(
+  child: SshChild,
+  /** A more specific reason for a failed exit, read from the process output. */
+  explainExit: () => Error | undefined = () => undefined
+): Duplex {
   const duplex = new Duplex({
     allowHalfOpen: true,
     read() {
@@ -81,10 +90,24 @@ export function childToDuplex(child: SshChild): Duplex {
     },
   });
 
+  let endTimer: NodeJS.Timeout | undefined;
+  let ended = false;
+  const endStream = () => {
+    clearTimeout(endTimer);
+    if (ended || duplex.destroyed) return;
+    ended = true;
+    duplex.push(null);
+  };
+
   child.stdout.on('data', (chunk: Buffer) => {
     if (!duplex.push(chunk)) child.stdout.pause();
   });
-  child.stdout.once('end', () => duplex.push(null));
+  // Ninebrains: stdout usually ends just before the process exits. Reporting a plain end of stream
+  // first would hide a refused host key behind "connection lost", which is retried.
+  child.stdout.once('end', () => {
+    endTimer = setTimeout(endStream, EXIT_REASON_GRACE_MS);
+    endTimer.unref?.();
+  });
   child.stdout.once('error', (error) => duplex.destroy(error));
   child.stdin.once('error', (error) => {
     if ((error as NodeJS.ErrnoException).code !== 'EPIPE') {
@@ -93,84 +116,33 @@ export function childToDuplex(child: SshChild): Duplex {
   });
   child.once('error', (error) => duplex.destroy(error));
   child.once('close', (code, signal) => {
-    if (duplex.destroyed || code === 0) return;
+    clearTimeout(endTimer);
+    if (duplex.destroyed) return;
+    if (code === 0) {
+      endStream();
+      return;
+    }
     const reason = signal ? `signal ${signal}` : `code ${code ?? 'unknown'}`;
-    duplex.destroy(new Error(`Proxy process exited with ${reason}`));
+    duplex.destroy(explainExit() ?? new Error(`Proxy process exited with ${reason}`));
   });
 
   return duplex;
 }
 
-function parseJumpSpec(spec: string): { user?: string; host: string; port?: number } {
-  let rest = spec.trim();
-  let user: string | undefined;
-  const atIndex = rest.lastIndexOf('@');
-  if (atIndex !== -1) {
-    user = rest.slice(0, atIndex);
-    rest = rest.slice(atIndex + 1);
-  }
-
-  if (rest.startsWith('[')) {
-    const bracketEnd = rest.indexOf(']');
-    if (bracketEnd !== -1) {
-      const host = rest.slice(0, bracketEnd + 1);
-      const suffix = rest.slice(bracketEnd + 1);
-      if (suffix.startsWith(':')) {
-        const port = Number.parseInt(suffix.slice(1), 10);
-        return Number.isFinite(port) ? { user, host, port } : { user, host };
-      }
-      return { user, host };
-    }
-  }
-
-  const colonIndex = rest.lastIndexOf(':');
-  if (colonIndex > 0) {
-    const port = Number.parseInt(rest.slice(colonIndex + 1), 10);
-    if (Number.isFinite(port)) {
-      return { user, host: rest.slice(0, colonIndex), port };
-    }
-  }
-
-  return { user, host: rest };
-}
-
-function validateJumpHost(
-  jump: { user?: string; host: string; port?: number },
-  rawSpec: string
-): void {
-  if (!jump.host || jump.host.startsWith('-') || !SAFE_SSH_ALIAS.test(jump.host)) {
-    throw new Error(`Invalid ProxyJump host: ${rawSpec}`);
-  }
-  if (
-    jump.user !== undefined &&
-    (!jump.user || jump.user.startsWith('-') || !SAFE_USERNAME.test(jump.user))
-  ) {
-    throw new Error(`Invalid ProxyJump user: ${rawSpec}`);
-  }
-  if (
-    jump.port !== undefined &&
-    (!Number.isInteger(jump.port) || jump.port <= 0 || jump.port > 65_535)
-  ) {
-    throw new Error(`Invalid ProxyJump port: ${rawSpec}`);
-  }
-}
-
-export function buildProxyJumpArgs(jumpSpec: string, destHost: string, destPort: number): string[] {
-  const jumps = jumpSpec
-    .split(',')
-    .map((jump) => jump.trim())
-    .filter(Boolean);
-  if (jumps.length === 0) {
+export function buildProxyJumpArgs(
+  jumpSpec: string,
+  destHost: string,
+  destPort: number,
+  configFile?: string
+): string[] {
+  const jumps = splitProxyJumpSpec(jumpSpec);
+  const last = parseProxyJumpSpec(jumpSpec).at(-1);
+  if (!last) {
     throw new Error('ProxyJump is empty');
   }
 
-  for (const jump of jumps) {
-    validateJumpHost(parseJumpSpec(jump), jump);
-  }
-
   const precedingJumps = jumps.slice(0, -1);
-  const last = parseJumpSpec(jumps[jumps.length - 1]!);
-  const args = [...DEFAULT_SSH_ARGS];
+  const args = [...(configFile ? ['-F', configFile] : []), ...DEFAULT_SSH_ARGS];
 
   if (precedingJumps.length > 0) {
     args.push('-J', precedingJumps.join(','));
@@ -219,9 +191,9 @@ export function expandProxyCommandTokens(command: string, tokens: ProxyTokens): 
     .replace(/\0/g, '%');
 }
 
-function createTransport(child: SshChild): TransportResult {
+function createTransport(child: SshChild, managedKnownHosts?: string): TransportResult {
   const debugLogs: string[] = [];
-  const sock = childToDuplex(child);
+  const sock = childToDuplex(child, () => hostKeyRejectionFromStderr(debugLogs, managedKnownHosts));
   let cleanedUp = false;
 
   child.stderr.setEncoding('utf8');
@@ -253,10 +225,14 @@ export function spawnProxyJump(
   jumpSpec: string,
   destHost: string,
   destPort: number,
+  sshConfig: JumpHostSshConfig,
   spawnProcess: SpawnProcess = spawn as SpawnProcess
 ): TransportResult {
-  const args = buildProxyJumpArgs(jumpSpec, destHost, destPort);
-  return createTransport(spawnProcess('ssh', args, { stdio: ['pipe', 'pipe', 'pipe'] }));
+  const args = buildProxyJumpArgs(jumpSpec, destHost, destPort, sshConfig.file);
+  return createTransport(
+    spawnProcess('ssh', args, { cwd: sshConfig.cwd, stdio: ['pipe', 'pipe', 'pipe'] }),
+    MANAGED_KNOWN_HOSTS
+  );
 }
 
 export function spawnProxyCommand(

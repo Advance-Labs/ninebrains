@@ -9,6 +9,7 @@ import ssh2, {
   type SigningRequestOptions,
 } from 'ssh2';
 import type { SshConfig } from '@core/primitives/ssh/api';
+import { expandHomePath } from '../config/expand-home-path';
 import {
   resolveAgentSocketFromResolved,
   type ResolvedSshConfig,
@@ -20,12 +21,6 @@ const { utils } = ssh2;
 export interface AuthResult {
   config: Partial<ConnectConfig>;
   agentSocketPath?: string;
-}
-
-function expandTilde(filePath: string): string {
-  if (filePath === '~') return process.env.HOME ?? filePath;
-  if (filePath.startsWith('~/')) return `${process.env.HOME ?? ''}${filePath.slice(1)}`;
-  return filePath;
 }
 
 type AgentPublicKey = ParsedKey | Buffer | string | PublicKeyEntry;
@@ -89,7 +84,7 @@ class IdentityFilteredAgent extends BaseAgent {
 }
 
 async function readIdentityKey(path: string, deps: SshConnectDeps): Promise<ParsedKey | undefined> {
-  const data = await deps.readFile(expandTilde(path), 'utf-8').catch(() => undefined);
+  const data = await deps.readFile(expandHomePath(path), 'utf-8').catch(() => undefined);
   if (!data) return undefined;
   const parsed = utils.parseKey(data);
   return parsed instanceof Error ? undefined : parsed;
@@ -141,7 +136,7 @@ export async function buildAuthConfig(
       const keyPath = base.privateKeyPath?.trim() || resolved?.identityFile[0];
       if (!keyPath)
         throw new Error(`Private key path is required for SSH connection '${base.name}'`);
-      const privateKey = await deps.readFile(expandTilde(keyPath), 'utf-8');
+      const privateKey = await deps.readFile(expandHomePath(keyPath), 'utf-8');
       // Boundary disclosure: same contract as the password case above.
       const passphrase =
         input.kind === 'transient'

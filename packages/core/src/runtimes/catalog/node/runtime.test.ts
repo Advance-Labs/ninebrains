@@ -1,19 +1,29 @@
 import { ManualClock } from '@emdash/shared/testing';
-import { describe, expect, it } from 'vitest';
+import { remote, snapshot as readState } from '@emdash/wire/state';
+import { createTestWire } from '@emdash/wire/testing';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  emptyCatalogData,
+  catalogContract,
+  type CatalogSnapshot,
   type CreateProjectInput,
   type CreateTaskInput,
   type CreateTerminalInput,
 } from '#runtimes/catalog/api';
+import { createCatalogController } from './api/controller';
+import { openSqliteCatalogStore } from './persistence/sqlite-catalog-store';
 import { CatalogRuntime } from './runtime';
 import { createInMemoryCatalogStore, type CatalogStore } from './store';
 
-const HOST_ID = 'b6b8a1f4-6a9e-4c27-8b4f-0b8f6f1f1a10';
+const stores = {
+  'in-memory': () => createInMemoryCatalogStore(),
+  SQLite: () => openSqliteCatalogStore(':memory:'),
+};
+let openStore: () => CatalogStore;
+const open: { runtime: CatalogRuntime; store: CatalogStore }[] = [];
 
 function setup() {
   const clock = new ManualClock(100);
-  const store = createInMemoryCatalogStore(emptyCatalogData(HOST_ID));
+  const store = openStore();
   const commits: unknown[] = [];
   let failure: Error | null = null;
   const recording: CatalogStore = {
@@ -26,6 +36,7 @@ function setup() {
     close: () => store.close(),
   };
   const runtime = new CatalogRuntime({ store: recording, clock });
+  open.push({ runtime, store });
   return {
     runtime,
     commits,
@@ -76,7 +87,35 @@ function seed() {
   return context;
 }
 
-describe('CatalogRuntime', () => {
+async function publishedSnapshot(runtime: CatalogRuntime): Promise<CatalogSnapshot> {
+  const wire = createTestWire(catalogContract, createCatalogController(runtime));
+  const records = remote(catalogContract.records, wire.client.records);
+  try {
+    const state = records(undefined).states.snapshot;
+    await state.refresh();
+    const value = readState(state).value;
+    if (!value) throw new Error('The catalog published nothing');
+    return value;
+  } finally {
+    await records.dispose();
+    wire.dispose();
+  }
+}
+
+describe.each(Object.entries(stores))('CatalogRuntime with a %s store', (_name, create) => {
+  beforeEach(() => {
+    openStore = create;
+  });
+
+  // Whatever a test did, the stored catalog must be the one desktops were shown.
+  afterEach(async () => {
+    for (const { runtime, store } of open.splice(0)) {
+      expect(store.load().snapshot).toEqual(await publishedSnapshot(runtime));
+      runtime.dispose();
+      store.close();
+    }
+  });
+
   it('returns the current record for a repeated create', () => {
     const { runtime, commits } = seed();
     runtime.updateTask({ id: 't1', patch: { name: 'Renamed' } });
@@ -152,12 +191,13 @@ describe('CatalogRuntime', () => {
 
   it('cascades removal, refuses to revive, and stays idempotent', () => {
     const { runtime, snapshot, commits } = seed();
+    const { hostId } = snapshot();
     expect(runtime.remove({ kind: 'project', id: 'p1' })).toEqual({
       success: true,
       data: undefined,
     });
     expect(snapshot()).toEqual({
-      hostId: HOST_ID,
+      hostId,
       projects: {},
       tasks: {},
       terminals: {},

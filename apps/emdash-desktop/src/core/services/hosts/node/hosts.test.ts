@@ -264,6 +264,20 @@ describe('Hosts production supervisor ownership', () => {
     expect(ports.cancel).toHaveBeenCalledWith();
   });
 
+  it('subtracts this desktop from the connected clients and admits when it cannot know', async () => {
+    const host = fixture.host();
+    expect(await host.otherClients()).toBeNull();
+
+    fixture.service.lease('ssh-1', fixture.scope);
+    await host.runtime.client();
+    expect(await host.otherClients()).toBeNull();
+
+    fixture.peer.setConnectedClients(1);
+    expect(await host.otherClients()).toBe(0);
+    fixture.peer.setConnectedClients(3);
+    expect(await host.otherClients()).toBe(2);
+  });
+
   it('releases retired lease scopes when a project lease is rebound', async () => {
     const project = fixture.scope.child('project');
     fixture.service.lease('ssh-1', project);

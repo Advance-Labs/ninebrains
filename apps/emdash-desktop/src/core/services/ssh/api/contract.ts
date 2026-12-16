@@ -1,6 +1,12 @@
 import { defineContract, liveModel, liveState, procedure } from '@emdash/wire/rpc';
 import { z } from 'zod';
-import type { ConnectionTestResult, SshConfig, SshConfigHost } from '@core/primitives/ssh/api';
+import {
+  sshHostKeyEntrySchema,
+  sshHostKeyTargetSchema,
+  type ConnectionTestResult,
+  type SshConfig,
+  type SshConfigHost,
+} from '@core/primitives/ssh/api';
 
 const voidInput = z.void();
 const connectionInput = z.object({ connectionId: z.string() });
@@ -37,6 +43,8 @@ export const sshContract = defineContract({
   connect: procedure({ input: connectionInput, output: connectionStateSchema }),
   ensureConnected: procedure({ input: connectionInput, output: connectionStateSchema }),
   disconnect: procedure({ input: connectionInput, output: z.void() }),
+  getHostKeys: procedure({ input: connectionInput, output: z.array(sshHostKeyEntrySchema) }),
+  forgetHostKey: procedure({ input: sshHostKeyTargetSchema, output: z.void() }),
   getSshConfigHosts: procedure({
     input: voidInput,
     output: z.array(z.custom<SshConfigHost>()),

@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { DB_GENERATE_TARGETS, followUpMessage, resolveDbGenerateTarget } from './db-generate.ts';
 
 describe('resolveDbGenerateTarget', () => {
-  it('covers all five schemas', () => {
+  it('covers all six schemas', () => {
     expect(Object.keys(DB_GENERATE_TARGETS).sort()).toEqual([
       'app',
       'automations',
+      'catalog',
       'conversations',
       'file-search',
       'workspace-registry',

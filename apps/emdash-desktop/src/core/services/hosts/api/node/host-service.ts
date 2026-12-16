@@ -9,4 +9,6 @@ export interface HostService {
   readonly connection: HostConnection;
   readonly runtime: HostRuntimeAccess;
   readonly server: HostWorkspaceServer;
+  /** Connections to the workspace server other than this desktop's; null when unknown. */
+  otherClients(): Promise<number | null>;
 }

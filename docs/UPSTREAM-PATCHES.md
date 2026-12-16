@@ -1561,3 +1561,36 @@ the server.
 | `.github/workflows/release-workspace-server.yml` | Restored as a manual workflow that publishes GitHub releases instead of R2 objects | The desktop already builds these URLs. Never marks a release Latest |
 | `apps/workspace-server/docs/packaging.md`, `apps/workspace-server/docs/daemon.md`, `apps/workspace-server/docs/client-connection.md`, `apps/workspace-server/docs/docker-remote.md`, `agents/workflows/remote-development.md` | GitHub publishing, the service, and the new root | Docs match the code |
 | `.gitignore` | Ignores `apps/workspace-server/dist-release/` | Staged release files |
+
+## 110. SSH host keys and the Machines page (`shared-host/g`)
+
+Nothing verified SSH host keys: `ssh2` accepts any key unless it is given a `hostVerifier`. Key paths
+starting with `~` also failed when `HOME` is unset, which is usual on Windows.
+
+| File | Change | Why |
+|---|---|---|
+| `src/core/services/ssh/node/lifecycle/ssh-connection-manager.ts` | Required `hostKeys` dependency; verifies before authentication and saves a new key before handing out the connection | The one place that dials, so every `ssh2` connection is covered |
+| `src/core/services/ssh/node/transport/transports.ts` | ProxyJump runs with a generated config; spec parsing moved to new `proxy-jump-spec.ts`; a refused key in stderr becomes a `host-key` failure; end of stream waits for the exit reason | Each hop is verified, and a refused hop does not start the reconnect loop |
+| `src/core/services/ssh/node/connect/{resolve-ssh-connect-config,production-connect-config}.ts` | `prepareJumpHosts` dependency | Supplies that config |
+| `src/core/services/ssh/node/connect/ssh-connect-auth.ts` | Uses new `expandHomePath` | `~` works without `HOME` |
+| `src/core/services/ssh/node/config/resolve-ssh-config.ts` | Reads `StrictHostKeyChecking`, `HostKeyAlias` and `UserKnownHostsFile` from `ssh -G` | Jump hosts keep the user's stricter setting and known hosts |
+| `src/core/services/ssh/node/{ssh-service,controller}.ts`, `src/core/services/ssh/api/contract.ts`, `src/core/primitives/ssh/api/{index,ssh,ssh-service}.ts` | `getHostKeys`, `forgetHostKey`; connection tests report the key or the change | Show fingerprints; remove an old key deliberately |
+| `src/main/bootstrap/core/ssh-service-factory.ts`, `src/main/bootstrap/boot/phases/infrastructure.ts` | Build the stores; pass `<userData>/ssh` | Wiring |
+| `src/core/features/machines/browser/{machines-store.ts,machine-form.tsx}`, `src/core/features/machines/browser/components/machine-connection-card.tsx`, `src/core/features/machines/browser/pages/machine-details-page.tsx` | Fingerprints, removal, and the reason a connection failed | The reason was not shown anywhere |
+| `src/core/services/ssh/node/connection-supervisor.acceptance.test.ts`, `src/core/services/ssh/node/lifecycle/ssh-connection-manager.test.ts`, `src/core/services/ssh/node/ssh-service.test.ts`, `src/core/services/ssh/node/connect/resolve-ssh-connect-config.test.ts`, `src/core/services/ssh/node/transport/transports.test.ts`, `src/main/bootstrap/core/ssh-service-factory.test.ts`, `src/main/gateway/{host-supervisor.ssh,workspace-server.remote}.test.ts`, `src/core/features/machines/browser/machines-store.test.ts`, `src/core/features/machines/browser/pages/machine-details-page.browser.test.tsx` | New dependency; host-key cases | Tests |
+| `agents/risky-areas/ssh.md` | Host-key rules | Docs match the code |
+| `src/core/services/hosts/api/contract.ts`, `src/core/services/hosts/api/node/host-service.ts`, `src/core/services/hosts/node/{host-service,wire-controller}.ts` | `getConnectedClients`: the server's `connectedClients` minus this desktop's own sockets | The Machines page must know whether someone else is connected |
+| `src/core/features/machines/browser/components/workspace-server-card.tsx`, `src/core/features/machines/browser/pages/machine-details-page.tsx`, `src/core/primitives/urls/api/urls.ts` | Shows other connections; asks before Shutdown, Restart and Update; suggests tmux; explains WSL for Windows targets | One person's restart interrupts everyone |
+| `src/core/services/hosts/node/hosts.test.ts`, `src/core/services/hosts/node/testing/connection-supervisor-fixture.ts`, `src/main/gateway/host-availability.test.ts` | Client-count cases and fakes | Tests |
+
+## 111. Shared host catalog storage (`shared-host/b`)
+
+The host catalog from section 108 now keeps its data in `catalog.db` instead of memory. New files
+are in `packages/core/src/runtimes/catalog/node/` and `packages/core/drizzle-catalog.config.ts`.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/package.json` | `db:generate:catalog` script | Generates and bundles the catalog's migrations like the other stores |
+| `apps/emdash-desktop/scripts/{db-generate,db-generate.test}.ts`, `agents/workflows/flows.md` | `catalog` added as the sixth schema | `pnpm run db:generate catalog` is the one supported way to add a migration |
+| `apps/workspace-server/src/wire/{serve-socket,serve.test}.ts` | `serveSocket` counts open sockets and adds `connectedClients` to `health` | Shows whether another computer is connected. Stdio mode has no count, so the field stays absent there |
+| `apps/workspace-server/docs/{daemon,client-connection}.md` | `catalog.db`, what to do when it is unreadable, and `connectedClients` | The server now refuses to start on a damaged catalog |

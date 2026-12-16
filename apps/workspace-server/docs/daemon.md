@@ -112,6 +112,7 @@ self-contained:
 ~/.ninebrains/workspace-server/state/acp-session-intents.json
 ~/.ninebrains/workspace-server/state/tui-agent-session-intents.json
 ~/.ninebrains/workspace-server/state/automations.db
+~/.ninebrains/workspace-server/state/catalog.db
 ~/.ninebrains/workspace-server/state/conversations.db
 ~/.ninebrains/workspace-server/state/file-search.db
 ~/.ninebrains/workspace-server/state/workspace-registry.db
@@ -124,6 +125,12 @@ self-contained:
 - `.log` receives stdout/stderr from the detached daemon process.
 - `state/` stores runtime-owned databases, intents, attachments, and dependency selections. ACP
   attachments are laid out per conversation.
+
+`catalog.db` holds the projects, tasks and terminal names shared by every desktop, together with the
+host id. The server creates it only when it is absent. If the file is present but unreadable, the
+server refuses to start rather than begin again with a new id, because desktops take a new id to mean
+the host was wiped. Restore the file from a backup, or move `catalog.db`, `catalog.db-wal` and
+`catalog.db-shm` away to accept an empty catalog.
 
 The socket directory is created with mode `0700`, so the filesystem boundary is
 the local user account. Desktop clients reach the socket through SSH, not through
@@ -162,6 +169,9 @@ exits.
 8. On `SIGINT` or `SIGTERM`, dispose all wire sessions, close the server, unlink
    the socket, remove the pid file, stop the runtime children, and exit.
 
+In socket mode `health` also reports `connectedClients`, the number of open sockets, including the one
+asking. The `start` and `status` commands open a socket of their own while they run.
+
 The session hub is what lets one daemon serve multiple client connections while
 keeping per-client live subscriptions, in-flight calls, and blob channels scoped
 to the connection that created them.
@@ -174,7 +184,7 @@ child entry initializes structured process logging and calls `runWireComponentWo
 
 The worker dependency graph mirrors the desktop host:
 
-- Conversations, FS watch, terminals, and resource usage have no runtime-worker dependencies.
+- Catalog, conversations, FS watch, terminals, and resource usage have no runtime-worker dependencies.
 - ACP and TUI agents consume conversations and the parent-owned host-dependency resolver; agent
   config consumes the resolver only.
 - Files and file search consume FS watch; Git consumes FS watch and host dependencies.

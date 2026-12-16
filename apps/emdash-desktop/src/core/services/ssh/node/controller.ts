@@ -12,6 +12,8 @@ export function createSshWireController(
     connect: ({ connectionId }) => service.connect(connectionId),
     ensureConnected: ({ connectionId }) => service.ensureConnected(connectionId),
     disconnect: ({ connectionId }) => service.disconnect(connectionId),
+    getHostKeys: ({ connectionId }) => service.getHostKeys(connectionId),
+    forgetHostKey: (target) => service.forgetHostKey(target),
     getSshConfigHosts: () => service.getSshConfigHosts(),
     getSshConfigHost: ({ alias }) => service.getSshConfigHost(alias),
     testConnection: (input) => service.testConnection(input),

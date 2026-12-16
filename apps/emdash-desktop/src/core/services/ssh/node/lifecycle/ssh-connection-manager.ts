@@ -8,6 +8,7 @@ import type {
   SshConnectionManagerEvent,
 } from '@core/primitives/ssh/api/node/ssh-connection-manager';
 import type { SshConnectResult } from '../connect/resolve-ssh-connect-config';
+import type { HostKeyCheck, HostKeyVerifier } from '../host-keys/host-key-trust';
 import { SshClientProxy } from './ssh-client-proxy';
 
 export class SshAuthError extends SshConnectionFailure {
@@ -30,6 +31,8 @@ export class SshConnectionError extends SshConnectionFailure {
 }
 
 export interface SshConnectionManagerDeps {
+  /** Required, so a connection without host-key verification does not compile. */
+  hostKeys: HostKeyVerifier;
   createClient?: () => Client;
   publishEvent?: (event: SshConnectionEvent) => void;
   log?: {
@@ -53,7 +56,7 @@ type PhysicalConnection = {
 export class SshConnectionManager extends EventEmitter implements SshConnectionManagerContract {
   private readonly connections = new Map<string, PhysicalConnection>();
 
-  constructor(private readonly deps: SshConnectionManagerDeps = {}) {
+  constructor(private readonly deps: SshConnectionManagerDeps) {
     super();
   }
 
@@ -176,6 +179,21 @@ export class SshConnectionManager extends EventEmitter implements SshConnectionM
       resolved.cleanup();
       throw new SshConnectionError('SSH connection was disconnected before connecting');
     }
+    // ssh2 is not listening to a proxied transport yet; an early failure must not go unhandled.
+    let transportError: Error | undefined;
+    resolved.config.sock?.on('error', (error: Error) => {
+      transportError ??= error;
+    });
+    let hostKey: HostKeyCheck;
+    try {
+      hostKey = await waitWithSignal(this.deps.hostKeys.open(resolved.config), signal);
+      if (transportError) throw classifyError(transportError);
+      if (!this.isCurrent(id, entry, generation) || signal.aborted)
+        throw new SshConnectionError('SSH connection was disconnected before connecting');
+    } catch (error) {
+      resolved.cleanup();
+      throw error;
+    }
     const client = this.deps.createClient?.() ?? new ssh2.Client();
     entry.client = client;
     let cleaned = false;
@@ -243,6 +261,23 @@ export class SshConnectionManager extends EventEmitter implements SshConnectionM
           }
           return;
         }
+        const confirming = hostKey.confirm();
+        if (!confirming) {
+          becomeReady();
+          return;
+        }
+        // First use: the connection is not handed out until its key is saved.
+        confirming.then(
+          () => {
+            if (current() && !settled) becomeReady();
+          },
+          (error: unknown) => {
+            lose(error instanceof Error ? error : new Error(String(error)));
+            client.destroy();
+          }
+        );
+      });
+      const becomeReady = () => {
         ready = true;
         const type = entry.established ? 'reconnected' : 'connected';
         entry.established = true;
@@ -253,9 +288,9 @@ export class SshConnectionManager extends EventEmitter implements SshConnectionM
           { type, connectionId: id, proxy: entry.proxy },
           { type, connectionId: id }
         );
-      });
+      };
       client.on('error', (error: Error) => {
-        const failure = classifyError(error);
+        const failure = classifyError(hostKey.failure ?? error);
         const wasCurrent = current();
         lose(failure);
         if (wasCurrent)
@@ -266,9 +301,15 @@ export class SshConnectionManager extends EventEmitter implements SshConnectionM
           );
         client.destroy();
       });
-      client.on('close', () => lose(new SshConnectionError('SSH connection closed before ready')));
+      client.on('close', () =>
+        lose(
+          hostKey.failure
+            ? classifyError(hostKey.failure)
+            : new SshConnectionError('SSH connection closed before ready')
+        )
+      );
       try {
-        client.connect(resolved.config);
+        client.connect(hostKey.config);
       } catch (error) {
         lose(error instanceof Error ? error : new Error(String(error)));
         client.destroy();
