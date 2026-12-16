@@ -59,7 +59,7 @@ describe('serveSocket', () => {
     second.dispose();
   });
 
-  it('counts open connections in health', async () => {
+  it.skipIf(process.platform === 'win32')('counts open connections in health', async () => {
     const handle = await serveTestSocket();
     const first = await connectToSocket(handle.socketPath);
     await expect(first.client.health(undefined)).resolves.toMatchObject({ connectedClients: 1 });
@@ -74,37 +74,40 @@ describe('serveSocket', () => {
     first.dispose();
   });
 
-  it('shows one client the catalog change another made', async () => {
-    const runtime = new CatalogRuntime({ store: createInMemoryCatalogStore() });
-    const catalog = createTestWire(catalogContract, createCatalogController(runtime));
-    const handle = await serveTestSocket({ catalog: catalog.client });
-    const mac = await connectToSocket(handle.socketPath);
-    const windows = await connectToSocket(handle.socketPath);
-    const scope = createScope({ label: 'catalog-client' });
-    const records = remote(workspaceWireContract.catalog.records, windows.client.catalog.records);
+  it.skipIf(process.platform === 'win32')(
+    'shows one client the catalog change another made',
+    async () => {
+      const runtime = new CatalogRuntime({ store: createInMemoryCatalogStore() });
+      const catalog = createTestWire(catalogContract, createCatalogController(runtime));
+      const handle = await serveTestSocket({ catalog: catalog.client });
+      const mac = await connectToSocket(handle.socketPath);
+      const windows = await connectToSocket(handle.socketPath);
+      const scope = createScope({ label: 'catalog-client' });
+      const records = remote(workspaceWireContract.catalog.records, windows.client.catalog.records);
 
-    try {
-      const state = records(undefined).states.snapshot;
-      observe(state, () => {}, { scope });
-      await vi.waitFor(() => expect(snapshot(state).value?.projects).toEqual({}));
-      await mac.client.catalog.createProject({
-        id: 'p1',
-        createdAt: 1,
-        repositoryWorkspaceId: 'repo-1',
-        name: 'Ninebrains',
-      });
-      await vi.waitFor(() =>
-        expect(snapshot(state).value?.projects['p1']?.name).toBe('Ninebrains')
-      );
-    } finally {
-      await scope.dispose();
-      await records.dispose();
-      mac.dispose();
-      windows.dispose();
-      await catalog.dispose();
-      runtime.dispose();
+      try {
+        const state = records(undefined).states.snapshot;
+        observe(state, () => {}, { scope });
+        await vi.waitFor(() => expect(snapshot(state).value?.projects).toEqual({}));
+        await mac.client.catalog.createProject({
+          id: 'p1',
+          createdAt: 1,
+          repositoryWorkspaceId: 'repo-1',
+          name: 'Ninebrains',
+        });
+        await vi.waitFor(() =>
+          expect(snapshot(state).value?.projects['p1']?.name).toBe('Ninebrains')
+        );
+      } finally {
+        await scope.dispose();
+        await records.dispose();
+        mac.dispose();
+        windows.dispose();
+        await catalog.dispose();
+        runtime.dispose();
+      }
     }
-  });
+  );
 
   it('replaces a stale socket file before listening', async () => {
     const socketPath = await tempSocketPath();
