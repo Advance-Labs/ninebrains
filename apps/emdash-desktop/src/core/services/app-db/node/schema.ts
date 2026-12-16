@@ -1,5 +1,4 @@
 import type { TerminalShellId } from '@emdash/core/primitives/terminal-shell/api';
-import type { CatalogKind } from '@emdash/core/runtimes/catalog/api';
 import { sql } from 'drizzle-orm';
 import {
   index,
@@ -518,7 +517,7 @@ export const hostCatalogRecords = sqliteTable(
     sshConnectionId: text('ssh_connection_id')
       .notNull()
       .references(() => sshConnections.id, { onDelete: 'cascade' }),
-    kind: text('kind').$type<CatalogKind>().notNull(),
+    kind: text('kind').$type<'project' | 'task' | 'terminal' | 'conversation-link'>().notNull(),
     recordId: text('record_id').notNull(),
   },
   (table) => ({
