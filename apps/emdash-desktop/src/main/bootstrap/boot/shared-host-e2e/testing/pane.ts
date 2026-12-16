@@ -4,6 +4,7 @@ import {
   type TerminalSessionState,
 } from '@emdash/core/runtimes/terminals/api';
 import type { TuiSessionList } from '@emdash/core/runtimes/tui-agents/api';
+import { supportsSharedHost } from '@emdash/core/workspace-server';
 import type { Result } from '@emdash/shared';
 import { createScope, type Scope } from '@emdash/shared/concurrency';
 import { ReplicaLog } from '@emdash/wire/live';
@@ -68,6 +69,11 @@ export async function openPane(desktop: Desktop, target: PaneTarget, size: Termi
   ) => {
     const watch = new SessionListWatch({
       label: `sessions:${desktop.name}`,
+      controls: () => [control],
+      supportsControl: async () => {
+        const minor = desktop.agreedMinor();
+        return minor === undefined ? undefined : supportsSharedHost(minor);
+      },
       subscribe: async (listScope, failed) => {
         const { list, find } = connect(listScope);
         observe(
@@ -83,7 +89,7 @@ export async function openPane(desktop: Desktop, target: PaneTarget, size: Termi
           { scope: listScope }
         );
       },
-      onLost: () => control.disconnected(),
+      onLost: () => {},
       onFailed: () => {},
     });
     scope.add(() => watch.stop());
