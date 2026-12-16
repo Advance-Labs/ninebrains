@@ -48,6 +48,8 @@ import { githubIdentityClient } from '@core/features/github/node/services/github
 import { LegacyGitHubTokenMigrationStore } from '@core/features/github/node/services/legacy-github-token-migration-store';
 import { clearOctokitCache } from '@core/features/github/node/services/octokit-cache';
 import { createGitHubRepositoryService } from '@core/features/github/node/services/repo-service';
+import type { HostCatalog } from '@core/features/host-catalog/api/node/host-catalog';
+import { HostCatalogService } from '@core/features/host-catalog/node/host-catalog-service';
 import {
   IntegrationConnectionService,
   setIntegrationConnectionService,
@@ -178,6 +180,7 @@ export type ServicesBundle = {
   readonly ninebrains: NinebrainsServices;
   readonly hostIsReachable: HostReachabilityProbe;
   readonly hostAttachments: HostAttachmentRegistry;
+  readonly hostCatalog: HostCatalog;
   readonly notifications: ReturnType<typeof createNotificationService>;
   readonly previewServerAccess: PreviewServerAccessService;
   readonly promptLibrary: ReturnType<typeof createPromptLibraryService>;
@@ -368,6 +371,19 @@ export async function bootServices(
       },
       tuiConversationDependencies
     );
+  // Mirrors shared hosts' catalogs. Inject `hostCatalog.gateway` where shared records change.
+  const hostCatalog = new HostCatalogService({
+    db,
+    hosts: infrastructure.hosts,
+    scope: appScope,
+    sessions: {
+      releaseTask: (taskId) => taskSessionManager.teardownTask(taskId, 'detach'),
+      releaseProject: (projectId) => taskSessionManager.teardownAllForProject(projectId, 'detach'),
+    },
+    getProject: (projectId) => getProjectById(db, projectId),
+    getViewStateClient: getMementosRuntimeClient,
+    onError: (context, error) => log.warn(context, { error: String(error) }),
+  });
   const workspaceCreations = new WorkspaceCreations();
   const sessionCleanupDependencies: SessionCleanupDependencies = {
     getAcpRuntimeClient: async () => clients.acp,
@@ -556,7 +572,9 @@ export async function bootServices(
   // server holding tokens desktop-side plus the policy seam consumed by the
   // terminals/source-control controllers and TUI sessions.
   const gitCredentialServer = new GitCredentialServer({
-    resolveProjectGitHubAccount,
+    // A session started before its project id was merged still asks with the old id.
+    resolveProjectGitHubAccount: (projectId) =>
+      resolveProjectGitHubAccount(hostCatalog.currentProjectId(projectId)),
     listAccounts: () => githubAccountService.listAccounts(),
     getToken: (host, context) => githubApiAuthService.getToken(host, context),
     logger: log,
@@ -799,8 +817,11 @@ export async function bootServices(
       if (backfill.status !== 'complete') return;
       await workspaceRegistrySync.attachHost(host);
       reconcileSweep.attachHost(host);
+      // The catalog names workspaces by the host's ids, so it follows their backfill.
+      await hostCatalog.attachHost(host);
     },
     detach(host) {
+      hostCatalog.detachHost(host);
       workspaceRegistrySync.detachHost(host);
       reconcileSweep.detachHost(host);
     },
@@ -894,6 +915,7 @@ export async function bootServices(
     gitCredentials,
     hostIsReachable,
     hostAttachments,
+    hostCatalog,
     issueProviders,
     ninebrains,
     notifications: notificationService,

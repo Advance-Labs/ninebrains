@@ -493,6 +493,56 @@ export const terminals = sqliteTable(
   })
 );
 
+/**
+ * Shared-host catalog sync state, one row per remote host. Only `features/host-catalog` writes
+ * the `host_catalog_*` tables.
+ */
+export const hostCatalogState = sqliteTable('host_catalog_state', {
+  sshConnectionId: text('ssh_connection_id')
+    .primaryKey()
+    .references(() => sshConnections.id, { onDelete: 'cascade' }),
+  /** The catalog this computer last imported into. Another value means a replaced host. */
+  hostId: text('host_id'),
+  /** Epoch ms; null until this computer's rows are on the host. */
+  importedAt: integer('imported_at'),
+});
+
+/**
+ * Records this computer has seen in the host's catalog. Only these may be removed when a snapshot
+ * no longer has them: a row that never reached the host is not a deleted one.
+ */
+export const hostCatalogRecords = sqliteTable(
+  'host_catalog_records',
+  {
+    sshConnectionId: text('ssh_connection_id')
+      .notNull()
+      .references(() => sshConnections.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<'project' | 'task' | 'terminal' | 'conversation-link'>().notNull(),
+    recordId: text('record_id').notNull(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.sshConnectionId, table.kind, table.recordId] }),
+  })
+);
+
+/** Shared projects removed from this computer only. Their row keeps a `deletedAt`. */
+export const hostCatalogHiddenProjects = sqliteTable('host_catalog_hidden_projects', {
+  projectId: text('project_id').primaryKey(),
+  sshConnectionId: text('ssh_connection_id')
+    .notNull()
+    .references(() => sshConnections.id, { onDelete: 'cascade' }),
+  hiddenAt: integer('hidden_at').notNull(),
+});
+
+/** Local project ids replaced by the host's id for the same repository. */
+export const hostCatalogProjectMerges = sqliteTable('host_catalog_project_merges', {
+  oldProjectId: text('old_project_id').primaryKey(),
+  newProjectId: text('new_project_id').notNull(),
+  mergedAt: integer('merged_at').notNull(),
+  /** Null until view state, which lives in another database, has moved too. */
+  viewStateMovedAt: integer('view_state_moved_at'),
+});
+
 export const kv = sqliteTable(
   'kv',
   {
