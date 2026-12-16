@@ -1594,3 +1594,22 @@ are in `packages/core/src/runtimes/catalog/node/` and `packages/core/drizzle-cat
 | `apps/emdash-desktop/scripts/{db-generate,db-generate.test}.ts`, `agents/workflows/flows.md` | `catalog` added as the sixth schema | `pnpm run db:generate catalog` is the one supported way to add a migration |
 | `apps/workspace-server/src/wire/{serve-socket,serve.test}.ts` | `serveSocket` counts open sockets and adds `connectedClients` to `health` | Shows whether another computer is connected. Stdio mode has no count, so the field stays absent there |
 | `apps/workspace-server/docs/{daemon,client-connection}.md` | `catalog.db`, what to do when it is unreadable, and `connectedClients` | The server now refuses to start on a damaged catalog |
+
+## 112. Shared sessions in the app (`shared-host/e`)
+
+Two computers can now open the same remote terminal or agent session. One controls its size and
+keyboard; the other sees it scaled to fit and takes over by typing. The rules are in new
+`session-control.ts`. Sessions without a `controller` field, which includes every local one, behave
+as before.
+
+| File | Change | Why |
+|---|---|---|
+| `src/core/features/terminals/api/browser/pty/pty.ts` | Optional `control` on the connector; `followPane`, `setFont`, `cellMetrics` and `refit`; gates OSC 52 | A viewer's grid follows the published size while mounted or parked. The font shrinks because xterm's mouse math breaks under a CSS transform |
+| `src/core/features/terminals/api/browser/pty/pty-session.ts` | Passes the input's origin and `control` through | It wraps every connector |
+| `src/core/features/terminals/api/browser/pty/xterm-log-sink.ts` | Optional `beginReplay` hook around retained output | Replayed queries must not be answered again |
+| `src/core/features/terminals/browser/pty/use-pty.ts` | Tells typing from automatic replies; font and grid changes go through `FrontendPty` | Only a person's input may take control |
+| `src/core/features/terminals/browser/pty/use-pty-pane-resize.ts` | Grid changes go through `followPane` | It also resizes hidden sessions |
+| `src/core/features/terminals/contributions/browser/pty/pty-pane.tsx` | Viewer bar; pasted and dropped images upload to a shared host | A path on this computer means nothing on the host |
+| `src/core/features/terminals/api/browser/task-terminal/terminal-manager.ts`, `src/core/features/terminals/api/browser/stores/terminal-registry.ts` | Watches live sessions on remote hosts; passes the viewer; programmatic input takes control | Source of `controller` and the published size |
+| `src/core/features/conversations/api/browser/conversation-manager.ts` | Same for agent sessions; `reconcileSize` became `sessionChanged` and resends sizes itself only without session control | Its resend would fight the controller |
+| `src/core/features/terminals/browser/task-terminal/terminal-manager.test.ts`, `src/core/features/conversations/browser/conversation-manager.test.ts` | Viewer, takeover and older-server cases | Tests |

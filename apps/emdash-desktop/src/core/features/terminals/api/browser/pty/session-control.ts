@@ -267,9 +267,7 @@ export class SessionControl {
     return this.pending;
   }
 
-  async uploadImage(
-    image: SessionImage
-  ): Promise<Result<SessionImageUploadResult, SessionError>> {
+  async uploadImage(image: SessionImage): Promise<Result<SessionImageUploadResult, SessionError>> {
     if (this.role === 'unknown' || !this.isShared) {
       return {
         success: false,
