@@ -1515,3 +1515,9 @@ the exit step spawned a file that was gone. The spawn's ENOENT arrives asynchron
 | File | Change | Why |
 |---|---|---|
 | `apps/emdash-desktop/package.json` | `version` 0.2.11 → 0.2.12 | Written by `pnpm run release:prepare 0.2.12`; `release.yml` refuses a version that does not match |
+
+## 107. Shared host plan (`ninebrains/sync-gjlth`)
+
+| File | Change | Why |
+|---|---|---|
+| `agents/README.md` | Docs map links `plans/shared-host/` | The plan for working on one host from several computers must be findable |
