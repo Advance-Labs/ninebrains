@@ -30,6 +30,10 @@ vi.mock('@core/features/terminals/api/browser/client', () => ({
     list: listTerminals,
     hydrate: hydrateTerminal,
     rename: renameTerminal,
+    takeControl,
+    sendInput,
+    resize,
+    sessions: {},
   }),
 }));
 
@@ -53,6 +57,81 @@ vi.mock('@core/features/conversations/browser/acp/acp-chat-store', () => ({
 vi.mock('@core/features/conversations/browser/acp/acp-chat-panel', () => ({
   AcpChatPanel: () => null,
 }));
+
+const viewer = { viewerId: 'me', label: 'Windows PC' };
+const takeControl = vi.hoisted(() => vi.fn());
+const sendInput = vi.hoisted(() => vi.fn());
+const resize = vi.hoisted(() => vi.fn());
+const observeSessions = vi.hoisted(() => vi.fn());
+
+vi.mock('@core/features/terminals/api/browser/pty/session-viewer', () => ({
+  getSessionViewer: async () => viewer,
+}));
+
+vi.mock('@emdash/wire/state', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  remote: () => () => ({ states: { list: {} } }),
+  observe: observeSessions,
+}));
+
+describe('TerminalManagerStore shared sessions', () => {
+  const record = { id: 't1', projectId: 'p', taskId: 'task', name: 'T', shellId: 'system' };
+  const key = { workspaceId: 'w', terminalId: 't1' };
+  const controller = { viewerId: 'other', label: 'MacBook Pro', since: 1 };
+
+  beforeEach(() => {
+    for (const mock of [createTerminal, hydrateTerminal, takeControl, sendInput, resize])
+      mock.mockReset();
+    observeSessions.mockReset();
+    listTerminals.mockResolvedValue({ success: true, data: [record] });
+    hydrateTerminal.mockResolvedValue({ success: true, data: { key, sessionKey: 'sk' } });
+    for (const mock of [takeControl, sendInput, resize])
+      mock.mockResolvedValue({ success: true, data: undefined });
+  });
+
+  async function open(sessions: Record<string, unknown>) {
+    const store = new TerminalManagerStore('p', 'task', undefined, true);
+    store.list.setValue([record as never]);
+    await store.hydrateTerminal('t1');
+    await vi.waitFor(() => expect(observeSessions).toHaveBeenCalledOnce());
+    observeSessions.mock.calls[0]?.[1]({ status: 'live', value: sessions });
+    await Promise.resolve();
+    await Promise.resolve();
+    return store;
+  }
+
+  it('takes control before sending programmatic input', async () => {
+    const store = await open({ sk: { cols: 80, rows: 24, startedAt: 1, controller } });
+    await store.sendInput('t1', 'ls\r');
+    expect(takeControl).toHaveBeenCalledExactlyOnceWith({ ...key, cols: 80, rows: 24, viewer });
+    expect(sendInput).toHaveBeenCalledExactlyOnceWith({ ...key, data: 'ls\r' });
+    expect(takeControl.mock.invocationCallOrder[0]).toBeLessThan(
+      sendInput.mock.invocationCallOrder[0] ?? 0
+    );
+    store.dispose();
+  });
+
+  it('never takes control on a server without session control', async () => {
+    const store = await open({ old: { cols: 80, rows: 24, startedAt: 1 } });
+    await store.sendInput('t1', 'ls\r');
+    expect(takeControl).not.toHaveBeenCalled();
+    expect(sendInput).toHaveBeenCalledOnce();
+    store.dispose();
+  });
+
+  it('passes the viewer when creating, but not when hydrating a hidden terminal', async () => {
+    const store = await open({});
+    expect(hydrateTerminal.mock.calls[0]?.[0]).not.toHaveProperty('viewer');
+    const params = { id: 't2', projectId: 'p', taskId: 'task', name: 'T2' };
+    createTerminal.mockResolvedValue({
+      success: true,
+      data: { terminal: { ...params, shellId: 'system' }, key, sessionKey: 'sk2' },
+    });
+    await store.createTerminal(params);
+    expect(createTerminal).toHaveBeenCalledWith({ ...params, viewer });
+    store.dispose();
+  });
+});
 
 describe('TerminalManagerStore session hydration', () => {
   beforeEach(() => {

@@ -1,11 +1,15 @@
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal, type ITerminalOptions } from '@xterm/xterm';
+import { comparer, reaction } from 'mobx';
 import {
   FileLinkProvider,
   isPrimaryMouseButton,
 } from '@core/features/terminals/api/browser/pty/file-link-provider';
+import type { SessionControl } from '@core/features/terminals/api/browser/pty/session-control';
 import { buildTerminalFontFamily } from '@core/features/terminals/api/browser/pty/terminal-font';
+import type { InputOrigin } from '@core/features/terminals/api/browser/pty/terminal-input-origin';
+import { getCellMetrics } from '@core/features/terminals/api/browser/pty/xterm-cell-metrics';
 import { confirmOpenExternalLink } from '@core/features/workbench/api/browser/open-external-link';
 import { copyTextToClipboard } from '@core/primitives/desktop-host/browser/host-client';
 import { log } from '@core/primitives/logging/browser/logger';
@@ -37,8 +41,10 @@ export interface SessionTheme {
 
 export type FrontendPtyConnector = {
   connect(terminal: Terminal): Promise<() => void> | (() => void);
-  sendInput?(data: string): void;
+  sendInput?(data: string, origin?: InputOrigin): void;
   resize?(cols: number, rows: number): void;
+  /** Present for sessions another computer may share. */
+  control?: SessionControl;
 };
 
 export function readXtermCssVars(): ITerminalOptions['theme'] {
@@ -101,6 +107,13 @@ export class FrontendPty {
   private webgl: WebglAddon | null = null;
   /** Set once WebGL fails to initialise; every terminal stays on the DOM renderer after that. */
   private static webglUnavailable = false;
+  private mounted = false;
+  /** The user's font size. A viewer's terminal may render smaller so the shared grid fits. */
+  private baseFontSize = 13;
+  /** Cell size at `baseFontSize`, kept while the font is reduced. */
+  private baseCell: { width: number; height: number; dpr: number } | null = null;
+  private readonly containerObserver: ResizeObserver | null = null;
+  private readonly offLayout: (() => void) | null = null;
 
   constructor(
     readonly sessionId: string,
@@ -126,7 +139,7 @@ export class FrontendPty {
       // code) that use \n as "line feed, keep column" — yanking the cursor to
       // column 0 and mangling column alignment, while leaving plain shells fine.
       fontFamily: buildTerminalFontFamily(),
-      fontSize: 13,
+      fontSize: this.baseFontSize,
       lineHeight: TERMINAL_LINE_HEIGHT,
       letterSpacing: TERMINAL_LETTER_SPACING,
       allowProposedApi: true,
@@ -165,6 +178,7 @@ export class FrontendPty {
     this.terminal.parser.registerOscHandler(52, (data) => {
       const text = decodeOsc52ClipboardData(data);
       if (text === null) return false;
+      if (this.control && !this.control.mayWriteClipboard) return true;
 
       void copyTextToClipboard(text).catch((error) => {
         log.warn('FrontendPty: failed to write OSC 52 clipboard payload', { error });
@@ -191,8 +205,27 @@ export class FrontendPty {
       this.applyElementTheme(theme);
     }
 
+    const control = this.control;
+    if (control) {
+      selectLocallyWhile(this.terminal, () => control.role === 'viewer');
+      // Runs for the terminal's whole life, so a takeover is applied while it is parked too.
+      this.offLayout = reaction(
+        () => (control.followsPane ? null : control.publishedSize),
+        () => this.applyLayout(),
+        { equals: comparer.structural }
+      );
+      // Watches the container, whose size never depends on the grid or font set in response.
+      this.containerObserver = new ResizeObserver(() => {
+        if (!control.followsPane) this.applyLayout();
+      });
+    }
+
     FrontendPty.all.add(this);
     FrontendPty.bySession.set(this.sessionId, this);
+  }
+
+  get control(): SessionControl | undefined {
+    return this.connector.control;
   }
 
   setTheme(theme?: SessionTheme): void {
@@ -228,12 +261,99 @@ export class FrontendPty {
     this.offData = await this.connector.connect(this.terminal);
   }
 
-  sendInput(data: string): void {
-    this.connector.sendInput?.(data);
+  sendInput(data: string, origin: InputOrigin = 'user'): void {
+    this.connector.sendInput?.(data, origin);
   }
 
   resizeBackend(cols: number, rows: number): void {
     this.connector.resize?.(cols, rows);
+  }
+
+  /** Match the grid to the pane, unless the size belongs to another computer. */
+  followPane(cols: number, rows: number): void {
+    if (this.control && !this.control.followsPane) return;
+    this.resizeGrid(cols, rows);
+  }
+
+  setFont({ fontFamily, fontSize }: { fontFamily?: string; fontSize?: number }): void {
+    if (fontFamily !== undefined) this.terminal.options.fontFamily = fontFamily;
+    if (fontSize !== undefined) this.baseFontSize = fontSize;
+    this.terminal.options.fontSize = this.baseFontSize;
+    this.baseCell = null;
+    this.refit();
+  }
+
+  /** Cell size at the user's font size, which is what a pane's grid is computed from. */
+  cellMetrics(): { width: number; height: number } | null {
+    if (this.terminal.options.fontSize === this.baseFontSize) return getCellMetrics(this.terminal);
+    return this.measureBaseCell();
+  }
+
+  /** Fit the shared grid again, for example once the font can be measured. */
+  refit(): void {
+    if (this.control && !this.control.followsPane) this.applyLayout();
+  }
+
+  private resizeGrid(cols: number, rows: number): void {
+    if (this.terminal.cols === cols && this.terminal.rows === rows) return;
+    this.terminal.resize(cols, rows);
+  }
+
+  private setRenderedFontSize(fontSize: number): void {
+    if (this.terminal.options.fontSize !== fontSize) this.terminal.options.fontSize = fontSize;
+  }
+
+  private measureBaseCell(): { width: number; height: number } | null {
+    const dpr = window.devicePixelRatio;
+    if (this.baseCell?.dpr === dpr) return this.baseCell;
+    this.setRenderedFontSize(this.baseFontSize);
+    const cell = getCellMetrics(this.terminal);
+    this.baseCell = cell && { ...cell, dpr };
+    return cell;
+  }
+
+  private applyLayout(): void {
+    const control = this.control;
+    if (!control) return;
+    if (control.followsPane) {
+      this.setRenderedFontSize(this.baseFontSize);
+      this.baseCell = null;
+      if (control.desired) this.resizeGrid(control.desired.cols, control.desired.rows);
+      return;
+    }
+    const size = control.publishedSize;
+    if (!size) return;
+    this.resizeGrid(size.cols, size.rows);
+    if (this.mounted) this.fitFont(size);
+    if (this.webgl) renderPendingRowsNow(this.terminal);
+  }
+
+  /**
+   * Shrink the font until the shared grid fits the pane; never enlarge it. A CSS transform would
+   * be simpler, but xterm divides unscaled cell sizes into scaled mouse positions, so selection
+   * would land on the wrong cells.
+   */
+  private fitFont({ cols, rows }: { cols: number; rows: number }): void {
+    const base = this.measureBaseCell();
+    const width = this.ownedContainer.clientWidth - 2 * TERMINAL_PADDING_PX;
+    const height =
+      this.ownedContainer.clientHeight -
+      TERMINAL_PADDING_PX -
+      (this.theme?.paddingBottom ?? TERMINAL_PADDING_PX);
+    if (!base || width <= 0 || height <= 0) return;
+
+    const roomFor = (cell: { width: number; height: number }) =>
+      Math.min(width / (cols * cell.width), height / (rows * cell.height));
+    let fontSize = this.baseFontSize * Math.min(1, roomFor(base));
+    this.setRenderedFontSize(Math.max(1, fontSize));
+    // Cells are whole device pixels, so the grid does not shrink exactly with the font.
+    for (let attempt = 0; attempt < 12 && fontSize > 1; attempt++) {
+      const cell = getCellMetrics(this.terminal);
+      const room = cell ? roomFor(cell) : 1;
+      if (room >= 1) return;
+      fontSize *= Math.min(room, 0.97);
+      this.setRenderedFontSize(Math.max(1, fontSize));
+    }
   }
 
   /**
@@ -242,14 +362,14 @@ export class FrontendPty {
    * to eliminate the flash caused by a post-mount resize.
    */
   mount(mountTarget: HTMLElement, targetDims?: { cols: number; rows: number }): void {
-    if (
-      targetDims &&
-      (this.terminal.cols !== targetDims.cols || this.terminal.rows !== targetDims.rows)
-    ) {
-      this.terminal.resize(targetDims.cols, targetDims.rows);
-    }
+    this.mounted = true;
+    this.control?.setVisible(true, targetDims);
+    if (targetDims) this.followPane(targetDims.cols, targetDims.rows);
     mountTarget.appendChild(this.ownedContainer);
     this.attachWebgl();
+    this.containerObserver?.observe(this.ownedContainer);
+    this.baseCell = null; // the WebGL and DOM renderers round cells differently
+    this.refit();
     // Force a repaint after reparenting in the DOM.
     const t = this.terminal;
     requestAnimationFrame(() => {
@@ -271,8 +391,11 @@ export class FrontendPty {
    * buffer stays intact for an instant, pixel-faithful restore.
    */
   unmount(): void {
+    this.mounted = false;
+    this.containerObserver?.disconnect();
     this.detachWebgl();
     ensureXtermHost().appendChild(this.ownedContainer);
+    this.control?.setVisible(false);
   }
 
   /**
@@ -312,6 +435,9 @@ export class FrontendPty {
     FrontendPty.bySession.delete(this.sessionId);
     this.offData?.();
     this.offData = null;
+    this.offLayout?.();
+    this.containerObserver?.disconnect();
+    this.control?.terminalDisposed();
     this.detachWebgl();
     try {
       this.terminal.dispose();
@@ -355,6 +481,21 @@ export function disposeAllPtys(): void {
   for (const pty of [...FrontendPty.all]) {
     pty.dispose();
   }
+}
+
+/**
+ * While `active`, a plain drag selects text here instead of being reported to a program that
+ * tracks the mouse, as it would with the modifier key held. Uses a private method; without it
+ * the modifier key still works.
+ */
+function selectLocallyWhile(terminal: Terminal, active: () => boolean): void {
+  type Internals = {
+    _core?: { _selectionService?: { shouldForceSelection?: (event: MouseEvent) => boolean } };
+  };
+  const service = (terminal as unknown as Internals)._core?._selectionService;
+  const original = service?.shouldForceSelection;
+  if (!service || !original) return;
+  service.shouldForceSelection = (event) => active() || original.call(service, event);
 }
 
 /**

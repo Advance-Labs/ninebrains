@@ -7,13 +7,21 @@ import React, {
   useRef,
 } from 'react';
 import type { FrontendPty, SessionTheme } from '@core/features/terminals/api/browser/pty/pty';
+import type { SessionControl } from '@core/features/terminals/api/browser/pty/session-control';
 import { resolveDroppedFile } from '@core/features/terminals/api/browser/pty/terminal-image-injection';
 import {
   buildTerminalImageInjection,
   clipboardDataMayContainImage,
   extractClipboardImageFiles,
+  isClipboardImageFile,
   isNearDuplicatePaste,
 } from '@core/features/terminals/api/browser/pty/terminal-image-paths';
+import { SessionControlBar } from '@core/features/terminals/browser/pty/session-control-bar';
+import {
+  readClipboardImage,
+  reportImageFailure,
+  uploadSharedImages,
+} from '@core/features/terminals/browser/pty/shared-image-upload';
 import {
   type PasteFromClipboardHandler,
   usePty,
@@ -93,6 +101,8 @@ async function injectTerminalImagePaths(args: {
 async function pasteClipboardImageOrText(args: {
   sessionId: string;
   remoteConnectionId: string | undefined;
+  /** Set when the host takes image uploads; a path on this computer means nothing there. */
+  sharedControl: SessionControl | undefined;
   sendInput: TerminalInputHelpers['sendInput'];
   focus: TerminalInputHelpers['focus'];
   fallbackText?: string;
@@ -113,15 +123,23 @@ async function pasteClipboardImageOrText(args: {
     }
   }
 
-  try {
-    const result = await (await getHostClient()).persistClipboardImage();
-    if (result.success && result.path) {
-      if (args.shouldInjectImage && !args.shouldInjectImage()) return false;
-      await injectTerminalImagePaths({ ...args, paths: [result.path] });
-      return true;
+  if (args.sharedControl) {
+    let image: File | null = null;
+    try {
+      image = await readClipboardImage();
+    } catch (error) {
+      if (!args.fallbackText) {
+        reportImageFailure(error);
+        return false;
+      }
     }
-  } catch (error) {
-    log.warn('Terminal clipboard image paste failed', { error });
+    if (image) {
+      if (args.shouldInjectImage && !args.shouldInjectImage()) return false;
+      return injectSharedImages({ ...args, control: args.sharedControl, files: [image] });
+    }
+  } else {
+    const injected = await pasteLocalClipboardImage(args);
+    if (injected !== null) return injected;
   }
 
   if (args.fallbackText !== undefined) {
@@ -136,6 +154,43 @@ async function pasteClipboardImageOrText(args: {
     // Clipboard read denied or unavailable.
   }
   return false;
+}
+
+/** Uploads to a shared host and inserts the paths there. Inserts nothing if any upload fails. */
+async function injectSharedImages(args: {
+  control: SessionControl;
+  files: File[];
+  sessionId: string;
+  remoteConnectionId: string | undefined;
+  sendInput: TerminalInputHelpers['sendInput'];
+  focus: TerminalInputHelpers['focus'];
+}): Promise<boolean> {
+  const paths = await uploadSharedImages(args.control, args.files);
+  if (!paths) return false;
+  await injectTerminalImagePaths({ ...args, paths, platform: 'linux' });
+  return true;
+}
+
+/** Null when the clipboard holds no image, so the caller can paste text instead. */
+async function pasteLocalClipboardImage(
+  args: Parameters<typeof pasteClipboardImageOrText>[0]
+): Promise<boolean | null> {
+  try {
+    const result = await (await getHostClient()).persistClipboardImage();
+    if (result.success && result.path) {
+      if (args.shouldInjectImage && !args.shouldInjectImage()) return false;
+      await injectTerminalImagePaths({ ...args, paths: [result.path] });
+      return true;
+    }
+  } catch (error) {
+    log.warn('Terminal clipboard image paste failed', { error });
+  }
+  return null;
+}
+
+/** The session's control if its host takes part in sharing; undefined means: behave locally. */
+function getSharedControl(pty: FrontendPty): SessionControl | undefined {
+  return pty.control?.isShared ? pty.control : undefined;
 }
 
 const PtyPaneInner = forwardRef<{ focus: () => void }, Props>(
@@ -188,6 +243,7 @@ const PtyPaneInner = forwardRef<{ focus: () => void }, Props>(
           const injectedImage = await pasteClipboardImageOrText({
             sessionId,
             remoteConnectionId,
+            sharedControl: getSharedControl(pty),
             focus,
             sendInput,
             preferText: true,
@@ -198,7 +254,7 @@ const PtyPaneInner = forwardRef<{ focus: () => void }, Props>(
           if (injectedImage) lastSystemPasteAtRef.current = Date.now();
         })();
       },
-      [remoteConnectionId, sessionId]
+      [pty, remoteConnectionId, sessionId]
     );
 
     const { focus, sendInput } = usePty(
@@ -241,13 +297,26 @@ const PtyPaneInner = forwardRef<{ focus: () => void }, Props>(
 
     const injectImageFiles = useCallback(
       async (files: File[]): Promise<boolean> => {
+        const control = getSharedControl(pty);
+        if (control) {
+          await injectSharedImages({
+            control,
+            files,
+            sessionId,
+            remoteConnectionId,
+            focus,
+            sendInput,
+          });
+          // A failure was reported; falling back would insert something else.
+          return true;
+        }
         const resolved = await Promise.all(files.map((file) => resolveDroppedFile(file)));
         const paths = resolved.filter((path): path is string => Boolean(path));
         if (paths.length === 0) return false;
         await injectImagePaths(paths);
         return true;
       },
-      [injectImagePaths]
+      [focus, injectImagePaths, pty, remoteConnectionId, sendInput, sessionId]
     );
 
     const handleFocus = () => {
@@ -273,6 +342,7 @@ const PtyPaneInner = forwardRef<{ focus: () => void }, Props>(
               await pasteClipboardImageOrText({
                 sessionId,
                 remoteConnectionId,
+                sharedControl: getSharedControl(pty),
                 focus,
                 sendInput,
                 fallbackText,
@@ -294,12 +364,13 @@ const PtyPaneInner = forwardRef<{ focus: () => void }, Props>(
         void pasteClipboardImageOrText({
           sessionId,
           remoteConnectionId,
+          sharedControl: getSharedControl(pty),
           focus,
           sendInput,
           fallbackText,
         });
       },
-      [focus, injectImageFiles, readOnly, remoteConnectionId, sendInput, sessionId]
+      [focus, injectImageFiles, pty, readOnly, remoteConnectionId, sendInput, sessionId]
     );
 
     const handleDrop: React.DragEventHandler<HTMLDivElement> = (event) => {
@@ -332,10 +403,24 @@ const PtyPaneInner = forwardRef<{ focus: () => void }, Props>(
 
         if (!dt.files?.length) return;
 
-        const files = Array.from(dt.files);
+        const droppedFiles = Array.from(dt.files);
+        const control = getSharedControl(pty);
+        const images = control ? droppedFiles.filter(isClipboardImageFile) : [];
+        const files = droppedFiles.filter((file) => !images.includes(file));
 
         void (async () => {
           try {
+            if (control && images.length > 0) {
+              const injected = await injectSharedImages({
+                control,
+                files: images,
+                sessionId,
+                remoteConnectionId,
+                focus,
+                sendInput,
+              });
+              if (!injected) return;
+            }
             const resolved = await Promise.all(files.map((file) => resolveDroppedFile(file)));
             const paths = resolved.filter((path): path is string => Boolean(path));
             if (paths.length === 0) return;
@@ -351,7 +436,7 @@ const PtyPaneInner = forwardRef<{ focus: () => void }, Props>(
 
     return (
       <div
-        className={cn('terminal-pane flex h-full w-full min-w-0 bg', className)}
+        className={cn('terminal-pane flex h-full w-full min-w-0 flex-col bg', className)}
         style={{
           width: '100%',
           height: '100%',
@@ -360,6 +445,7 @@ const PtyPaneInner = forwardRef<{ focus: () => void }, Props>(
           backgroundColor: themeOverride?.background ?? 'var(--em-surface)',
         }}
       >
+        {pty.control && <SessionControlBar control={pty.control} onTaken={focus} />}
         <div
           ref={setContainerRef}
           data-terminal-container
