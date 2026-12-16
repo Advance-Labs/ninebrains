@@ -1,0 +1,135 @@
+import type { ImportBatchInput } from '@emdash/core/runtimes/catalog/api';
+import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import {
+  conversationRegistryTable as conversations,
+  liveConversations,
+} from '@core/features/conversations/api/node/registry';
+import {
+  liveWorkspaces,
+  workspaceRegistryTable as workspaces,
+} from '@core/features/workspaces/api/node/registry';
+import type { AppDb } from '@core/services/app-db/node/db';
+import { projects, tasks, terminals } from '@core/services/app-db/node/schema';
+import { readHiddenProjectIds, type SeenRecords } from './catalog-state';
+import { textToMillis } from './catalog-time';
+
+const UNNAMED = 'Untitled';
+
+/**
+ * Everything this computer knows about one host's projects, in catalog form. Every child names a
+ * parent in the same batch, because the host refuses a batch with an unknown parent. Hidden
+ * projects are included; rows already being deleted are not.
+ */
+export function buildImportBatch(db: AppDb, connectionId: string): ImportBatchInput {
+  const hidden = readHiddenProjectIds(db);
+  const projectRows = db
+    .select({ project: projects })
+    .from(projects)
+    .innerJoin(workspaces, eq(workspaces.id, projects.repositoryWorkspaceId))
+    .where(
+      and(
+        eq(workspaces.location, 'remote'),
+        eq(workspaces.sshConnectionId, connectionId),
+        liveWorkspaces()
+      )
+    )
+    .all()
+    .map((row) => row.project)
+    .filter((project) => project.deletedAt === null || hidden.has(project.id));
+  const projectIds = projectRows.map((project) => project.id);
+  const taskRows = db
+    .select()
+    .from(tasks)
+    .where(and(inArray(tasks.projectId, projectIds), isNull(tasks.deletedAt)))
+    .all();
+  const projectByTask = new Map(taskRows.map((task) => [task.id, task.projectId]));
+  const terminalRows = db
+    .select()
+    .from(terminals)
+    .where(inArray(terminals.projectId, projectIds))
+    .all();
+  const conversationRows = db
+    .select({
+      id: conversations.id,
+      taskId: conversations.taskId,
+      isInitialConversation: conversations.isInitialConversation,
+    })
+    .from(conversations)
+    .where(
+      and(
+        isNotNull(conversations.taskId),
+        isNull(conversations.deletionTombstone),
+        liveConversations()
+      )
+    )
+    .all();
+
+  return {
+    projects: projectRows.flatMap((project) =>
+      project.repositoryWorkspaceId
+        ? [
+            {
+              id: project.id,
+              repositoryWorkspaceId: project.repositoryWorkspaceId,
+              name: project.name || UNNAMED,
+              createdAt: textToMillis(project.createdAt),
+            },
+          ]
+        : []
+    ),
+    tasks: taskRows.map((task) => ({
+      id: task.id,
+      projectId: task.projectId,
+      name: task.name || UNNAMED,
+      status: task.status,
+      statusChangedAt: textToMillis(task.statusChangedAt),
+      isPinned: task.isPinned === 1,
+      archivedAt: task.archivedAt === null ? null : textToMillis(task.archivedAt),
+      linkedIssue: task.linkedIssue,
+      workspaceId: task.workspaceId,
+      type: task.type,
+      automationRunId: task.automationRunId,
+      createdAt: textToMillis(task.createdAt),
+    })),
+    terminals: terminalRows.flatMap((terminal) => {
+      const projectId = projectByTask.get(terminal.taskId);
+      return projectId
+        ? [
+            {
+              id: terminal.id,
+              projectId,
+              taskId: terminal.taskId,
+              name: terminal.name || UNNAMED,
+              shellId: terminal.shellId,
+              createdAt: textToMillis(terminal.createdAt),
+            },
+          ]
+        : [];
+    }),
+    conversationLinks: conversationRows.flatMap(({ id, taskId, isInitialConversation }) => {
+      const projectId = taskId ? projectByTask.get(taskId) : undefined;
+      return taskId && projectId
+        ? [
+            {
+              conversationId: id,
+              projectId,
+              taskId,
+              isInitialConversation: isInitialConversation === true,
+            },
+          ]
+        : [];
+    }),
+  };
+}
+
+/** True when the batch holds a record the host has never shown us. */
+export function hasUnseenRecords(batch: ImportBatchInput, seen: SeenRecords): boolean {
+  return (
+    batch.projects.some(({ id }) => !seen.project.has(id)) ||
+    batch.tasks.some(({ id }) => !seen.task.has(id)) ||
+    batch.terminals.some(({ id }) => !seen.terminal.has(id)) ||
+    batch.conversationLinks.some(
+      ({ conversationId }) => !seen['conversation-link'].has(conversationId)
+    )
+  );
+}
