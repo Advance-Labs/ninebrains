@@ -1,6 +1,11 @@
 import type { TerminalShellId } from '@emdash/core/primitives/terminal-shell/api';
-import type { Disposable } from '@emdash/shared/concurrency';
+import {
+  findTerminalSession,
+  type TerminalSessionState,
+} from '@emdash/core/runtimes/terminals/api';
+import { createScope, type Disposable, type Scope } from '@emdash/shared/concurrency';
 import { ReplicaLog } from '@emdash/wire/live';
+import { observe, remote } from '@emdash/wire/state';
 import type { Terminal as XtermTerminal } from '@xterm/xterm';
 import { computed, makeObservable, observable, reaction, runInAction } from 'mobx';
 import { makeFileLinkHandlers } from '@core/features/editor/api/browser/open-file-in-file-editor';
@@ -10,13 +15,18 @@ import {
 } from '@core/features/projects/api/browser/live-runtime-observation';
 import type { ProjectHostAccess } from '@core/features/projects/api/browser/stores/project-context';
 import { getAppSettingValueSnapshot } from '@core/features/settings/api/browser/app-settings-client';
-import type { TerminalRuntimeKey } from '@core/features/terminals/api';
+import { terminalsContract, type TerminalRuntimeKey } from '@core/features/terminals/api';
 import {
   getTerminalsClient,
   type TerminalsClient,
 } from '@core/features/terminals/api/browser/client';
 import type { FrontendPtyConnector } from '@core/features/terminals/api/browser/pty/pty';
 import { PtySession } from '@core/features/terminals/api/browser/pty/pty-session';
+import {
+  SessionControl,
+  type SessionControlTransport,
+} from '@core/features/terminals/api/browser/pty/session-control';
+import { getSessionViewer } from '@core/features/terminals/api/browser/pty/session-viewer';
 import { createXtermLogSink } from '@core/features/terminals/api/browser/pty/xterm-log-sink';
 import { Resource } from '@core/primitives/async-resource/browser/resource';
 import { log } from '@core/primitives/logging/browser/logger';
@@ -38,11 +48,17 @@ export class TerminalManagerStore implements Disposable {
   runtimeKeys = observable.map<string, TerminalRuntimeKey>({}, { deep: false });
   private readonly _disposeReaction: () => void;
   private readonly _disposeHostReaction: () => void;
+  /** Control of terminals on a remote host, which other computers may share. Empty locally. */
+  private readonly controls = new Map<string, SessionControl>();
+  private readonly sessionKeys = new Map<string, string>();
+  private liveSessions: Record<string, TerminalSessionState> | null = null;
+  private liveSessionsScope: Scope | null = null;
 
   constructor(
     projectId: string,
     taskId: string,
-    readonly hostAccess?: ProjectHostAccess
+    readonly hostAccess?: ProjectHostAccess,
+    private readonly isRemote = false
   ) {
     this.projectId = projectId;
     this.taskId = taskId;
@@ -87,6 +103,7 @@ export class TerminalManagerStore implements Disposable {
             this.sessions.get(id)?.destroy();
             this.sessions.delete(id);
             this.terminals.delete(id);
+            this.controls.delete(id);
           }
         });
       },
@@ -101,6 +118,7 @@ export class TerminalManagerStore implements Disposable {
         this.list.invalidate();
         const changed = lastHostGeneration !== state.hostGeneration;
         lastHostGeneration = state.hostGeneration;
+        if (changed) this.stopWatchingSessions();
         for (const session of this.sessions.values()) {
           if (!changed) {
             session.resumeIfRequested();
@@ -144,9 +162,10 @@ export class TerminalManagerStore implements Disposable {
     });
 
     try {
-      const result = await (await getTerminalsClient()).create(params);
+      const client = await getTerminalsClient();
+      const result = await client.create(await this.withViewer(params));
       if (!result.success) throw new Error(terminalErrorMessage(result.error));
-      const { terminal, key } = result.data;
+      const { terminal, key, sessionKey } = result.data;
       runInAction(() => {
         const store = this.terminals.get(params.id);
         if (store) {
@@ -154,12 +173,14 @@ export class TerminalManagerStore implements Disposable {
         }
         this.runtimeKeys.set(params.id, key);
       });
+      this.watchSession(params.id, key, sessionKey);
       return terminal;
     } catch (err) {
       runInAction(() => {
         this.sessions.get(params.id)?.destroy();
         this.sessions.delete(params.id);
         this.terminals.delete(params.id);
+        this.controls.delete(params.id);
       });
       throw err;
     }
@@ -181,6 +202,11 @@ export class TerminalManagerStore implements Disposable {
   /** Types into the terminal's shell. Input sent before the prompt is up is buffered by the PTY. */
   async sendInput(terminalId: string, data: string): Promise<void> {
     const key = await this.ensureRuntimeKey(terminalId);
+    // Somebody asked for this input here, so it takes control just as typing would.
+    const control = this.controls.get(terminalId);
+    if (control?.isShared && !(await control.takeControl())) {
+      throw new Error('Could not take control of the terminal.');
+    }
     const result = await (await getTerminalsClient()).sendInput({ ...key, data });
     if (!result.success) throw new Error(terminalErrorMessage(result.error));
   }
@@ -205,6 +231,7 @@ export class TerminalManagerStore implements Disposable {
       });
       if (!result.success) throw new Error(terminalErrorMessage(result.error));
       session?.destroy();
+      this.controls.delete(terminalId);
     } catch (err) {
       runInAction(() => {
         this.terminals.set(terminalId, store);
@@ -220,22 +247,27 @@ export class TerminalManagerStore implements Disposable {
     if (this.hostAccess?.liveAction.kind === 'disabled') {
       throw new Error('Live actions are unavailable for this Project.');
     }
+    // A terminal that is not on screen must not become this computer's.
+    const viewer = this.controls.get(terminalId)?.visibleViewer;
     const result = await (
       await getTerminalsClient()
     ).hydrate({
       projectId: this.projectId,
       taskId: this.taskId,
       terminalId,
+      ...(viewer && { viewer }),
     });
     if (!result.success) throw new Error(terminalErrorMessage(result.error));
     runInAction(() => {
       this.runtimeKeys.set(terminalId, result.data.key);
     });
+    this.watchSession(terminalId, result.data.key, result.data.sessionKey);
   }
 
   dispose(): void {
     this._disposeReaction();
     this._disposeHostReaction();
+    this.stopWatchingSessions();
     for (const session of this.sessions.values()) {
       session.destroy();
     }
@@ -263,6 +295,72 @@ export class TerminalManagerStore implements Disposable {
     }
   }
 
+  private async withViewer(params: CreateTerminalParams) {
+    if (!this.isRemote) return params;
+    try {
+      return { ...params, viewer: await getSessionViewer() };
+    } catch (error) {
+      log.warn('TerminalManagerStore: creating a terminal without a viewer', { error });
+      return params;
+    }
+  }
+
+  private watchSession(terminalId: string, key: TerminalRuntimeKey, sessionKey: string): void {
+    if (!this.controls.has(terminalId)) return;
+    this.sessionKeys.set(terminalId, sessionKey);
+    this.applyLiveSessions();
+    if (this.liveSessionsScope) return;
+    const scope = createScope({ label: `terminal-manager:sessions:${key.workspaceId}` });
+    this.liveSessionsScope = scope;
+    void getTerminalsClient()
+      .then((client) => {
+        if (scope.disposed) return;
+        const sessions = remote(terminalsContract.sessions, client.sessions, { scope });
+        observe(
+          sessions({ workspaceId: key.workspaceId }).states.list,
+          (snapshot) => {
+            if (snapshot.value) {
+              this.liveSessions = snapshot.value;
+              this.applyLiveSessions();
+            } else if (snapshot.status === 'error') {
+              this.sessionsUnavailable(snapshot.error);
+            }
+          },
+          { scope }
+        );
+      })
+      .catch((error: unknown) => this.sessionsUnavailable(error));
+  }
+
+  private stopWatchingSessions(): void {
+    void this.liveSessionsScope?.dispose();
+    this.liveSessionsScope = null;
+    this.liveSessions = null;
+  }
+
+  private applyLiveSessions(): void {
+    const sessions = this.liveSessions;
+    if (!sessions) return;
+    const records = Object.values(sessions);
+    // An older server never reports a controller. Say so once, rather than searching its list,
+    // which uses other keys, on every chunk of output.
+    const unsupported =
+      records.length > 0 && records.every((session) => session.controller === undefined);
+    for (const [terminalId, control] of this.controls) {
+      if (unsupported) {
+        control.markUnsupported();
+        continue;
+      }
+      const sessionKey = this.sessionKeys.get(terminalId);
+      if (sessionKey) control.update(findTerminalSession(sessions, sessionKey));
+    }
+  }
+
+  private sessionsUnavailable(error: unknown): void {
+    log.warn('TerminalManagerStore: live sessions unavailable, session control is off', { error });
+    for (const control of this.controls.values()) control.markUnsupported();
+  }
+
   private createSession(terminal: Terminal): PtySession {
     const handlers = makeFileLinkHandlers(terminal.projectId, terminal.taskId);
     return new PtySession(
@@ -275,7 +373,8 @@ export class TerminalManagerStore implements Disposable {
         () => {
           const state = this.hostAccess?.state;
           return !state ? 0 : state.kind === 'ready' ? state.hostGeneration : undefined;
-        }
+        },
+        this.isRemote ? (control) => this.controls.set(terminal.id, control) : undefined
       ),
       () => this.hostAccess?.liveAction.kind !== 'disabled'
     );
@@ -306,7 +405,8 @@ function terminalErrorMessage(error: { type: string; message?: string }): string
 
 function createTerminalsConnector(
   key: () => Promise<TerminalRuntimeKey>,
-  generation: () => number | undefined
+  generation: () => number | undefined,
+  onControl?: (control: SessionControl) => void
 ): FrontendPtyConnector {
   let logBinding: ReplicaLog | null = null;
   let runtimePromise: Promise<TerminalsClient> | null = null;
@@ -315,19 +415,8 @@ function createTerminalsConnector(
     return runtimePromise;
   };
 
-  return {
-    async connect(terminal: XtermTerminal) {
-      const [terminalsRuntime, terminalKey] = await Promise.all([runtime(), key()]);
-      logBinding = new ReplicaLog(terminalsRuntime.output.handle(terminalKey), {
-        store: createXtermLogSink(terminal),
-      });
-      await logBinding.ready;
-      return () => {
-        void logBinding?.dispose();
-        logBinding = null;
-      };
-    },
-    sendInput(data: string) {
+  const transport: SessionControlTransport = {
+    sendInput(data) {
       const sentGeneration = generation();
       if (sentGeneration === undefined) return;
       void Promise.all([runtime(), key()])
@@ -345,10 +434,11 @@ function createTerminalsConnector(
           log.warn('TerminalManagerStore: failed to send terminal input', { error });
         });
     },
-    resize(cols: number, rows: number) {
+    resize(cols, rows, viewer) {
       void Promise.all([runtime(), key()])
         .then(async ([terminalsRuntime, terminalKey]) => {
-          const result = await terminalsRuntime.resize({ ...terminalKey, cols, rows });
+          const size = { ...terminalKey, cols, rows };
+          const result = await terminalsRuntime.resize(viewer ? { ...size, viewer } : size);
           if (!result.success) {
             log.warn('TerminalManagerStore: terminal resize failed', {
               terminalId: terminalKey.terminalId,
@@ -359,6 +449,39 @@ function createTerminalsConnector(
         .catch((error) => {
           log.warn('TerminalManagerStore: failed to resize terminal', { error });
         });
+    },
+    async takeControl(input) {
+      const [terminalsRuntime, terminalKey] = await Promise.all([runtime(), key()]);
+      return terminalsRuntime.takeControl({ ...terminalKey, ...input });
+    },
+    async uploadImage(image) {
+      const [terminalsRuntime, terminalKey] = await Promise.all([runtime(), key()]);
+      return terminalsRuntime.uploadImage(terminalKey, image);
+    },
+  };
+  const control = onControl && new SessionControl({ transport, isRemote: () => true });
+  if (control) onControl?.(control);
+
+  return {
+    control,
+    async connect(terminal: XtermTerminal) {
+      const [terminalsRuntime, terminalKey] = await Promise.all([runtime(), key()]);
+      logBinding = new ReplicaLog(terminalsRuntime.output.handle(terminalKey), {
+        store: createXtermLogSink(terminal, control && (() => control.beginReplay())),
+      });
+      await logBinding.ready;
+      return () => {
+        void logBinding?.dispose();
+        logBinding = null;
+      };
+    },
+    sendInput(data, origin) {
+      if (control) control.sendInput(data, origin);
+      else transport.sendInput(data);
+    },
+    resize(cols, rows) {
+      if (control) control.requestSize(cols, rows);
+      else transport.resize(cols, rows);
     },
   };
 }

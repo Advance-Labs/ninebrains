@@ -1,4 +1,8 @@
-import type { SerializedHostRef } from '@emdash/core/primitives/host/api';
+import {
+  isLocalHostRef,
+  parseHostRef,
+  type SerializedHostRef,
+} from '@emdash/core/primitives/host/api';
 import type { SessionSummary } from '@emdash/core/runtimes/acp/api/client';
 import type { TuiSessionList, TuiUsageLimit } from '@emdash/core/runtimes/tui-agents/api';
 import { createScope, type Disposable } from '@emdash/shared/concurrency';
@@ -16,6 +20,12 @@ import {
 import type { ProjectHostAccess } from '@core/features/projects/api/browser/stores/project-context';
 import type { FrontendPtyConnector } from '@core/features/terminals/api/browser/pty/pty';
 import { PtySession } from '@core/features/terminals/api/browser/pty/pty-session';
+import {
+  SessionControl,
+  type PublishedSession,
+  type SessionControlTransport,
+} from '@core/features/terminals/api/browser/pty/session-control';
+import { getSessionViewer } from '@core/features/terminals/api/browser/pty/session-viewer';
 import { createXtermLogSink } from '@core/features/terminals/api/browser/pty/xterm-log-sink';
 import { type AgentStatus, type NotificationType } from '@core/primitives/agents/api';
 import { Resource } from '@core/primitives/async-resource/browser/resource';
@@ -238,9 +248,6 @@ export class ConversationManagerStore implements Disposable {
         if (session.status === 'starting' || session.status === 'running') {
           this.activeTuiSessionIds.add(conversationId);
         }
-        if (session.status === 'running') {
-          this.tuiConnectors.get(conversationId)?.reconcileSize(session);
-        }
         // Compare by detection time so a replayed snapshot doesn't churn observers.
         const usageLimit = session.usageLimit;
         if (!usageLimit) {
@@ -248,6 +255,10 @@ export class ConversationManagerStore implements Disposable {
         } else if (this.usageLimits.get(conversationId)?.detectedAt !== usageLimit.detectedAt) {
           this.usageLimits.set(conversationId, usageLimit);
         }
+      }
+      for (const [conversationId, connector] of this.tuiConnectors) {
+        const session = list[conversationId];
+        connector.sessionChanged(session?.status === 'running' ? session : undefined);
       }
       for (const conversationId of [...this.usageLimits.keys()]) {
         if (!(conversationId in list)) this.usageLimits.delete(conversationId);
@@ -396,9 +407,10 @@ export class ConversationManagerStore implements Disposable {
       params.type === 'acp'
         ? params.initialSize
         : (params.initialSize ?? (await this.resolveInitialSize()));
+    const viewer = params.type === 'acp' ? undefined : await this.remoteViewer();
     const result = await (
       await getConversationsClient()
-    ).createConversation({ ...params, initialSize });
+    ).createConversation({ ...params, initialSize, ...(viewer && { viewer }) });
     if (!result.success) throw new Error(result.error.type);
     const conversation = result.data;
     runInAction(() => {
@@ -415,6 +427,8 @@ export class ConversationManagerStore implements Disposable {
     // conversations benefit from waiting on a pane measurement.
     const isPty = this.conversations.get(conversationId)?.data.type !== 'acp';
     const initialSize = isPty ? await this.resolveInitialSize(conversationId) : undefined;
+    // Every open tab hydrates; only the one on screen may become this computer's.
+    const viewer = this.tuiConnectors.get(conversationId)?.control.visibleViewer;
     const result = await (
       await getConversationsClient()
     ).hydrateConversation({
@@ -422,6 +436,7 @@ export class ConversationManagerStore implements Disposable {
       taskId: this.taskId,
       conversationId,
       initialSize,
+      ...(viewer && { viewer }),
     });
     if (!result.success) throw new Error(result.error.type);
   }
@@ -534,6 +549,20 @@ export class ConversationManagerStore implements Disposable {
     }
   }
 
+  private isRemote(): boolean {
+    return !isLocalHostRef(parseHostRef(this.sessionHost()));
+  }
+
+  private async remoteViewer() {
+    if (!this.isRemote()) return undefined;
+    try {
+      return await getSessionViewer();
+    } catch (error) {
+      log.warn('ConversationManagerStore: starting a conversation without a viewer', { error });
+      return undefined;
+    }
+  }
+
   private createSession(conversation: Conversation): PtySession {
     const handlers = makeFileLinkHandlers(conversation.projectId, conversation.taskId, {
       target: 'right',
@@ -542,10 +571,14 @@ export class ConversationManagerStore implements Disposable {
     if (conversation.type === 'acp') {
       connector = createNoopConnector();
     } else {
-      const tuiConnector = createTuiAgentsConnector(conversation.id, () => {
-        const state = this.hostAccess?.state;
-        return !state ? 0 : state.kind === 'ready' ? state.hostGeneration : undefined;
-      });
+      const tuiConnector = createTuiAgentsConnector(
+        conversation.id,
+        () => {
+          const state = this.hostAccess?.state;
+          return !state ? 0 : state.kind === 'ready' ? state.hostGeneration : undefined;
+        },
+        () => this.isRemote()
+      );
       this.tuiConnectors.set(conversation.id, tuiConnector);
       connector = tuiConnector;
     }
@@ -576,19 +609,23 @@ function createNoopConnector(): FrontendPtyConnector {
 }
 
 type TuiAgentsConnector = FrontendPtyConnector & {
+  control: SessionControl;
   /**
-   * Re-sends the pane's last requested size when the running PTY reports a
+   * Applies the live record, or undefined when the session is not running.
+   *
+   * Without session control this re-sends the pane's last requested size when the running PTY reports a
    * different one. A resize issued before the PTY spawns (e.g. a freshly
    * created task whose terminal mounts while its worktree is provisioning) is
    * rejected as not-found by the runtime, leaving the agent drawing at its
    * spawn size until something else resizes it.
    */
-  reconcileSize(session: { cols: number; rows: number; startedAt: number }): void;
+  sessionChanged(session: PublishedSession | undefined): void;
 };
 
 function createTuiAgentsConnector(
   conversationId: string,
-  generation: () => number | undefined
+  generation: () => number | undefined,
+  isRemote: () => boolean
 ): TuiAgentsConnector {
   let logBinding: ReplicaLog | null = null;
   let requestedSize: { cols: number; rows: number } | null = null;
@@ -600,23 +637,13 @@ function createTuiAgentsConnector(
     clientPromise ??= getConversationsClient();
     return clientPromise;
   };
-  const resize = (cols: number, rows: number) => {
+  const resize: SessionControlTransport['resize'] = (cols, rows, viewer) => {
     requestedSize = { cols, rows };
-    void client().then((runtime) => runtime.tui.resize({ conversationId, cols, rows }));
+    const input = { conversationId, cols, rows };
+    void client().then((runtime) => runtime.tui.resize(viewer ? { ...input, viewer } : input));
   };
-  return {
-    async connect(terminal: Terminal) {
-      const runtime = await client();
-      logBinding = new ReplicaLog(runtime.tui.output.handle({ conversationId }), {
-        store: createXtermLogSink(terminal),
-      });
-      await logBinding.ready;
-      return () => {
-        void logBinding?.dispose();
-        logBinding = null;
-      };
-    },
-    sendInput(data: string) {
+  const transport: SessionControlTransport = {
+    sendInput(data) {
       const sentGeneration = generation();
       if (sentGeneration === undefined) return;
       void client()
@@ -638,9 +665,34 @@ function createTuiAgentsConnector(
         });
     },
     resize,
-    reconcileSize(session) {
+    async takeControl(input) {
+      return (await client()).tui.takeControl({ conversationId, ...input });
+    },
+    async uploadImage(image) {
+      return (await client()).tui.uploadImage({ conversationId }, image);
+    },
+  };
+  const control = new SessionControl({ transport, isRemote });
+  return {
+    control,
+    async connect(terminal: Terminal) {
+      const runtime = await client();
+      logBinding = new ReplicaLog(runtime.tui.output.handle({ conversationId }), {
+        store: createXtermLogSink(terminal, () => control.beginReplay()),
+      });
+      await logBinding.ready;
+      return () => {
+        void logBinding?.dispose();
+        logBinding = null;
+      };
+    },
+    sendInput: (data, origin) => control.sendInput(data, origin),
+    resize: (cols, rows) => control.requestSize(cols, rows),
+    sessionChanged(session) {
+      control.update(session);
       const target = requestedSize;
-      if (!target) return;
+      // Remote sessions reconcile in SessionControl, which knows who may set the size.
+      if (!session || !target || control.isShared) return;
       if (session.cols === target.cols && session.rows === target.rows) return;
       const key = `${session.startedAt}:${target.cols}x${target.rows}`;
       if (key === lastReconcileKey) return;
