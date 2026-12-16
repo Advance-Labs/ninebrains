@@ -6,6 +6,19 @@ Hand-written notes go under Unreleased and move into the next release.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-16
+
+Command-click (Ctrl-click on Windows and Linux) now opens file paths with escaped spaces in a terminal,
+such as a macOS screenshot dropped into an agent's prompt. It works from any line when the path wraps.
+
+**On Windows, updating from 0.2.10 or earlier needs one install by hand.** In those versions **Restart
+now** closes the app and installs nothing. Close Ninebrains, then run `Ninebrains-0.3.1-win-x64.exe`
+from this release. Updates after that work from the app.
+
+### Fixes
+
+- **terminals:** follow links to paths with escaped spaces (#205) (c3ac82e)
+
 ## [0.3.0] - 2026-12-16
 
 Work in the same live terminals and agent sessions from more than one computer. Put a project on one
