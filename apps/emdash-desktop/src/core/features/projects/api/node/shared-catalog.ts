@@ -41,10 +41,10 @@ export interface SharedHostCatalog {
 /**
  * Decides who owns a project's shared data before every change to it.
  *
- * - `ok(null)`: this desktop owns it (local host, or a server without a catalog). Write the local
- *   row, as always.
+ * - `ok(null)`: this desktop owns it (local host, a server without a catalog, or an offline host
+ *   that was never shared). Write the local row, as always.
  * - `ok(catalog)`: the host owns it. Write there first, then the local row.
- * - `err`: ownership is unknown because the host is not connected. Refuse; never write locally.
+ * - `err`: the host owns it and is not connected. Refuse; never write locally.
  */
 export interface SharedCatalogResolver {
   forHost(host: HostRef): Promise<Result<SharedHostCatalog | null, SharedHostWriteError>>;

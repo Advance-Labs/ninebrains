@@ -19,8 +19,9 @@ import type { Result } from '@emdash/shared';
 /**
  * - `shared`: the host owns the catalog. Write there first, then the local row.
  * - `local`: this desktop owns it.
- * - `unsupported`: a connected server without the catalog. Same behavior as `local`.
- * - `unreachable`: not connected, so ownership is unknown. Never treat it as `local`.
+ * - `unsupported`: a connected server without the catalog, or a disconnected host that has never
+ *   been sent our rows. Same behavior as `local`; the first import uploads what changed meanwhile.
+ * - `unreachable`: not connected, and the host has our rows. Never treat it as `local`.
  */
 export type CatalogMode = 'shared' | 'local' | 'unsupported' | 'unreachable';
 

@@ -11,6 +11,7 @@ import {
   createConversationRegistry,
 } from '@core/features/conversations/api/node/registry';
 import {
+  createWorkspaceRegistry,
   liveWorkspaces,
   workspaceRegistryTable as workspaces,
 } from '@core/features/workspaces/api/node/registry';
@@ -45,6 +46,7 @@ export type ApplyCatalogSnapshotInput = {
 };
 
 type ChildRef = { id: string; projectId: string };
+type TaskRef = { projectId: string; taskId: string };
 
 export type AppliedCatalogChanges = {
   createdProjects: string[];
@@ -53,7 +55,8 @@ export type AppliedCatalogChanges = {
   mergedProjects: { from: string; to: string }[];
   changedTasks: ChildRef[];
   removedTasks: ChildRef[];
-  changedTerminals: boolean;
+  /** Tasks whose list of terminals changed. */
+  changedTerminals: TaskRef[];
   linkedConversations: string[];
   unlinkedConversations: string[];
   /** Links whose conversation or task is not mirrored yet. Apply again when it arrives. */
@@ -79,7 +82,7 @@ class SnapshotApplier {
     mergedProjects: [],
     changedTasks: [],
     removedTasks: [],
-    changedTerminals: false,
+    changedTerminals: [],
     linkedConversations: [],
     unlinkedConversations: [],
     hasWaitingLinks: false,
@@ -155,6 +158,7 @@ class SnapshotApplier {
       changes.mergedProjects.push({ from: twin.id, to: project.id });
     }
 
+    if (!this.isHidden(project.id)) this.trackRepository(project.repositoryWorkspaceId);
     const row = tx.select().from(projects).where(eq(projects.id, project.id)).get();
     if (!row) {
       if (this.isHeld('project', project.id)) return;
@@ -252,7 +256,10 @@ class SnapshotApplier {
           .where(eq(terminals.id, terminal.id))
           .run();
       }
-      this.changes.changedTerminals = true;
+      this.changes.changedTerminals.push({
+        projectId: terminal.projectId,
+        taskId: terminal.taskId,
+      });
     }
   }
 
@@ -311,7 +318,7 @@ class SnapshotApplier {
     if (!row) return true;
     if (this.isHeld('task', row.taskId)) return false;
     this.tx.delete(terminals).where(eq(terminals.id, id)).run();
-    this.changes.changedTerminals = true;
+    this.changes.changedTerminals.push({ projectId: row.projectId, taskId: row.taskId });
     return true;
   }
 
@@ -358,6 +365,18 @@ class SnapshotApplier {
       .where(eq(hostCatalogHiddenProjects.projectId, id))
       .run();
     return true;
+  }
+
+  /**
+   * Deleting our own project for this repository stops tracking it, and the workspace sync never
+   * starts again by itself. Another computer's project needs it back.
+   */
+  private trackRepository(workspaceId: string): void {
+    createWorkspaceRegistry(this.input.db).trackAgain(
+      workspaceId,
+      { location: 'remote', sshConnectionId: this.input.connectionId },
+      this.tx
+    );
   }
 
   private hasProject(id: string): boolean {

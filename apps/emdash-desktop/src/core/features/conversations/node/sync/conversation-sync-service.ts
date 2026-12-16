@@ -7,6 +7,7 @@ import type { RuntimeBroker } from '@emdash/core/services/runtime-broker/api';
 import { createScope, type Scope } from '@emdash/shared/concurrency';
 import { observe, remote, whenReady } from '@emdash/wire/state';
 import type { AppDb } from '@core/services/app-db/node/db';
+import { announceConversationChange } from './announce-conversation-change';
 import {
   applyConversationSnapshot,
   type ConversationHostIdentity,
@@ -64,6 +65,8 @@ export class ConversationSyncService {
               db: this.options.db,
               host: hostIdentity,
               records: parsed,
+              // Another computer may have made the change. Local changes announce themselves.
+              onRefreshed: isLocalHostRef(host) ? undefined : announceConversationChange,
             });
           })
           .catch((error) => {

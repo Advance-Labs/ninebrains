@@ -18,6 +18,7 @@ import {
 import { runtimeResolveErrorSchema } from '@emdash/core/services/runtime-broker/api';
 import {
   defineContract,
+  eventStream,
   fallible,
   liveLog,
   liveModel,
@@ -118,9 +119,16 @@ export const terminalSliceErrorSchema = z.union([
   sharedHostWriteErrorSchema,
 ]);
 
+/** The task's terminal list changed for a reason other than a call from this window. */
+export const terminalsChangedEventSchema = terminalTaskInputSchema;
+
 export const terminalsDomain = 'terminals' as const;
 
 export const terminalsContract = defineContract({
+  events: eventStream({
+    key: z.void(),
+    event: terminalsChangedEventSchema,
+  }),
   list: fallible({
     input: terminalTaskInputSchema,
     data: z.array(terminalRecordSchema),

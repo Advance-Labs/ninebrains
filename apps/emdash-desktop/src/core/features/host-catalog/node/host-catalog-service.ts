@@ -15,6 +15,7 @@ import { mapConversationRowToConversation } from '@core/features/conversations/a
 import { projectEvents } from '@core/features/projects/api/node/project-events';
 import { projectSubject } from '@core/features/projects/contributions/subject';
 import { taskSubject } from '@core/features/tasks/contributions/subject';
+import { terminalWireEvents } from '@core/features/terminals/api/node';
 import { workspaceRegistryTable as workspaces } from '@core/features/workspaces/api/node/registry';
 import type { Project } from '@core/primitives/projects/api';
 import type { AppDb } from '@core/services/app-db/node/db';
@@ -30,6 +31,7 @@ import {
   isImportFinished,
   markImportFinished,
   markImportNeeded,
+  markImportStarted,
   markViewStateMoved,
   readHiddenProjectIds,
   readHostState,
@@ -38,8 +40,8 @@ import {
   resolveProjectId,
 } from './catalog-state';
 import {
+  connectedCatalogMode,
   createHostCatalogGateway,
-  remoteCatalogMode,
   type CatalogClient,
 } from './host-catalog-gateway';
 import { buildImportBatch, hasUnseenRecords } from './import-batch';
@@ -101,6 +103,7 @@ export class HostCatalogService implements HostCatalog {
       hosts: options.hosts,
       writesFor: (id) => this.writesFor(id),
       waitForImport: (id) => this.waitForImport(id),
+      hasShared: (id) => readHostState(options.db, id) !== undefined,
       onError: options.onError,
     });
     // Links and projects can arrive before the mirror rows they point to.
@@ -126,7 +129,7 @@ export class HostCatalogService implements HostCatalog {
     const connectionId = sshConnectionIdOf(host);
     if (this.disposed || isLocalHostRef(host) || !connectionId) return;
     this.detachHost(host);
-    const mode = remoteCatalogMode(this.options.hosts, host);
+    const mode = connectedCatalogMode(this.options.hosts, host);
     if (mode === 'unsupported') {
       // Anything created while the host had no catalog must reach it once it has one.
       markImportNeeded(this.options.db, connectionId);
@@ -367,7 +370,9 @@ export class HostCatalogService implements HostCatalog {
     if (readHostState(db, connectionId)?.hostId !== hostId) {
       db.transaction((tx) => {
         forgetSeenRecords(tx, connectionId);
-        markImportNeeded(tx, connectionId);
+        // Before the request: the host may keep the rows even if its answer never arrives, and
+        // from then on an offline change here would lose against the host's copy.
+        markImportStarted(tx, connectionId, hostId);
       });
     }
     const batch = buildImportBatch(db, connectionId);
@@ -451,6 +456,10 @@ export class HostCatalogService implements HostCatalog {
     }
     for (const id of changes.removedProjects) projectEvents._emit('project:deleted', id);
     this.publishConversations(changes);
+    const tasksWithTerminals = new Map(
+      changes.changedTerminals.map((task) => [task.taskId, task] as const)
+    );
+    for (const task of tasksWithTerminals.values()) terminalWireEvents.emit(undefined, task);
 
     const tasksChanged = changes.changedTasks.length > 0 || changes.removedTasks.length > 0;
     if (tasksChanged) {
@@ -481,6 +490,7 @@ export class HostCatalogService implements HostCatalog {
     }
     for (const id of changes.unlinkedConversations) {
       conversationEvents._emit('conversation:deleted', id);
+      conversationWireEvents.emit(undefined, { type: 'removed', conversationId: id });
     }
   }
 

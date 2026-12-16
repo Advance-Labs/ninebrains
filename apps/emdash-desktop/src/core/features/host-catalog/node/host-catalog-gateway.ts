@@ -24,28 +24,38 @@ export type HostCatalogGatewayOptions = {
   writesFor(connectionId: string): LocalWrites;
   /** Settles once this computer's own rows are on the host, or after a bounded wait. */
   waitForImport(connectionId: string): Promise<void>;
+  /** Whether this computer has ever put its rows into this host's catalog. */
+  hasShared(connectionId: string): boolean;
   onError?: (context: string, error: unknown) => void;
 };
 
-/** Protocol support for the current connection; `undefined` while the host is not ready. */
-export function remoteCatalogMode(
+/** What the current connection supports; `undefined` while the host is not ready. */
+export function connectedCatalogMode(
   hosts: Pick<Hosts, 'get'>,
   host: HostRef
-): Exclude<CatalogMode, 'local'> {
+): 'shared' | 'unsupported' | undefined {
   let minor: number | undefined;
   try {
     minor = hosts.get(host)?.runtime.agreedMinor();
   } catch {
     // The host registry is shutting down.
   }
-  if (minor === undefined) return 'unreachable';
+  if (minor === undefined) return undefined;
   return supportsSharedHost(minor) ? 'shared' : 'unsupported';
 }
 
 /** Writes each change to the host that owns it, over that host's current connection. */
 export function createHostCatalogGateway(options: HostCatalogGatewayOptions): CatalogGateway {
-  const modeOf = (host: HostRef): CatalogMode =>
-    isLocalHostRef(host) ? 'local' : remoteCatalogMode(options.hosts, host);
+  const modeOf = (host: HostRef): CatalogMode => {
+    const id = sshConnectionIdOf(host);
+    if (isLocalHostRef(host) || !id) return 'local';
+    // A host that never had our rows cannot have changed them, and the first import uploads
+    // whatever is here by then. Only a host that has them can disagree with an offline change.
+    return (
+      connectedCatalogMode(options.hosts, host) ??
+      (options.hasShared(id) ? 'unreachable' : 'unsupported')
+    );
+  };
 
   const run = async <T>(
     host: HostRef,

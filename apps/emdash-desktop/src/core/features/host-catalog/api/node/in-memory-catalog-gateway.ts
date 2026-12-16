@@ -26,7 +26,10 @@ import {
 const FAKE_HOST_ID = '00000000-0000-4000-8000-000000000000';
 
 export type InMemoryCatalogGateway = CatalogGateway & {
-  /** Defaults: the local host is `local`, every other host is `shared`. */
+  /**
+   * Defaults: the local host is `local`, every other host is `shared`. For an offline host, set
+   * `unreachable` if it was shared before and `unsupported` if it never was.
+   */
   setMode(host: HostRef, mode: CatalogMode): void;
   /** Makes the next mutation, on any host, fail without writing. */
   failNext(error: CatalogGatewayError): void;

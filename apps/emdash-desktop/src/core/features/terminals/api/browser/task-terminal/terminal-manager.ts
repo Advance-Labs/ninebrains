@@ -53,6 +53,12 @@ export class TerminalManagerStore implements Disposable {
   private readonly sessionKeys = new Map<string, string>();
   private liveSessions: Record<string, TerminalSessionState> | null = null;
   private liveSessionsScope: Scope | null = null;
+  private readonly stopListening: () => void;
+  /** Terminals a call from this window is changing. A read cannot tell their outcome yet. */
+  private readonly changing = new Map<string, number>();
+  /** Counts starts and ends of those calls, to spot a read that overlapped one. */
+  private changeCount = 0;
+  private appliedWhileChanging = false;
 
   constructor(
     projectId: string,
@@ -64,9 +70,13 @@ export class TerminalManagerStore implements Disposable {
     this.taskId = taskId;
 
     this.list = new Resource<Terminal[]>(async () => {
-      const result = await (await getTerminalsClient()).list({ projectId, taskId });
-      if (!result.success) throw new Error(terminalErrorMessage(result.error));
-      return result.data;
+      const client = await getTerminalsClient();
+      for (;;) {
+        const changeCount = this.changeCount;
+        const result = await client.list({ projectId, taskId });
+        if (!result.success) throw new Error(terminalErrorMessage(result.error));
+        if (changeCount === this.changeCount) return result.data;
+      }
     }, [{ kind: 'demand' }]);
 
     makeObservable(this, {
@@ -85,20 +95,27 @@ export class TerminalManagerStore implements Disposable {
       (data) => {
         if (!data) return;
         runInAction(() => {
+          if (this.changing.size > 0) this.appliedWhileChanging = true;
           const incomingIds = new Set(data.map((t) => t.id));
 
-          // Add new entries (no connect()).
+          // Add new entries (no connect()) and take over names changed elsewhere.
           for (const terminal of data) {
-            if (!this.terminals.has(terminal.id)) {
+            if (this.changing.has(terminal.id)) continue;
+            const store = this.terminals.get(terminal.id);
+            if (!store) {
               this.terminals.set(terminal.id, new TerminalStore(terminal));
+            } else if (store.data.name !== terminal.name) {
+              store.data.name = terminal.name;
             }
             if (!this.sessions.has(terminal.id)) {
               this.sessions.set(terminal.id, this.createSession(terminal));
             }
           }
 
-          // Remove stale entries.
-          const staleIds = Array.from(this.terminals.keys()).filter((id) => !incomingIds.has(id));
+          // Remove stale entries. This only closes our view; the host keeps or ends the session.
+          const staleIds = Array.from(this.terminals.keys()).filter(
+            (id) => !incomingIds.has(id) && !this.changing.has(id)
+          );
           for (const id of staleIds) {
             this.sessions.get(id)?.destroy();
             this.sessions.delete(id);
@@ -130,6 +147,53 @@ export class TerminalManagerStore implements Disposable {
         }
       }
     );
+    this.stopListening = this.listenForChanges();
+  }
+
+  /** Terminals created, renamed or removed on another computer. */
+  private listenForChanges(): () => void {
+    let stopped = false;
+    let unsubscribe: (() => void) | undefined;
+    const reload = () => {
+      // Nothing has asked for the list yet; its first read will be current.
+      if (this.list.data !== null || this.list.loading) this.list.invalidate();
+    };
+    void getTerminalsClient()
+      .then((client) =>
+        client.events.subscribe(undefined, {
+          onEvent: (event) => {
+            if (event.taskId === this.taskId && event.projectId === this.projectId) reload();
+          },
+          onGap: reload,
+        })
+      )
+      .then((stop) => {
+        if (stopped) stop();
+        else unsubscribe = stop;
+      })
+      .catch((error) => log.warn('TerminalManagerStore: no terminal events', { error }));
+    return () => {
+      stopped = true;
+      unsubscribe?.();
+    };
+  }
+
+  /** Keeps a list read during `change` from undoing what this window already shows. */
+  private async whileChanging<T>(terminalId: string, change: () => Promise<T>): Promise<T> {
+    this.changing.set(terminalId, (this.changing.get(terminalId) ?? 0) + 1);
+    this.changeCount += 1;
+    try {
+      return await change();
+    } finally {
+      const others = (this.changing.get(terminalId) ?? 1) - 1;
+      if (others > 0) this.changing.set(terminalId, others);
+      else this.changing.delete(terminalId);
+      this.changeCount += 1;
+      if (this.changing.size === 0 && this.appliedWhileChanging) {
+        this.appliedWhileChanging = false;
+        this.list.invalidate();
+      }
+    }
   }
 
   get isLoaded(): boolean {
@@ -144,6 +208,10 @@ export class TerminalManagerStore implements Disposable {
   }
 
   async createTerminal(params: CreateTerminalParams): Promise<Terminal> {
+    return this.whileChanging(params.id, () => this.create(params));
+  }
+
+  private async create(params: CreateTerminalParams): Promise<Terminal> {
     if (this.hostAccess?.liveAction.kind === 'disabled') {
       throw new Error('Live actions are unavailable for this Project.');
     }
@@ -212,6 +280,10 @@ export class TerminalManagerStore implements Disposable {
   }
 
   async deleteTerminal(terminalId: string): Promise<void> {
+    return this.whileChanging(terminalId, () => this.delete(terminalId));
+  }
+
+  private async delete(terminalId: string): Promise<void> {
     const store = this.terminals.get(terminalId);
     const session = this.sessions.get(terminalId);
     if (!store) return;
@@ -267,6 +339,7 @@ export class TerminalManagerStore implements Disposable {
   dispose(): void {
     this._disposeReaction();
     this._disposeHostReaction();
+    this.stopListening();
     this.stopWatchingSessions();
     for (const session of this.sessions.values()) {
       session.destroy();
@@ -275,6 +348,10 @@ export class TerminalManagerStore implements Disposable {
   }
 
   async renameTerminal(terminalId: string, name: string): Promise<void> {
+    return this.whileChanging(terminalId, () => this.rename(terminalId, name));
+  }
+
+  private async rename(terminalId: string, name: string): Promise<void> {
     const store = this.terminals.get(terminalId);
     if (!store) return;
 

@@ -1,6 +1,6 @@
 import { formatHostRef, hostRef, LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
 import { observable, runInAction } from 'mobx';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as ConversationsClientModule from '@core/features/conversations/api/browser/client';
 import { ConversationManagerStore } from '@core/features/conversations/api/browser/conversation-manager';
 import type {
@@ -356,6 +356,96 @@ describe('ConversationManagerStore session hydration', () => {
     await vi.waitFor(() => expect(session?.status).toBe('ready'));
     expect(frontendConnect).toHaveBeenCalledTimes(1);
     expect(store.conversations.get(transcript.id)?.data.title).toBe('Preserved transcript');
+    store.dispose();
+  });
+});
+
+describe('ConversationManagerStore changes from another computer', () => {
+  type Options = { onEvent(event: object): void; onGap(): void };
+  const conversation = (id: string, title = id, taskId = 'task-1') => ({
+    id,
+    projectId: 'project-1',
+    taskId,
+    providerId: 'codex' as const,
+    title,
+    lastInteractedAt: null,
+    isInitialConversation: false,
+  });
+  // The session listeners need a ready host, which these tests do not.
+  const offline = { kind: 'degraded', situation: 'offline', recovery: 'automatic' } as const;
+  const host = {
+    state: offline,
+    liveAction: { kind: 'disabled', state: offline },
+  } as ProjectHostAccess;
+  const listeners: Options[] = [];
+  const getConversationsForTask = vi.fn();
+  const deleteConversation = vi.fn();
+  const emit = (event: object) => listeners.forEach(({ onEvent }) => onEvent(event));
+
+  beforeEach(() => {
+    vi.stubGlobal('window', {});
+    listeners.length = 0;
+    getConversationsForTask.mockReset();
+    conversationsClientOverride.current = {
+      events: {
+        subscribe: async (_: unknown, options: Options) => {
+          listeners.push(options);
+          return () => {};
+        },
+      },
+      getConversationsForTask,
+      deleteConversation,
+      dehydrateConversation,
+    };
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    conversationsClientOverride.current = null;
+  });
+
+  async function open(...preloaded: ReturnType<typeof conversation>[]) {
+    const store = new ConversationManagerStore(
+      'project-1',
+      'task-1',
+      preloaded,
+      localSessionHost,
+      host
+    );
+    await vi.waitFor(() => expect(listeners).toHaveLength(4));
+    return store;
+  }
+
+  it('drops a removed conversation from view without asking the host for anything', async () => {
+    const store = await open(conversation('a'), conversation('b'));
+    const destroy = vi.spyOn(store.sessions.get('a')!, 'destroy');
+
+    emit({ type: 'removed', conversationId: 'a' });
+
+    expect([...store.conversations.keys()]).toEqual(['b']);
+    expect([...store.sessions.keys()]).toEqual(['b']);
+    expect(destroy).toHaveBeenCalledOnce();
+    expect(deleteConversation).not.toHaveBeenCalled();
+    expect(dehydrateConversation).not.toHaveBeenCalled();
+    store.dispose();
+  });
+
+  it('drops a conversation that moved to another task', async () => {
+    const store = await open(conversation('a'));
+    emit({ type: 'created', conversation: conversation('a', 'a', 'task-2') });
+    expect(store.conversations.size).toBe(0);
+    store.dispose();
+  });
+
+  it('reads the conversations again after missed events', async () => {
+    const store = await open(conversation('gone'), conversation('kept'));
+    getConversationsForTask.mockResolvedValue([
+      conversation('kept', 'Renamed'),
+      conversation('new'),
+    ]);
+    listeners.forEach(({ onGap }) => onGap());
+    await vi.waitFor(() => expect([...store.conversations.keys()]).toEqual(['kept', 'new']));
+    expect(store.conversations.get('kept')?.data.title).toBe('Renamed');
+    expect(getConversationsForTask).toHaveBeenCalledOnce();
     store.dispose();
   });
 });

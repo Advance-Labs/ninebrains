@@ -47,6 +47,17 @@ export function markImportFinished(
     .run();
 }
 
+/** Remembers the host our rows go to. From now on it counts as shared, even while offline. */
+export function markImportStarted(tx: DrizzleTx, connectionId: string, hostId: string): void {
+  tx.insert(hostCatalogState)
+    .values({ sshConnectionId: connectionId, hostId, importedAt: null })
+    .onConflictDoUpdate({
+      target: hostCatalogState.sshConnectionId,
+      set: { hostId, importedAt: null },
+    })
+    .run();
+}
+
 /** Asks for another import on the next connection. Forgets nothing else. */
 export function markImportNeeded(source: Source, connectionId: string): void {
   source

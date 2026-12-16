@@ -9,6 +9,7 @@ import { TerminalManagerStore } from '@core/features/terminals/api/browser/task-
 const createTerminal = vi.hoisted(() => vi.fn());
 const listTerminals = vi.hoisted(() => vi.fn());
 const hydrateTerminal = vi.hoisted(() => vi.fn());
+const subscribeEvents = vi.hoisted(() => vi.fn(async () => () => {}));
 const renameTerminal = vi.hoisted(() => vi.fn());
 const deleteTerminal = vi.hoisted(() => vi.fn());
 const frontendConnect = vi.hoisted(() => vi.fn());
@@ -25,6 +26,7 @@ vi.mock('@core/features/settings/api/browser/app-settings-client', () => ({
 
 vi.mock('@core/features/terminals/api/browser/client', () => ({
   getTerminalsClient: async () => ({
+    events: { subscribe: subscribeEvents },
     create: createTerminal,
     delete: deleteTerminal,
     list: listTerminals,
@@ -324,6 +326,105 @@ describe('TerminalManagerStore session hydration', () => {
     await vi.waitFor(() => expect(session?.status).toBe('ready'));
     expect(hydrateTerminal).toHaveBeenCalledTimes(1);
     expect(frontendConnect).toHaveBeenCalledTimes(1);
+    store.dispose();
+  });
+});
+
+describe('TerminalManagerStore changes from another computer', () => {
+  const record = (id: string, name = id) => ({
+    id,
+    projectId: 'p',
+    taskId: 'task',
+    name,
+    shellId: 'system' as const,
+  });
+  const listed = (...data: unknown[]) => listTerminals.mockResolvedValue({ success: true, data });
+  const stop = vi.fn();
+  type Options = { onEvent(event: object): void; onGap(): void };
+  let events: Options;
+
+  beforeEach(() => {
+    for (const mock of [createTerminal, listTerminals, deleteTerminal, renameTerminal, stop])
+      mock.mockReset();
+    frontendDispose.mockReset();
+    subscribeEvents.mockImplementation((async (_key: unknown, options: Options) => {
+      events = options;
+      return stop;
+    }) as never);
+  });
+
+  async function open() {
+    const store = new TerminalManagerStore('p', 'task');
+    await vi.waitFor(() => expect(store.isLoaded).toBe(true));
+    return store;
+  }
+  const names = (store: TerminalManagerStore) =>
+    [...store.terminals.values()].map(({ data }) => data.name);
+
+  it('shows a created, renamed and removed terminal without any action here', async () => {
+    listed(record('t1'), record('t2'));
+    const store = await open();
+
+    listed(record('t1', 'build'), record('t3'));
+    events.onEvent({ projectId: 'p', taskId: 'task' });
+
+    await vi.waitFor(() => expect(names(store)).toEqual(['build', 't3']));
+    expect([...store.sessions.keys()]).toEqual(['t1', 't3']);
+    expect(deleteTerminal).not.toHaveBeenCalled();
+    store.dispose();
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it('reloads after missed events, and ignores other tasks', async () => {
+    listed();
+    const store = await open();
+    expect(listTerminals).toHaveBeenCalledOnce();
+    events.onEvent({ projectId: 'p', taskId: 'other' });
+    expect(listTerminals).toHaveBeenCalledOnce();
+    listed(record('t1'));
+    events.onGap();
+    await vi.waitFor(() => expect(names(store)).toEqual(['t1']));
+    store.dispose();
+  });
+
+  it('keeps a terminal being created here through a reload that does not list it', async () => {
+    listed();
+    const store = await open();
+    let finish = (_: unknown) => {};
+    createTerminal.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const creating = store.createTerminal(record('mine'));
+    const session = store.sessions.get('mine');
+
+    events.onEvent({ projectId: 'p', taskId: 'task' });
+    await vi.waitFor(() => expect(listTerminals).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(store.list.loading).toBe(false));
+    expect(store.sessions.get('mine')).toBe(session);
+
+    listed(record('mine'), record('theirs'));
+    finish({
+      success: true,
+      data: { terminal: record('mine'), key: { workspaceId: 'w', terminalId: 'mine' } },
+    });
+    await creating;
+    await vi.waitFor(() => expect(names(store)).toEqual(['mine', 'theirs']));
+    expect(store.sessions.get('mine')).toBe(session);
+    store.dispose();
+  });
+
+  it('does not bring back a terminal deleted here while the list was being read', async () => {
+    listed(record('t1'));
+    const store = await open();
+    let answer = (_: unknown) => {};
+    listTerminals.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    events.onEvent({ projectId: 'p', taskId: 'task' });
+    await vi.waitFor(() => expect(listTerminals).toHaveBeenCalledTimes(2));
+    deleteTerminal.mockResolvedValue({ success: true, data: undefined });
+    await store.deleteTerminal('t1');
+
+    listed();
+    answer({ success: true, data: [record('t1')] });
+    await vi.waitFor(() => expect(store.list.loading).toBe(false));
+    expect(names(store)).toEqual([]);
     store.dispose();
   });
 });
