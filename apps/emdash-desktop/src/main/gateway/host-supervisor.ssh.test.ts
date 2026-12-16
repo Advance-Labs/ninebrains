@@ -5,6 +5,7 @@ import { peek } from '@emdash/wire/state';
 import type { Client } from 'ssh2';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ManagedHostConnection } from '@core/services/hosts/node/managed-host-connection';
+import { SshHostKeyChangedError } from '@core/services/ssh/node/host-keys/host-key';
 import { SshConnectionManager } from '@core/services/ssh/node/lifecycle/ssh-connection-manager';
 
 class PhysicalClient extends EventEmitter {
@@ -59,12 +60,46 @@ describe('supervisor with the production SSH generation adapter', () => {
     expect(peek(fixture.supervisor.state).kind).toBe('blocked');
     expect(fixture.clients).toHaveLength(2);
   });
+
+  it('does not reconnect by itself after a changed host key', async () => {
+    const connecting = fixture.managed.connectSsh();
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.clients[0]!.emit('ready');
+    await connecting;
+    fixture.hostKey.failure = new SshHostKeyChangedError({
+      role: 'destination',
+      host: 'fault.invalid',
+      port: 22,
+      trusted: null,
+      presented: null,
+      removable: true,
+    });
+    fixture.clients[0]!.emit('close');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fixture.clients).toHaveLength(2);
+    fixture.clients[1]!.emit('error', new Error('Host denied (verification failed)'));
+
+    await vi.advanceTimersByTimeAsync(3_600_000);
+
+    const availability = peek(fixture.supervisor.state);
+    expect(availability.kind).toBe('blocked');
+    expect(fixture.clients).toHaveLength(2);
+    expect(peek(fixture.managed.availability)).toMatchObject({
+      kind: 'unavailable',
+      recovery: 'blocked',
+      issue: { message: expect.stringContaining('has changed') },
+    });
+  });
 });
 
 function createFixture() {
   const scope = createScope({ label: 'supervisor-physical-ssh-test' });
   const clients: PhysicalClient[] = [];
+  const hostKey: { failure?: SshHostKeyChangedError } = {};
   const manager = new SshConnectionManager({
+    hostKeys: {
+      open: async (config) => ({ config, failure: hostKey.failure, confirm: () => undefined }),
+    },
     createClient: () => {
       const instance = new PhysicalClient();
       clients.push(instance);
@@ -106,5 +141,5 @@ function createFixture() {
   manager.on('connection-event', (event) => {
     if (event.type === 'disconnected') supervisor.sshDisconnected();
   });
-  return { scope, manager, clients, supervisor, managed };
+  return { scope, hostKey, manager, clients, supervisor, managed };
 }

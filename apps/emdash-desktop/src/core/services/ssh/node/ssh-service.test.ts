@@ -6,8 +6,12 @@ import type { ConnectionState, SshConfig } from '@core/primitives/ssh/api';
 import type { AppDb } from '@core/services/app-db/node/db';
 import type { SshConnectionRow } from '@core/services/app-db/node/schema';
 import type { SshConnectResult } from './connect/resolve-ssh-connect-config';
+import { HostKeyTrust } from './host-keys/host-key-trust';
 import { SshConnectionManager } from './lifecycle/ssh-connection-manager';
 import { SshService, type SshServiceDeps } from './ssh-service';
+import { acceptAnyHostKey } from './testing/accept-any-host-key';
+import { MemoryHostKeyStore } from './testing/memory-host-key-store';
+import { generateHostKey, startSshTestServer } from './testing/ssh-test-server';
 
 const { privateKey: hostKey } = generateKeyPairSync('rsa', {
   modulusLength: 2048,
@@ -27,6 +31,7 @@ const baseConfig: SshConfig & { password?: string } = {
 
 function createService(options: {
   manager: SshConnectionManager;
+  hostKeys?: SshServiceDeps['hostKeys'];
   resolve: () => Promise<SshConnectResult>;
   createId?: () => string;
   now?: () => number;
@@ -39,6 +44,8 @@ function createService(options: {
     resolveConnectConfig: options.resolve,
     parseSshConfigFile: vi.fn(),
     resolveSshConfig: vi.fn(),
+    hostKeys: options.hostKeys ?? { get: async () => null, forget: vi.fn() },
+    jumpHosts: { describe: vi.fn(), forget: vi.fn() },
     telemetry: {
       capture: options.capture ?? vi.fn<SshServiceDeps['telemetry']['capture']>(),
     },
@@ -185,13 +192,18 @@ function createIntentFixture(options: {
       debugLogs: [],
     })
   );
+  const resolveSshConfig = vi.fn();
+  const hostKeys = { get: vi.fn(async () => null), forget: vi.fn() };
+  const jumpHosts = { describe: vi.fn(), forget: vi.fn() };
   const service = new SshService({
     db,
     manager,
     runtime: { remove: vi.fn() },
     resolveConnectConfig,
     parseSshConfigFile: vi.fn(),
-    resolveSshConfig: vi.fn(),
+    resolveSshConfig,
+    hostKeys,
+    jumpHosts,
     telemetry: { capture: vi.fn() },
     log: { warn: vi.fn() },
     now: () => options.now ?? 0,
@@ -203,8 +215,77 @@ function createIntentFixture(options: {
     row,
     updateSets,
     resolveConnectConfig,
+    resolveSshConfig,
+    hostKeys,
+    jumpHosts,
   };
 }
+
+describe('SshService host keys', () => {
+  it('reports the verified key of a tested connection and refuses a changed one', async () => {
+    const store = new MemoryHostKeyStore();
+    const test = async (port: number) => {
+      const service = createService({
+        manager: new SshConnectionManager({ hostKeys: new HostKeyTrust(store) }),
+        hostKeys: store,
+        resolve: async () => ({
+          config: { host: '127.0.0.1', port, username: 'alice', password: 'secret' },
+          cleanup() {},
+          debugLogs: [],
+        }),
+      });
+      return await service.testConnection({
+        id: '',
+        name: 'Test',
+        host: '127.0.0.1',
+        port,
+        username: 'alice',
+        authType: 'password',
+        password: 'secret',
+      });
+    };
+    const original = await startSshTestServer([generateHostKey()]);
+    const first = await test(original.port);
+    await original.close();
+    expect(first).toMatchObject({
+      success: true,
+      hostKey: { role: 'destination', trusted: { algorithm: 'ssh-ed25519' } },
+    });
+
+    const impostor = await startSshTestServer([generateHostKey()], { port: original.port });
+    const second = await test(original.port);
+    await impostor.close();
+
+    expect(second).toMatchObject({
+      success: false,
+      hostKeyChange: { removable: true, trusted: first.hostKey?.trusted },
+    });
+    expect(impostor.authAttempts).toEqual([]);
+  });
+
+  it('lists the resolved destination and its jump hosts, and forgets each in its own store', async () => {
+    const fixture = createIntentFixture({ shouldConnect: null });
+    fixture.row.metadata = { sshConfigAlias: 'corp' } as SshConnectionRow['metadata'];
+    fixture.resolveSshConfig.mockResolvedValue({
+      hostname: 'real.example.com',
+      port: 2222,
+      proxyJump: 'bastion',
+    });
+    const jump = { role: 'jump' as const, host: 'bastion', port: 22, trusted: null };
+    fixture.jumpHosts.describe.mockResolvedValue([jump]);
+
+    await expect(fixture.service.getHostKeys('ssh-1')).resolves.toEqual([
+      { role: 'destination', host: 'real.example.com', port: 2222, trusted: null },
+      jump,
+    ]);
+
+    await fixture.service.forgetHostKey({ role: 'jump', host: 'bastion', port: 22 });
+    expect(fixture.jumpHosts.forget).toHaveBeenCalledWith('bastion', 22);
+    expect(fixture.hostKeys.forget).not.toHaveBeenCalled();
+    await fixture.service.forgetHostKey({ role: 'destination', host: 'h', port: 2222 });
+    expect(fixture.hostKeys.forget).toHaveBeenCalledWith({ host: 'h', port: 2222 });
+  });
+});
 
 describe('SshService.testConnection', () => {
   const servers: Server[] = [];
@@ -219,7 +300,7 @@ describe('SshService.testConnection', () => {
     const { server, port } = await startServer();
     servers.push(server);
     const cleanups: string[] = [];
-    const manager = new SshConnectionManager();
+    const manager = new SshConnectionManager({ hostKeys: acceptAnyHostKey });
     const dropConnection = vi.spyOn(manager, 'dropConnection');
     const capture = vi.fn<SshServiceDeps['telemetry']['capture']>();
     const service = createService({
@@ -264,6 +345,7 @@ describe('SshService.testConnection', () => {
       }
     }
     const manager = new SshConnectionManager({
+      hostKeys: acceptAnyHostKey,
       createClient: () => new DebugClient() as unknown as Client,
     });
     const service = createService({
@@ -284,7 +366,7 @@ describe('SshService.testConnection', () => {
 
   it('maps resolver and client failures and still cleans up', async () => {
     const resolverCapture = vi.fn<SshServiceDeps['telemetry']['capture']>();
-    const resolverManager = new SshConnectionManager();
+    const resolverManager = new SshConnectionManager({ hostKeys: acceptAnyHostKey });
     const resolverDrop = vi.spyOn(resolverManager, 'dropConnection');
     const resolverService = createService({
       manager: resolverManager,
@@ -312,6 +394,7 @@ describe('SshService.testConnection', () => {
       }
     }
     const errorManager = new SshConnectionManager({
+      hostKeys: acceptAnyHostKey,
       createClient: () => new ErrorClient() as unknown as Client,
     });
     const errorService = createService({
@@ -339,6 +422,7 @@ describe('SshService.testConnection', () => {
     }
     const closingService = createService({
       manager: new SshConnectionManager({
+        hostKeys: acceptAnyHostKey,
         createClient: () => new ClosingClient() as unknown as Client,
       }),
       resolve: async () => ({
@@ -362,6 +446,7 @@ describe('SshService.testConnection', () => {
     }
     const throwingService = createService({
       manager: new SshConnectionManager({
+        hostKeys: acceptAnyHostKey,
         createClient: () => new ThrowingClient() as unknown as Client,
       }),
       resolve: async () => ({

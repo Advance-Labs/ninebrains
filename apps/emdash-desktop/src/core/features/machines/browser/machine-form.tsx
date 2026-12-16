@@ -11,7 +11,12 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { getMachinesStore } from '@core/features/machines/contributions/app-stores';
-import type { ConnectionTestResult, SshConfig, SshConfigHost } from '@core/primitives/ssh/api';
+import type {
+  ConnectionTestResult,
+  SshConfig,
+  SshConfigHost,
+  SshHostKeyTarget,
+} from '@core/primitives/ssh/api';
 import { suggestedAuthTypeForSshConfigHost, type MachineAuthType } from './machine-form-model';
 import { machineFormSchema } from './machine-form-schema';
 import { useSshConfigHost, useSshConfigHosts } from './use-ssh-config-hosts';
@@ -337,6 +342,16 @@ export function useMachineForm({ initialConfig, onSaved }: UseMachineFormOptions
     }
   };
 
+  const handleForgetHostKey = async (target: SshHostKeyTarget) => {
+    try {
+      await machines.forgetHostKey({ role: target.role, host: target.host, port: target.port });
+      setTestState('idle');
+      setTestResult(null);
+    } catch (error) {
+      setTestResult({ success: false, error: formatMachineError(error) });
+    }
+  };
+
   return {
     form,
     isEditing,
@@ -356,7 +371,47 @@ export function useMachineForm({ initialConfig, onSaved }: UseMachineFormOptions
     applySshConfigHost,
     selectManualConnection,
     handleTestConnection,
+    handleForgetHostKey,
   };
+}
+
+/** Two steps on purpose: dropping a trusted key must not happen on the way to a retry. */
+function ChangedHostKeyAction({
+  change,
+  onRemove,
+}: {
+  change: SshHostKeyTarget;
+  onRemove: (target: SshHostKeyTarget) => Promise<void>;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  if (!confirming) {
+    return (
+      <Button
+        type="button"
+        variant="secondary"
+        size="xs"
+        className="mt-2"
+        onClick={() => setConfirming(true)}
+      >
+        Remove old key…
+      </Button>
+    );
+  }
+  return (
+    <div className="mt-2 flex flex-col gap-2 text-xs">
+      <span>
+        The next connection to {change.host}:{change.port} will trust whatever key it presents.
+      </span>
+      <span className="flex gap-2">
+        <Button type="button" variant="destructive" size="xs" onClick={() => void onRemove(change)}>
+          Remove old key
+        </Button>
+        <Button type="button" variant="secondary" size="xs" onClick={() => setConfirming(false)}>
+          Keep it
+        </Button>
+      </span>
+    </div>
+  );
 }
 
 export type MachineFormController = ReturnType<typeof useMachineForm>;
@@ -656,6 +711,20 @@ export function MachineFormFields({
               </button>
             ) : null}
           </div>
+          {testState === 'success' && testResult?.hostKey?.trusted ? (
+            <div className="text-muted-foreground mt-1 text-xs">
+              Host key:{' '}
+              <span className="font-mono break-all">
+                {testResult.hostKey.trusted.algorithm} {testResult.hostKey.trusted.fingerprint}
+              </span>
+            </div>
+          ) : null}
+          {testState === 'error' && testResult?.hostKeyChange?.removable ? (
+            <ChangedHostKeyAction
+              change={testResult.hostKeyChange}
+              onRemove={controller.handleForgetHostKey}
+            />
+          ) : null}
           {showDebugLogs && testResult?.debugLogs && (
             <pre className="bg-muted text-muted-foreground mt-2 max-h-32 overflow-y-auto rounded px-2 py-1.5 text-xs">
               {testResult.debugLogs.join('\n')}

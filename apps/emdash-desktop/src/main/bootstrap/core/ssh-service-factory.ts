@@ -8,6 +8,9 @@ import { parseSshConfigFile } from '@core/services/ssh/node/config/sshConfigPars
 import { createProductionSshConnectConfigResolver } from '@core/services/ssh/node/connect/production-connect-config';
 import { SshConnectionsModel } from '@core/services/ssh/node/connections-model';
 import type { SshCredentialService } from '@core/services/ssh/node/credentials/ssh-credential-service';
+import { AppDbHostKeyStore } from '@core/services/ssh/node/host-keys/host-key-store';
+import { HostKeyTrust } from '@core/services/ssh/node/host-keys/host-key-trust';
+import { JumpHostTrust } from '@core/services/ssh/node/host-keys/jump-host-trust';
 import { SshConnectionManager } from '@core/services/ssh/node/lifecycle/ssh-connection-manager';
 import { SshService, type SshServiceDeps } from '@core/services/ssh/node/ssh-service';
 
@@ -17,13 +20,21 @@ export interface CreateSshServiceDeps {
   credentials: SshCredentialService;
   logger: Logger;
   telemetry: SshServiceDeps['telemetry'];
+  /** Directory for generated OpenSSH files, including trusted jump-host keys. */
+  sshStateDir: string;
 }
 
 export function createSshService(deps: CreateSshServiceDeps): SshServiceHandle {
   const scope = deps.scope.child('ssh-service');
   const connections = scope.use(new SshConnectionsModel());
-  const resolveConnectConfig = createProductionSshConnectConfigResolver(deps.credentials);
+  const hostKeys = new AppDbHostKeyStore(deps.db);
+  const jumpHosts = new JumpHostTrust({ stateDir: deps.sshStateDir, resolveSshConfig });
+  const resolveConnectConfig = createProductionSshConnectConfigResolver(
+    deps.credentials,
+    jumpHosts
+  );
   const manager = new SshConnectionManager({
+    hostKeys: new HostKeyTrust(hostKeys),
     publishEvent: (event) => connections.publishEvent(event),
     log: deps.logger,
   });
@@ -34,6 +45,8 @@ export function createSshService(deps: CreateSshServiceDeps): SshServiceHandle {
     resolveConnectConfig,
     parseSshConfigFile,
     resolveSshConfig,
+    hostKeys,
+    jumpHosts,
     telemetry: deps.telemetry,
     log: deps.logger,
   });

@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { app, powerMonitor } from 'electron';
 import type { SshServiceHandle } from '@core/manifests/node/ssh-service-handle';
@@ -27,6 +28,7 @@ export async function bootInfrastructure(database: DatabaseBundle): Promise<Infr
     credentials: new SshCredentialService(encryptedAppSecretsStore),
     logger: log,
     telemetry: telemetryService,
+    sshStateDir: join(app.getPath('userData'), 'ssh'),
   });
   const hostSettings = await database.appSettings.get('remoteMachine');
   const clientId = await getDesktopClientId();

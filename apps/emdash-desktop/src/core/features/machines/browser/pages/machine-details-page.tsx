@@ -44,6 +44,7 @@ import { isServerUsable } from '@core/services/hosts/api';
 import { HostSettingsCard } from '../components/host-settings-card';
 import { MachineConnectionRow } from '../components/machine-connection-card';
 import { MachineConversationsList } from '../components/machine-conversations-list';
+import { MachineHostKeysRow } from '../components/machine-host-keys';
 import { ResourceUtilizationRow } from '../components/machine-resources';
 import { deriveMachineStatusKind } from '../components/machine-status-kind';
 import { MachineSystemDependenciesCard } from '../components/machine-system-dependencies';
@@ -311,6 +312,7 @@ export const MachineDetailsPage = observer(function MachineDetailsPage({
                   onRetry={retryMachine}
                   onDisconnect={disconnectMachine}
                 />
+                <MachineHostKeysRow machine={machine} state={state} />
                 <div
                   aria-disabled={!connected}
                   className={cn(!connected && 'pointer-events-none opacity-33')}

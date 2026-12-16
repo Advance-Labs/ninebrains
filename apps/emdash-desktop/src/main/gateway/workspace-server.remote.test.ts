@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { createHosts } from '@core/services/hosts/node/hosts';
 import { workspaceServerLayout } from '@core/services/hosts/node/workspace-server/layout';
 import { SshConnectionManager } from '@core/services/ssh/node/lifecycle/ssh-connection-manager';
+import { acceptAnyHostKey } from '@core/services/ssh/node/testing/accept-any-host-key';
 import { createDesktopRuntimeBroker } from './runtime-broker';
 
 const remoteTestEnabled = process.env['EMDASH_TEST_REMOTE_WSS'] === '1';
@@ -21,7 +22,7 @@ describe.skipIf(!remoteTestEnabled)('workspace-server cold install over Docker S
   it('installs, resolves a runtime, and preserves the session across an SSH reconnect', async () => {
     const connectionId = 'docker-workspace-server-smoke';
     const scope = createScope({ label: 'workspace-server-docker-test' });
-    const manager = new SshConnectionManager();
+    const manager = new SshConnectionManager({ hostKeys: acceptAnyHostKey });
     const connectConfig: ConnectConfig = {
       host: '127.0.0.1',
       port: 2223,

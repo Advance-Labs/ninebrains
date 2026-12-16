@@ -277,6 +277,8 @@ function setup(
     getSshConfigHosts: async () => [],
     getSshConfigHost: async ({ alias }) => ({ host: alias }),
     testConnection: async () => ({ success: true }),
+    getHostKeys: async () => [],
+    forgetHostKey: async () => {},
   });
   const hostSettings = expose(machinesContract.hostSettings, {
     current: () => cell({ settings: {}, parseError: false }),

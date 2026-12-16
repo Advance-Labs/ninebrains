@@ -66,6 +66,10 @@ vi.mock('../components/machine-connection-card', () => ({
   MachineConnectionRow: () => <div>System panel</div>,
 }));
 
+vi.mock('../components/machine-host-keys', () => ({
+  MachineHostKeysRow: () => null,
+}));
+
 vi.mock('../components/machine-conversations-list', () => ({
   MachineConversationsList: () => <div>Conversations panel</div>,
 }));

@@ -9,6 +9,7 @@ import {
   type ResolvedSshConfig,
 } from '../config/resolve-ssh-config';
 import { findSshConfigHostByHostName, parseSshConfigFile } from '../config/sshConfigParser';
+import type { JumpHostSshConfig } from '../host-keys/jump-host-trust';
 import {
   spawnProxyCommand as defaultSpawnProxyCommand,
   spawnProxyJump as defaultSpawnProxyJump,
@@ -43,8 +44,11 @@ export interface SshConnectDeps {
   spawnProxyJump: (
     jumpSpec: string,
     destHost: string,
-    destPort: number
+    destPort: number,
+    sshConfig: JumpHostSshConfig
   ) => Omit<TransportResult, 'process'>;
+  /** Writes the OpenSSH config that enforces host-key checks on every hop. */
+  prepareJumpHosts: (jumpSpec: string) => Promise<JumpHostSshConfig>;
   createAgent: (socketPath: string) => BaseAgent;
   env: Record<string, string | undefined>;
 }
@@ -65,8 +69,11 @@ function defaultDeps(): SshConnectDeps {
       return match ? await defaultResolveSshConfig(match.host).catch(() => undefined) : undefined;
     },
     spawnProxyCommand: (command, tokens) => defaultSpawnProxyCommand(command, tokens),
-    spawnProxyJump: (jumpSpec, destHost, destPort) =>
-      defaultSpawnProxyJump(jumpSpec, destHost, destPort),
+    spawnProxyJump: (jumpSpec, destHost, destPort, sshConfig) =>
+      defaultSpawnProxyJump(jumpSpec, destHost, destPort, sshConfig),
+    prepareJumpHosts: async () => {
+      throw new Error('Jump host trust dependency was not provided');
+    },
     createAgent,
     env: process.env,
   };
@@ -123,7 +130,7 @@ export async function resolveSshConnectConfig(
   if (proxyCommand) {
     transport = deps.spawnProxyCommand(proxyCommand, tokens);
   } else if (proxyJump) {
-    transport = deps.spawnProxyJump(proxyJump, host, port);
+    transport = deps.spawnProxyJump(proxyJump, host, port, await deps.prepareJumpHosts(proxyJump));
   }
 
   if (transport) {
