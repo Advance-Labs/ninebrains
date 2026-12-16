@@ -1,3 +1,4 @@
+import { ok } from '@emdash/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { restoreTask } from './restoreTask';
 
@@ -8,10 +9,15 @@ const mocks = vi.hoisted(() => ({
 }));
 
 const db = {
+  select: () => ({
+    from: () => ({ where: () => ({ limit: async () => [{ projectId: 'project-1' }] }) }),
+  }),
   update: () => ({
     set: mocks.updateSet,
   }),
 } as never;
+
+const localCatalogs = { forProject: async () => ok(null) };
 
 describe('restoreTask', () => {
   beforeEach(() => {
@@ -40,7 +46,8 @@ describe('restoreTask', () => {
       },
     ]);
 
-    const task = await restoreTask(db, 'task-1');
+    const result = await restoreTask(db, localCatalogs, 'task-1');
+    const task = result.success ? result.data : undefined;
 
     expect(mocks.updateSet).toHaveBeenCalledWith(
       expect.objectContaining({

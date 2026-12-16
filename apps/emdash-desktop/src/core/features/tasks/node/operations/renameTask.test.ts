@@ -1,3 +1,4 @@
+import { ok } from '@emdash/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TaskRow } from '@core/services/app-db/node/schema';
 import { renameTask } from './renameTask';
@@ -47,6 +48,8 @@ function mockUpdateRows(rows: TaskRow[]) {
   return { set, where, returning };
 }
 
+const localCatalogs = { forProject: async () => ok(null) };
+
 describe('renameTask', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -59,7 +62,7 @@ describe('renameTask', () => {
     mockSelectRows([originalRow]);
     const update = mockUpdateRows([updatedRow]);
 
-    const result = await renameTask(db, 'project-1', 'task-1', 'new-title');
+    const result = await renameTask(db, localCatalogs, 'project-1', 'task-1', 'new-title');
 
     expect(result.success).toBe(true);
     if (!result.success) return;
@@ -73,7 +76,7 @@ describe('renameTask', () => {
   it('returns task-not-found when the task does not exist in the requested project', async () => {
     mockSelectRows([]);
 
-    const result = await renameTask(db, 'project-1', 'missing-task', 'new-title');
+    const result = await renameTask(db, localCatalogs, 'project-1', 'missing-task', 'new-title');
 
     expect(result).toEqual({
       success: false,

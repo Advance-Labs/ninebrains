@@ -4,12 +4,7 @@ import { createManualClock } from '@emdash/shared/testing';
 import { describe, expect, it, vi } from 'vitest';
 import type { IExecutionContext } from '#primitives/exec/api';
 import { LOCAL_HOST_REF } from '#primitives/host/api';
-import {
-  hostFileRef,
-  parseAbsolute,
-  resourceKeyFromFileRef,
-  type HostFileRef,
-} from '#primitives/path/api';
+import { hostFileRef, parseAbsolute, type HostFileRef } from '#primitives/path/api';
 import type {
   ResolvedShellProfile,
   ShellFallbackEvent,
@@ -17,7 +12,7 @@ import type {
   TerminalShellId,
   TerminalShellResolver,
 } from '#primitives/terminal-shell/api';
-import type { TerminalSessionState } from '#runtimes/terminals/api';
+import { terminalSessionKey, type TerminalSessionState } from '#runtimes/terminals/api';
 import { makeLegacyTmuxSessionName, makeTmuxSessionName, tmuxArgs } from '#services/pty/api';
 import { FakePtySpawner } from '#services/pty/testing';
 import {
@@ -199,7 +194,7 @@ describe('TerminalsRuntime', () => {
 
     await waitFor(async () => Object.keys(await devServers(runtime)).length === 1);
     expect(await devServers(runtime)).toEqual({
-      [`${workspaceKey(workspace)}:terminal-1:http::5173`]: {
+      [`${terminalSessionKey({ workspace, id: 'terminal-1' })}:http::5173`]: {
         key: { workspace, id: 'terminal-1' },
         protocol: 'http:',
         host: 'localhost',
@@ -220,7 +215,7 @@ describe('TerminalsRuntime', () => {
     const runtime = new TerminalsRuntime({ spawner, userEnv: async () => testUserEnv(), scope });
     const workspace = testWorkspace();
     const key = { workspace, id: 'terminal-1' };
-    const sessionKey = `${workspaceKey(workspace)}:terminal-1`;
+    const sessionKey = terminalSessionKey(key);
     await runtime.start({ key, spec: { cwd: '/repo', env: {} } });
     spawner.processes[0]!.emitData('scrollback line\n');
 
@@ -239,7 +234,7 @@ describe('TerminalsRuntime', () => {
     const runtime = new TerminalsRuntime({ spawner, userEnv: async () => testUserEnv(), scope });
     const workspace = testWorkspace();
     const key = { workspace, id: 'terminal-1' };
-    const sessionKey = `${workspaceKey(workspace)}:terminal-1`;
+    const sessionKey = terminalSessionKey(key);
     await runtime.start({ key, spec: { cwd: '/repo', env: {} } });
     spawner.processes[0]!.emitData('output\n');
 
@@ -258,7 +253,7 @@ describe('TerminalsRuntime', () => {
     const runtime = new TerminalsRuntime({ spawner, userEnv: async () => testUserEnv(), scope });
     const workspace = testWorkspace();
     const key = { workspace, id: 'terminal-1' };
-    const sessionKey = `${workspaceKey(workspace)}:terminal-1`;
+    const sessionKey = terminalSessionKey(key);
     await runtime.start({ key, spec: { cwd: '/repo', env: {} } });
     spawner.processes[0]!.emitExit({ exitCode: 0, signal: null });
     expect((await sessions(runtime))[sessionKey]).toBeDefined();
@@ -288,7 +283,7 @@ describe('TerminalsRuntime', () => {
     const runtime = new TerminalsRuntime({ spawner, userEnv: async () => testUserEnv(), scope });
     const workspace = testWorkspace();
     const key = { workspace, id: 'terminal-1' };
-    const sessionKey = `${workspaceKey(workspace)}:terminal-1`;
+    const sessionKey = terminalSessionKey(key);
     await runtime.start({ key, spec: { cwd: '/repo', env: {} } });
     spawner.processes[0]!.emitData('first run\n');
     spawner.processes[0]!.emitExit({ exitCode: 0, signal: null });
@@ -326,7 +321,7 @@ describe('TerminalsRuntime', () => {
 
     expect(await sessions(runtime)).toEqual({});
     for (const key of keys) {
-      expectNoSessionResidue(`${workspaceKey(workspace)}:${key.id}`, leakContainers(runtime));
+      expectNoSessionResidue(terminalSessionKey(key), leakContainers(runtime));
     }
     await scope.dispose();
   });
@@ -347,7 +342,7 @@ describe('TerminalsRuntime', () => {
     });
     const workspace = testWorkspace();
     const key = { workspace, id: 'terminal-1' };
-    const sessionKey = `${workspaceKey(workspace)}:terminal-1`;
+    const sessionKey = terminalSessionKey(key);
     await runtime.start({ key, spec: { cwd: '/repo', env: {} } });
     const unsubscribe = await runtime.outputLog(key).subscribe(() => {});
     unsubscribe();
@@ -549,6 +544,7 @@ describe('TerminalsRuntime', () => {
     expect(exec.exec).toHaveBeenCalledWith(
       'tmux',
       tmuxArgs([
+        '-u',
         'list-sessions',
         '-F',
         '#{session_name}\t#{session_activity}\t#{@emdash_identity}\t#{pid}',
@@ -701,6 +697,7 @@ type RuntimeInternals = {
   interactiveConfigs: Map<string, unknown>;
   startCounts: Map<string, unknown>;
   previewSources: Map<string, unknown>;
+  controllers: Map<string, unknown>;
   registry: { get(key: string): unknown };
 };
 
@@ -713,6 +710,7 @@ function leakContainers(runtime: TerminalsRuntime): LeakCheckContainer[] {
     mapContainer('interactiveConfigs', internals.interactiveConfigs),
     mapContainer('startCounts', internals.startCounts),
     mapContainer('previewSources', internals.previewSources),
+    mapContainer('controllers', internals.controllers),
     { name: 'ptyRegistry', has: (key) => internals.registry.get(key) !== undefined },
   ];
 }
@@ -735,10 +733,6 @@ async function devServers(runtime: TerminalsRuntime) {
   } finally {
     await lease.release();
   }
-}
-
-function workspaceKey(workspace: HostFileRef): string {
-  return resourceKeyFromFileRef(workspace);
 }
 
 async function waitFor(predicate: () => boolean | Promise<boolean>): Promise<void> {

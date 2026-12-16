@@ -15,6 +15,7 @@ import {
   type ProjectProviderTransport,
 } from '@core/features/projects/api/node/project-provider';
 import { resolveProjectEffectiveSettings } from '@core/features/projects/api/node/settings/effective-settings';
+import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import type { TaskSessionManager } from '@core/features/tasks/api/node/task-session-manager';
 import {
   dirnameHostPath,
@@ -75,6 +76,7 @@ export type CreateProjectProviderDependencies = {
     tmuxHistoryLimit?: number;
   }>;
   taskSessions: Pick<TaskSessionManager, 'teardownAllForProject'>;
+  catalogs: Pick<SharedCatalogResolver, 'modeForHost'>;
   /**
    * Lazy migration 5 (spec: github-git-settings §10): one-time move of the
    * app-wide defaultWorktreeDirectory into the local host default. Injected
@@ -196,6 +198,12 @@ export async function createProvider(
       settings,
       workspaceRegistry: runtime.data.workspaceRegistry,
       repoFacts,
+      // Other computers may be using these sessions. An unreachable host can not say it is
+      // unshared, so its sessions are left alone too.
+      keepsSessionsOnClose: async () => {
+        const mode = await dependencies.catalogs.modeForHost(host);
+        return mode === 'shared' || mode === 'unreachable';
+      },
     };
     const fetchService = dependencies.createGitRepositoryFetch(git, repository, () =>
       repositoryService.getBaseRemote()

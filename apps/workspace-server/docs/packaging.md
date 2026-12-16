@@ -22,6 +22,15 @@ pnpm run package --target darwin-arm64
 pnpm run package --target linux-x64 --target linux-arm64
 ```
 
+On Linux, `--native` builds for the current architecture without Docker:
+
+```bash
+pnpm run package --target linux-x64 --native --verify
+```
+
+It needs a C++ compiler, `make` and `python3`, and the result needs the build machine's glibc or a
+newer one. Use it for a host you build on, not for releases.
+
 Add `--verify` to smoke-test each finished archive:
 
 ```bash
@@ -31,12 +40,13 @@ pnpm run package --target linux-x64 --verify
 
 Darwin verification extracts the archive into a temporary directory and runs the daemon's
 `start`, `status`, and `stop` commands with an isolated socket. Linux verification runs the same
-sequence in `debian:bookworm-slim`, where no host Node.js installation is available.
+sequence in `debian:bookworm-slim`, where no host Node.js installation is available. With `--native` it runs
+directly on the host.
 
 The packaging process:
 
-1. Bundles the server and its ten workers with all pure-JavaScript dependencies emitted into the
-   entry files or shared chunks.
+1. Bundles the server and every worker listed in `src/gateway/worker-manifest.ts`, with all
+   pure-JavaScript dependencies emitted into the entry files or shared chunks.
 2. Installs only `node-pty`, `better-sqlite3`, `@parcel/watcher`, and their runtime dependencies for
    the target platform. Linux native modules are compiled in the Docker builder; Darwin modules
    are installed with the downloaded target Node.js runtime.
@@ -54,77 +64,56 @@ desktop installer deliberately treats an existing `versions/<version>/` director
 
 ## Publish a Release
 
-Workspace-server releases use the same Cloudflare R2 bucket and credentials as desktop releases.
-All workspace-server objects live under the `workspace-server/` prefix:
+Ninebrains publishes the server as GitHub releases. A release asset's URL is
+`releases/download/<tag>/<file>`, so each directory of the layout the desktop expects is a tag:
 
 ```text
-workspace-server/
-  channels/
-    stable/protocol-7.json
-    canary/protocol-7.json
-  <version>/
-    install.sh
-    emdash-workspace-server-<version>-linux-x64.tar.gz
-    emdash-workspace-server-<version>-linux-x64.tar.gz.sha256
-    emdash-workspace-server-<version>-linux-arm64.tar.gz
-    emdash-workspace-server-<version>-linux-arm64.tar.gz.sha256
-    emdash-workspace-server-<version>-darwin-arm64.tar.gz
-    emdash-workspace-server-<version>-darwin-arm64.tar.gz.sha256
+workspace-server/<version>            install.sh, and an archive and .sha256 per target
+workspace-server/channels/<channel>   protocol-<major>.json
 ```
 
-The release workflow has `stable` and `canary` channels. Stable uses the version from
-`apps/workspace-server/package.json`. Canary increments that version's patch and appends the
-workflow run number: package version `0.1.0` becomes `0.1.1-canary.<run>`. Every run builds and
-publishes its own immutable artifacts; releases are not promoted between channels.
+`.github/workflows/release-workspace-server.yml` builds `linux-x64` and `linux-arm64`, smoke-tests
+both, runs `install.sh` against the staged files, publishes the version, and then moves the channel
+pointer. Only the publish job can write to the repository, and it runs nothing but `gh`. It runs only when someone dispatches it, from `main` or `release/*`, on a commit with a
+green `ci-ok`.
 
-Both channels build and smoke-verify all three targets, test `install.sh` against a local
-`file://` mirror, and move only their own protocol-major pointer after every immutable object is
-available. Existing versioned objects may only be skipped when their contents have the same
-SHA-256; the uploader refuses to replace different contents. Channel pointers are the only mutable
-release objects. Installation scripts exist only under immutable version directories, require
-`--version`, and never select a release channel.
+**Stable** uses the version in `apps/workspace-server/package.json`. **Canary** raises the patch and
+adds the run number: `0.1.0` becomes `0.1.1-canary.<run>`.
 
-The workflow build matrix is derived from `releaseTargets` and its runner mapping in
-`scripts/package-helpers.ts`. Adding or removing a release target there changes both the required
-artifact set and the CI build matrix.
+1. Raise `version` in `apps/workspace-server/package.json` and merge to `main`. Skip for canary.
+2. Dispatch:
 
-To publish stable:
+   ```bash
+   gh workflow run release-workspace-server.yml --ref main -f channel=stable
+   ```
 
-1. Bump `version` in `apps/workspace-server/package.json`. Never reuse a published version.
-2. Merge the change to `main`.
-3. Dispatch `.github/workflows/release-workspace-server.yml` from GitHub Actions and select the
-   `stable` channel, or run:
+Rules the workflow relies on:
 
-```bash
-gh workflow run release-workspace-server.yml --ref main -f channel=stable
-```
+- **Never "Latest".** The desktop updater reads `/releases/latest`. Every server release is a
+  prerelease with `latest=false`, and the last step fails if one became Latest anyway. Do not edit
+  these releases into normal ones.
+- **Versions are immutable.** The workflow refuses a published version. `install.sh` treats an
+  installed `versions/<version>/` as final.
+- **The channel release is edited in place.** GitHub's immutable-releases setting must stay off for
+  this repository. The pointer is missing for a moment while it is replaced; installs that hit that
+  moment fail and can be retried.
+- **A failed publish** is repeated with **Re-run failed jobs**, which reuses the same artifacts. Do
+  not re-run all jobs.
 
-For a canary build, no package-version change is required: select `canary` or pass
-`-f channel=canary`. Canary versions are derived from the package version and GitHub run number;
-do not write the canary suffix into `package.json`.
+The target list and runners come from `releaseTargets` in `scripts/package-helpers.ts`. Staging is in
+`scripts/github-release.ts`.
 
-For manual recovery, download the immutable versioned installer and pin that same version
-explicitly:
+To install a version by hand:
 
 ```bash
 version=<version>
-curl -fsSL "https://releases.emdash.sh/workspace-server/$version/install.sh" |
+curl -fsSL "https://github.com/Advance-Labs/ninebrains/releases/download/workspace-server/$version/install.sh" |
   sh -s -- --version "$version"
 ```
 
-The workflow fails before building if the version's Linux x64 archive already exists at
-`https://releases.emdash.sh/workspace-server/`. Pull requests and pushes to `main` that affect the
-workspace server or its bundled workspace packages also run
-`.github/workflows/workspace-server-package-check.yml`, which packages and verifies Linux x64.
-If the publish job fails after immutable artifacts are uploaded, use **Re-run failed jobs** on that
-same GitHub Actions run. This reuses the retained build artifacts byte for byte; do not dispatch a
-new run or choose **Re-run all jobs**. The upload is idempotent: equal immutable objects are skipped
-and mutable selectors converge to the same release. Do not repair a partial publication by editing
-R2 objects manually.
-
 ## Publish to Local Minio
 
-The Docker remote dev loop uses the same object layout as R2, but publishes to the local minio
+The Docker remote dev loop uses the same layout with S3 objects, and publishes to the local minio
 service from `docker-compose.yaml`:
 
 ```bash

@@ -1,0 +1,320 @@
+name: Release Workspace Server
+
+# Ninebrains: builds the workspace server for Linux x64 and arm64 and publishes it as GitHub
+# releases. Manual only. The tags match the URLs the desktop builds (installer.ts):
+#
+#   workspace-server/<version>            archives, checksums, install.sh. Never changes.
+#   workspace-server/channels/<channel>   protocol-<major>.json, naming the version to install.
+#
+# The version is published first and the channel pointer last, so a pointer never names a missing
+# version. Every release here is a prerelease with latest=false: the desktop updater reads
+# /releases/latest, which must stay the newest desktop release. GitHub cannot pick a prerelease.
+#
+# How to release: apps/workspace-server/docs/packaging.md.
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: stable releases the package.json version; canary derives X.Y.(Z+1)-canary.<run>
+        required: true
+        type: choice
+        options: [stable, canary]
+        default: canary
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workspace-server-release
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+    outputs:
+      version: ${{ steps.metadata.outputs.version }}
+      matrix: ${{ steps.metadata.outputs.matrix }}
+    steps:
+      - name: Refuse refs other than main and release/*
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          case "$REF" in
+            refs/heads/main | refs/heads/release/*) echo "Releasing from $REF" ;;
+            *) echo "::error::Releases run from main or a release/* branch, not $REF."; exit 1 ;;
+          esac
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Require ci-ok on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tooling/scripts/require-green.mjs "$GITHUB_SHA"
+
+      - name: Resolve the version
+        id: metadata
+        env:
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          node --experimental-strip-types apps/workspace-server/scripts/print-release-metadata.ts \
+            "$CHANNEL" "$GITHUB_RUN_NUMBER" | tee -a "$GITHUB_OUTPUT"
+
+      # Published versions are immutable; install.sh treats an installed version as final.
+      - name: Refuse a published version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.metadata.outputs.version }}
+        run: |
+          matches=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/workspace-server/$VERSION" \
+            --jq "[.[] | select(.ref == \"refs/tags/workspace-server/$VERSION\")] | length")
+          if [ "$matches" != 0 ]; then
+            echo "::error::workspace-server/$VERSION is already published. Bump apps/workspace-server/package.json."
+            exit 1
+          fi
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: preflight
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          version: 10.28.2
+
+      # No dependency or download caches: a release should not trust what another run stored.
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Build and smoke-test
+        working-directory: apps/workspace-server
+        env:
+          TARGET: ${{ matrix.target }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: pnpm run package --target "$TARGET" --version "$VERSION" --verify
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: workspace-server-${{ matrix.target }}
+          path: |
+            apps/workspace-server/dist-artifacts/*.tar.gz
+            apps/workspace-server/dist-artifacts/*.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  # Everything that runs repository or dependency code happens here, with a read-only token.
+  stage:
+    name: Stage
+    needs: [preflight, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      versionTag: ${{ steps.stage.outputs.versionTag }}
+      channelTag: ${{ steps.stage.outputs.channelTag }}
+    env:
+      CHANNEL: ${{ inputs.channel }}
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          version: 10.28.2
+
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Build the release contract
+        run: pnpm exec nx build @emdash/core
+
+      - name: Download artifacts
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: workspace-server-*
+          merge-multiple: true
+          path: apps/workspace-server/dist-artifacts
+
+      - name: Check and stage the release assets
+        id: stage
+        working-directory: apps/workspace-server
+        run: |
+          pnpm exec tsx scripts/stage-github-release.ts --channel "$CHANNEL" --version "$VERSION" \
+            | tee -a "$GITHUB_OUTPUT"
+
+      # The published install.sh against the files about to be published, on a bare Debian.
+      - name: Test the installer against the staged files
+        env:
+          VERSION_DIRECTORY: ${{ steps.stage.outputs.versionDirectory }}
+        run: |
+          mirror="$RUNNER_TEMP/mirror"
+          mkdir -p "$mirror"
+          cp -r "$VERSION_DIRECTORY" "$mirror/$VERSION"
+          docker run --rm --env HOME=/tmp/home --env VERSION --volume "$mirror:/mirror:ro" \
+            debian:bookworm-slim sh -euc '
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends ca-certificates curl
+              mkdir -p "$HOME"
+              sh "/mirror/$VERSION/install.sh" --base-url file:///mirror --version "$VERSION"
+              server=$HOME/.ninebrains/workspace-server/current/bin/emdash-workspace-server
+              "$server" start
+              "$server" status
+              "$server" stop
+            '
+
+      - name: Upload the release files
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-files
+          # version/ and channel/
+          path: apps/workspace-server/dist-release
+          if-no-files-found: error
+          retention-days: 7
+
+  # The only job that can write. It runs nothing but gh on the staged files: no checkout, no install.
+  publish:
+    name: Publish
+    needs: [preflight, stage]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      CHANNEL: ${{ inputs.channel }}
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - name: Download the release files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-files
+          path: release
+
+      # Draft first, so the version appears with all of its files or not at all. "Re-run failed
+      # jobs" reuses the same artifacts; an already published version must match them exactly.
+      - name: Publish the version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_TAG: ${{ needs.stage.outputs.versionTag }}
+          VERSION_DIRECTORY: release/version
+        run: |
+          state=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$VERSION_TAG\") | \"\(.draft) \(.target_commitish)\"")
+          case "$state" in
+            '')
+              gh release create "$VERSION_TAG" --draft --prerelease --latest=false --target "$GITHUB_SHA" --title "Workspace server $VERSION" --notes "Server for shared and remote hosts. Not the Ninebrains desktop app. Built from $GITHUB_SHA."
+              ;;
+            "true $GITHUB_SHA") echo "Reusing the draft from an earlier attempt" ;;
+            'false '*)
+              mkdir "$RUNNER_TEMP/published"
+              gh release download "$VERSION_TAG" --dir "$RUNNER_TEMP/published"
+              diff -r "$RUNNER_TEMP/published" "$VERSION_DIRECTORY"
+              echo "$VERSION_TAG is already published with these exact files"
+              exit 0
+              ;;
+            *) echo "::error::Unexpected $VERSION_TAG release state: $state"; exit 1 ;;
+          esac
+          gh release upload "$VERSION_TAG" "$VERSION_DIRECTORY"/* --clobber
+          gh release edit "$VERSION_TAG" --draft=false --prerelease --latest=false
+
+      - name: Point the channel at the version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL_TAG: ${{ needs.stage.outputs.channelTag }}
+          CHANNEL_DIRECTORY: release/channel
+        run: |
+          if ! gh release view "$CHANNEL_TAG" >/dev/null 2>&1; then
+            gh release create "$CHANNEL_TAG" --prerelease --latest=false --target "$GITHUB_SHA" --title "Workspace server $CHANNEL channel" --notes "Names the workspace-server version that the $CHANNEL channel installs. Updated in place."
+          fi
+          gh release upload "$CHANNEL_TAG" "$CHANNEL_DIRECTORY"/* --clobber
+
+  verify:
+    name: Verify
+    needs: [preflight, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CHANNEL: ${{ inputs.channel }}
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - name: Check that no server release became Latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          case "$latest" in
+            workspace-server/*) echo "::error::$latest became the Latest release; desktop updates are broken until that is undone."; exit 1 ;;
+          esac
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          version: 10.28.2
+
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Build the release contract
+        run: pnpm exec nx build @emdash/core
+
+      - name: Verify what GitHub serves
+        working-directory: apps/workspace-server
+        run: |
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download"
+          pnpm exec tsx scripts/verify-pointer.ts --base-url "$base" --channel "$CHANNEL" \
+            --version "$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/install.sh" \
+            "$base/workspace-server/$VERSION/install.sh"
+          HOME="$RUNNER_TEMP/home" sh "$RUNNER_TEMP/install.sh" --version "$VERSION"

@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, unlink } from 'node:fs/promises';
 import { createConnection, createServer, type Server, type Socket } from 'node:net';
 import { dirname } from 'node:path';
+import type { WireHealth } from '@emdash/core/workspace-server';
 import type { Controller, WireTransport } from '@emdash/wire/rpc';
 import { createWireSessionHub, streamTransport } from '@emdash/wire/rpc';
 import { DEFAULT_WORKSPACE_SERVER_SOCKET_PATH } from '../daemon/paths';
@@ -22,7 +23,8 @@ export async function serveSocket(
 ): Promise<SocketServeHandle> {
   const socketPath = options.socketPath ?? DEFAULT_WORKSPACE_SERVER_SOCKET_PATH;
   const server = createServer();
-  const hub = createWireSessionHub(controller);
+  const sockets = new Set<Socket>();
+  const hub = createWireSessionHub(withConnectedClients(controller, () => sockets.size));
 
   await mkdir(dirname(socketPath), { recursive: true, mode: 0o700 });
   await unlinkStaleSocket(socketPath);
@@ -32,6 +34,8 @@ export async function serveSocket(
       // The wire transport observes close/end; individual socket errors do not
       // need to crash the daemon.
     });
+    sockets.add(socket);
+    socket.once('close', () => sockets.delete(socket));
     hub.open(randomUUID(), socketTransport(socket));
   });
 
@@ -43,6 +47,22 @@ export async function serveSocket(
       await hub.dispose();
       await closeServer(server);
       await unlink(socketPath).catch(() => {});
+    },
+  };
+}
+
+/** Adds the number of open sockets to `health`. Stdio has no such count, so it lives here. */
+function withConnectedClients(controller: Controller, count: () => number): Controller {
+  return {
+    async call(path, input, meta) {
+      const output = await controller.call(path, input, meta);
+      if (path !== 'health') return output;
+      return { ...(output as WireHealth), connectedClients: count() } satisfies WireHealth;
+    },
+    resolveLive: (topic) => controller.resolveLive(topic),
+    acquireLive: (topic) => controller.acquireLive(topic),
+    dispose: async () => {
+      await controller.dispose?.();
     },
   };
 }

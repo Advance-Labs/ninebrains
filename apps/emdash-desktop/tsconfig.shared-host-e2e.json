@@ -1,0 +1,10 @@
+{
+  // The shared-host scenarios run the main process and the terminal's browser code together, so
+  // they need both environments. Keeping them apart keeps DOM types out of tsconfig.node.json.
+  "extends": "./tsconfig.node.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+  },
+  "include": ["src/main/bootstrap/boot/shared-host-e2e/**/*", "src/types/**/*"],
+  "exclude": ["node_modules", "dist", "out"]
+}

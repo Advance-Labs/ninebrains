@@ -65,13 +65,14 @@ Notes:
 | Validate migrations | `pnpm run test:migrations` | `apps/emdash-desktop/` |
 | Reset dev databases | `pnpm run db:reset` | `apps/emdash-desktop/` |
 
-The `db:generate` dispatcher covers all five Drizzle schemas in the repo and
+The `db:generate` dispatcher covers all six Drizzle schemas in the repo and
 prints the follow-up obligations (fixtures, migration tests) after generating:
 
 | Schema | Owner | Migrations directory |
 | --- | --- | --- |
 | `app` | `apps/emdash-desktop` | `apps/emdash-desktop/drizzle/` |
 | `automations` | `packages/core` | `packages/core/src/runtimes/automations/node/persistence/migrations/` |
+| `catalog` | `packages/core` | `packages/core/src/runtimes/catalog/node/persistence/migrations/` |
 | `conversations` | `packages/core` | `packages/core/src/runtimes/conversations/node/persistence/migrations/` |
 | `file-search` | `packages/core` | `packages/core/src/runtimes/file-search/node/storage/migrations/` |
 | `workspace-registry` | `packages/core` | `packages/core/src/runtimes/workspace-registry/node/persistence/migrations/` |

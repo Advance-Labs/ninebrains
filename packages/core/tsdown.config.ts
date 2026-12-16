@@ -3,6 +3,7 @@ import { defineConfig } from 'tsdown';
 export default defineConfig({
   entry: {
     'primitives-path-api': 'src/primitives/path/api/index.ts',
+    'primitives-session-control-api': 'src/primitives/session-control/api/index.ts',
     'primitives-host-api': 'src/primitives/host/api/index.ts',
     'primitives-git-credentials-api': 'src/primitives/git-credentials/api/index.ts',
     'primitives-exclusion-policy-api': 'src/primitives/exclusion-policy/api/index.ts',
@@ -50,6 +51,8 @@ export default defineConfig({
     'runtimes-agent-config-node': 'src/runtimes/agent-config/node/index.ts',
     'runtimes-automations-api': 'src/runtimes/automations/api/index.ts',
     'runtimes-automations-node': 'src/runtimes/automations/node/index.ts',
+    'runtimes-catalog-api': 'src/runtimes/catalog/api/index.ts',
+    'runtimes-catalog-node': 'src/runtimes/catalog/node/index.ts',
     'runtimes-conversations-api': 'src/runtimes/conversations/api/index.ts',
     'runtimes-conversations-node': 'src/runtimes/conversations/node/index.ts',
     'runtimes-tui-agents-api': 'src/runtimes/tui-agents/api/index.ts',

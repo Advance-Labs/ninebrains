@@ -28,6 +28,8 @@ export const wireHealthSchema = z.object({
   version: z.string(),
   uptimeMs: z.number(),
   protocolVersion: z.string(),
+  /** Open socket sessions, the caller's included. Absent before 9.1 and in stdio mode. */
+  connectedClients: z.number().int().nonnegative().optional(),
 });
 
 export type WireInitializeInput = z.infer<typeof wireInitializeInputSchema>;

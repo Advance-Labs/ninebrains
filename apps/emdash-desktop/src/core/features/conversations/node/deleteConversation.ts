@@ -5,6 +5,7 @@ import {
   conversationRegistryTable as conversations,
   liveConversations,
 } from '@core/features/conversations/api/node/registry';
+import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import type { TelemetryService } from '@core/primitives/telemetry/api/telemetry';
 import type { AppDb } from '@core/services/app-db/node/db';
 import { appDbPokes } from '@core/services/app-db/node/pokes';
@@ -19,6 +20,7 @@ import { removeConversationOrTombstone } from './remove-conversation';
 export async function deleteConversation(
   db: AppDb,
   runtimes: ConversationRemovalBroker,
+  catalogs: Pick<SharedCatalogResolver, 'forProject'>,
   projectId: string,
   taskId: string,
   conversationId: string,
@@ -27,6 +29,7 @@ export async function deleteConversation(
   const [convRow] = await db
     .select({
       id: conversations.id,
+      projectId: conversations.projectId,
       location: conversations.location,
       sshConnectionId: conversations.sshConnectionId,
     })
@@ -43,7 +46,7 @@ export async function deleteConversation(
   // Idempotent toward the caller: an already-deleted row is a no-op.
   if (!convRow) return;
 
-  await removeConversationOrTombstone(db, runtimes, convRow);
+  await removeConversationOrTombstone(db, runtimes, catalogs, convRow);
 
   conversationEvents._emit('conversation:deleted', conversationId);
   appDbPokes.conversations.poke({ projectId, taskId });

@@ -9,6 +9,7 @@ import {
   ensureAgentDependenciesProbed,
 } from '@main/core/dependencies/dependency-managers';
 import { providerAccountRegistry } from '@main/core/provider-accounts/provider-account-registry-instance';
+import { getViewerIdentity } from '@main/core/runtime/viewer-identity';
 import { getTerminalColorEnv } from '@main/core/terminal-shell/color-env';
 import { withCompensation } from '@main/core/utils/compensation';
 import { legacyPortOperations } from '@main/db/legacy-port/controller';
@@ -103,9 +104,12 @@ export function createDesktopWireOptions(
       getElectronVersion: () => appOperations.getElectronVersion(),
       getPlatform: () => appOperations.getPlatform(),
       getPlatformDisplayName: () => appOperations.getPlatformDisplayName(),
+      getViewerIdentity,
       getDiagnosticLogAttachment: () => appOperations.getDiagnosticLogAttachment(),
       submitFeedback: (input) => appOperations.submitFeedback(input),
     },
+    catalogs: services.catalogs,
+    hostCatalog: services.hostCatalog,
     hostIsReachable: services.hostIsReachable,
     issueProviders: services.issueProviders,
     lanes: services.ninebrains.lanes,

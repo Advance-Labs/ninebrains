@@ -95,6 +95,7 @@ describe('createConversationsWireController', () => {
     };
     const controller = createConversationsWireController({
       db: db as never,
+      catalogs: { forProject: async () => ok(null) },
       logger: { warn: vi.fn() } as never,
       runtimes: { client: async () => ok({ acp: { attach } }) } as never,
       workspaceIdentity: {
@@ -249,6 +250,33 @@ describe('createConversationsWireController', () => {
     });
     expect(recordTuiInput).toHaveBeenCalledOnce();
     expect(recordTuiInput).toHaveBeenCalledWith(target);
+  });
+
+  it('forwards terminal takeover and image upload to the host runtime', async () => {
+    const takeControl = vi.fn(async () => ok(undefined));
+    const uploadImage = vi.fn(async () => ok({ path: '/state/uploads/1.png' }));
+    const controller = setupController({ client: { tuiAgents: { takeControl, uploadImage } } });
+    const input = {
+      conversationId: target.conversationId,
+      viewer: { viewerId: 'desktop-1', label: 'Windows PC' },
+      cols: 100,
+      rows: 40,
+    };
+
+    await expect(controller.call('tui.takeControl', input)).resolves.toEqual(ok(undefined));
+    expect(takeControl).toHaveBeenCalledWith(input, {});
+    await expect(
+      controller.call(
+        'tui.uploadImage',
+        { conversationId: target.conversationId },
+        { uploadFile: fakeWireFile() }
+      )
+    ).resolves.toEqual(ok({ path: '/state/uploads/1.png' }));
+    expect(uploadImage).toHaveBeenCalledWith(
+      { conversationId: target.conversationId },
+      expect.anything(),
+      {}
+    );
   });
 
   it('passes uploads and downloads through the resolved client', async () => {
@@ -463,6 +491,7 @@ function setupController(options: {
   };
   return createConversationsWireController({
     db: {} as never,
+    catalogs: { forProject: async () => ok(null) },
     logger: { warn: vi.fn() } as never,
     runtimes: {
       client: async (host: HostRef) => {

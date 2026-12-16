@@ -361,10 +361,22 @@ export class ConversationHandle {
     );
   }
 
+  /**
+   * Takes what only the attaching client has, such as the environment, which is never persisted.
+   *
+   * The model, mode, effort and collaboration mode stay as they are. Every change to them goes
+   * through this host, so its values are the newest, and the client may be a second desktop that
+   * still holds older ones.
+   */
   refreshDescriptor(descriptor: AcpStartInput): void {
     if (!this.isCurrent()) return;
+    const { model, modeId, effort, collaborationMode } = this.descriptor;
     this.descriptor = {
       ...descriptor,
+      model,
+      modeId,
+      effort,
+      collaborationMode,
       // The runtime can observe a replacement session id before the host report converges. A
       // stale host value must not discard that newer runtime fact on the next activation.
       sessionId:
@@ -372,12 +384,6 @@ export class ConversationHandle {
           ? this.descriptor.sessionId
           : descriptor.sessionId,
     };
-    this.configOverrides = {
-      ...(descriptor.model ? { model: descriptor.model } : {}),
-      ...(descriptor.effort ? { effort: descriptor.effort } : {}),
-      ...(descriptor.collaborationMode ? { collaborationMode: descriptor.collaborationMode } : {}),
-    };
-    this.updateConfigured(configuredFromDescriptor(descriptor));
   }
 
   saveIntent(): void {

@@ -26,6 +26,8 @@ export interface ApplyConversationSnapshotInput {
   records: ConversationRecords;
   /** Host-side observation time; defaults to now. */
   observedAt?: string;
+  /** Called after the commit for each known conversation, with its row before and after. */
+  onRefreshed?(before: ConversationRow, after: ConversationRow): void;
 }
 
 export interface ApplyConversationSnapshotResult {
@@ -50,9 +52,16 @@ export async function applyConversationSnapshot(
 ): Promise<ApplyConversationSnapshotResult> {
   const now = new Date().toISOString();
   const registry = createConversationRegistry(input.db, { now: () => now });
+  const refreshed: ConversationRow[] = [];
   const result = input.db.transaction((tx) =>
-    applyConversationSnapshotTx(tx, input, registry, now)
+    applyConversationSnapshotTx(tx, input, registry, now, refreshed)
   );
+  if (input.onRefreshed) {
+    for (const before of refreshed) {
+      const after = registry.getLive(before.id);
+      if (after) input.onRefreshed(before, after);
+    }
+  }
   appDbPokes.conversations.poke({});
   return result;
 }
@@ -61,7 +70,8 @@ function applyConversationSnapshotTx(
   tx: DrizzleTx,
   input: ApplyConversationSnapshotInput,
   registry: ConversationRegistry,
-  now: string
+  now: string,
+  refreshed: ConversationRow[]
 ): ApplyConversationSnapshotResult {
   const observedAt = input.observedAt ?? now;
   const hostRows = loadLiveHostRows(tx, input.host);
@@ -93,6 +103,7 @@ function applyConversationSnapshotTx(
       continue;
     }
     registry.refresh(record.conversationId, observationFor(record, input.host, observedAt), tx);
+    refreshed.push(existing);
     counts.refreshed += 1;
   }
 

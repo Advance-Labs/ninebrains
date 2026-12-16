@@ -55,6 +55,7 @@ function makeService() {
   };
   const service = new TaskService({
     db,
+    catalogs: { modeForProject: async () => 'local' },
     projects,
     sessions,
     deletion: {},
@@ -66,7 +67,7 @@ describe('TaskService offline desktop mutations', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     operationMocks.deleteTask.mockResolvedValue(ok<void>());
-    operationMocks.archiveTask.mockResolvedValue(undefined);
+    operationMocks.archiveTask.mockResolvedValue(ok<void>());
   });
 
   it('deletes through the desktop operation when a retained session Host is unavailable', async () => {
@@ -96,12 +97,33 @@ describe('TaskService offline desktop mutations', () => {
 
     expect(operationMocks.archiveTask).toHaveBeenCalledWith(
       db,
+      expect.anything(),
       sessions,
       'project-1',
       'task-1',
       telemetry
     );
     expect(projects.requireAttached).not.toHaveBeenCalled();
+  });
+});
+
+describe('TaskService teardown', () => {
+  it.each([
+    ['local', 'terminate'],
+    ['unsupported', 'terminate'],
+    ['shared', 'detach'],
+    ['unreachable', 'detach'],
+  ])('a %s project ends with %s', async (catalogMode, expected) => {
+    const teardownTask = vi.fn(async () => ok<void>());
+    const service = new TaskService({
+      db: makeService().db,
+      catalogs: { modeForProject: async () => catalogMode },
+      projects: { requireAttached: () => ok({}) },
+      sessions: { teardownTask },
+    } as never);
+
+    await service.teardown('project-1', 'task-1');
+    expect(teardownTask).toHaveBeenCalledExactlyOnceWith('task-1', expected);
   });
 });
 

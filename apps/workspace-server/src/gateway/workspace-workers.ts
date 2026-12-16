@@ -7,6 +7,8 @@ import { agentConfigWorkerSpec } from '@emdash/core/runtimes/agent-config/node';
 import type { AutomationsContract } from '@emdash/core/runtimes/automations/api';
 import { workspaceCreationAdmissionContract } from '@emdash/core/runtimes/automations/api';
 import { automationsWorkerSpec } from '@emdash/core/runtimes/automations/node';
+import type { CatalogContract } from '@emdash/core/runtimes/catalog/api';
+import { catalogWorkerSpec } from '@emdash/core/runtimes/catalog/node';
 import type { ConversationsContract } from '@emdash/core/runtimes/conversations/api';
 import { conversationsWorkerSpec } from '@emdash/core/runtimes/conversations/node';
 import type { FileSearchContract } from '@emdash/core/runtimes/file-search/api';
@@ -53,6 +55,7 @@ export type WorkspaceServerRuntimeClients = {
   acp: ContractClient<AcpApiContract>;
   agentConfig: ContractClient<AgentConfigContract>;
   automations: ContractClient<AutomationsContract>;
+  catalog: ContractClient<CatalogContract>;
   conversations: ContractClient<ConversationsContract>;
   fileSearch: ContractClient<FileSearchContract>;
   files: ContractClient<FilesContract>;
@@ -76,8 +79,6 @@ export type CreateWorkspaceServerRuntimeHostOptions = {
   shellEnv: ShellEnvManager;
   logger?: Logger;
 };
-
-const DETACHED_TERMINAL_GRACE_MS = 5 * 60_000;
 
 export async function createWorkspaceServerRuntimeHost(
   options: CreateWorkspaceServerRuntimeHostOptions
@@ -110,6 +111,13 @@ export async function createWorkspaceServerRuntimeHost(
     },
   });
 
+  const catalogPromise = workerHost.spawn(
+    ...catalogWorkerSpec({
+      executable: workspaceWorkerPath('catalog'),
+      env,
+      databasePath: paths.catalogDatabase,
+    })
+  );
   const conversationsPromise = workerHost.spawn(
     ...conversationsWorkerSpec({
       executable: workspaceWorkerPath('conversations'),
@@ -125,8 +133,12 @@ export async function createWorkspaceServerRuntimeHost(
       executable: workspaceWorkerPath('terminals'),
       env,
       userEnv: userShellEnv,
-      lifecycle: {
-        terminal: { kind: 'while-attached', graceMs: DETACHED_TERMINAL_GRACE_MS },
+      // A shell outlives its last viewer, so another computer can pick it up. It ends when
+      // somebody kills it or tears down its workspace.
+      lifecycle: { terminal: { kind: 'always' } },
+      shared: {
+        imagesDirectory: paths.terminalsImagesDirectory,
+        survivorsPath: paths.terminalsSurvivorsFile,
       },
     })
   );
@@ -189,11 +201,16 @@ export async function createWorkspaceServerRuntimeHost(
           userEnv: userShellEnv,
         },
         intentsFilePath: paths.tuiAgentsIntentsFile,
+        shared: {
+          imagesDirectory: paths.tuiAgentsImagesDirectory,
+          hookEndpointPath: paths.tuiAgentsHookEndpointFile,
+        },
       })
     )
   );
 
   const [
+    catalog,
     conversations,
     watcher,
     terminals,
@@ -204,6 +221,7 @@ export async function createWorkspaceServerRuntimeHost(
     agentConfig,
     tuiAgents,
   ] = await Promise.all([
+    catalogPromise,
     conversationsPromise,
     watcherPromise,
     terminalsPromise,
@@ -303,6 +321,7 @@ export async function createWorkspaceServerRuntimeHost(
       acp,
       agentConfig,
       automations,
+      catalog,
       conversations,
       fileSearch,
       files,

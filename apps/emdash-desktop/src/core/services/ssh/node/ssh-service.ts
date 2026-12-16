@@ -6,9 +6,11 @@ import type {
   ConnectionTestResult,
   SshConfigHost,
   SshConfig,
+  SshHostKeyEntry,
+  SshHostKeyTarget,
   SshService as SshServiceContract,
 } from '@core/primitives/ssh/api';
-import { SshConnectionNotFoundError } from '@core/primitives/ssh/api';
+import { sshConfigFromRow, SshConnectionNotFoundError } from '@core/primitives/ssh/api';
 import {
   SshConnectionFailure,
   type SshConnectionControl,
@@ -22,6 +24,9 @@ import {
 import type { ResolvedSshConfig } from './config/resolve-ssh-config';
 import type { SshConnectInput, SshConnectResult } from './connect/resolve-ssh-connect-config';
 import type { SshConnectionsModel } from './connections-model';
+import { SshHostKeyChangedError } from './host-keys/host-key';
+import type { HostKeyStore } from './host-keys/host-key-store';
+import type { JumpHostTrust } from './host-keys/jump-host-trust';
 import type { SshConnectionManager } from './lifecycle/ssh-connection-manager';
 
 type SshServiceLog = {
@@ -39,6 +44,8 @@ export interface SshServiceDeps {
   resolveConnectConfig(input: SshConnectInput): Promise<SshConnectResult>;
   parseSshConfigFile(): Promise<SshConfigHost[]>;
   resolveSshConfig(alias: string): Promise<ResolvedSshConfig>;
+  hostKeys: Pick<HostKeyStore, 'get' | 'forget'>;
+  jumpHosts: Pick<JumpHostTrust, 'describe' | 'forget'>;
   telemetry: SshServiceTelemetry;
   log: SshServiceLog;
   createId?: () => string;
@@ -112,6 +119,33 @@ export class SshService implements SshServiceContract {
     };
   }
 
+  async getHostKeys(connectionId: string): Promise<SshHostKeyEntry[]> {
+    const config = sshConfigFromRow(await this.loadConnectionRow(connectionId));
+    const resolved = config.sshConfigAlias
+      ? await this.deps.resolveSshConfig(config.sshConfigAlias)
+      : undefined;
+    let proxyJump = config.proxyJump;
+    if (resolved) proxyJump = resolved.proxyCommand ? undefined : resolved.proxyJump;
+    return [
+      await this.hostKeyEntry(resolved?.hostname || config.host, resolved?.port ?? config.port),
+      ...(proxyJump ? await this.deps.jumpHosts.describe(proxyJump) : []),
+    ];
+  }
+
+  async forgetHostKey({ role, host, port }: SshHostKeyTarget): Promise<void> {
+    if (role === 'jump') await this.deps.jumpHosts.forget(host, port);
+    else await this.deps.hostKeys.forget({ host, port });
+  }
+
+  private async hostKeyEntry(host: string, port: number): Promise<SshHostKeyEntry> {
+    return {
+      role: 'destination',
+      host,
+      port,
+      trusted: await this.deps.hostKeys.get({ host, port }),
+    };
+  }
+
   /** Test a connection without persisting it or publishing connection events. */
   async testConnection(
     config: SshConfig & { password?: string; passphrase?: string }
@@ -119,6 +153,7 @@ export class SshService implements SshServiceContract {
     const connectionId = this.createId();
     const startedAt = this.now();
     let debugLogs: string[] = [];
+    let destination: { host: string; port: number } | undefined;
     let result: ConnectionTestResult;
 
     try {
@@ -127,6 +162,8 @@ export class SshService implements SshServiceContract {
         async () => {
           const resolved = await this.deps.resolveConnectConfig({ kind: 'transient', config });
           debugLogs = resolved.debugLogs;
+          if (resolved.config.host)
+            destination = { host: resolved.config.host, port: resolved.config.port ?? 22 };
           const existingDebug = resolved.config.debug;
           return {
             ...resolved,
@@ -142,12 +179,21 @@ export class SshService implements SshServiceContract {
         },
         { ephemeral: true }
       );
-      result = { success: true, latency: this.now() - startedAt, debugLogs };
+      const latency = this.now() - startedAt;
+      result = {
+        success: true,
+        latency,
+        debugLogs,
+        ...(destination
+          ? { hostKey: await this.hostKeyEntry(destination.host, destination.port) }
+          : {}),
+      };
     } catch (error) {
       result = {
         success: false,
         error: error instanceof Error ? error.message : String(error),
         debugLogs,
+        ...(error instanceof SshHostKeyChangedError ? { hostKeyChange: error.change } : {}),
       };
     } finally {
       await this.deps.manager.dropConnection(connectionId).catch((error: unknown) => {

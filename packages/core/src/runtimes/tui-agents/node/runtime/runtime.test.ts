@@ -2,11 +2,12 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ok } from '@emdash/shared';
+import { createScope } from '@emdash/shared/concurrency';
 import { noopLogger } from '@emdash/shared/logger';
 import { createManualClock, type ManualClock } from '@emdash/shared/testing';
 import { ReplicaLog } from '@emdash/wire/live';
 import { defineContract } from '@emdash/wire/rpc';
-import { peek } from '@emdash/wire/state';
+import { flushStateTurn, observe, peek } from '@emdash/wire/state';
 import { createTestWire } from '@emdash/wire/testing';
 import { describe, expect, it, vi } from 'vitest';
 import type { TuiAgentStartInput } from '#runtimes/tui-agents/api';
@@ -22,6 +23,7 @@ import type { IExecutionContext } from '#services/exec/api';
 import { tmuxArgs } from '#services/pty/api';
 import { makeLegacyTmuxSessionName, makeTmuxSessionName } from '#services/pty/api';
 import { FakePtySpawner } from '#services/pty/testing';
+import { SessionImageStore } from '#services/session-images/node';
 import { createMemorySessionIntentStore } from '#services/session-intents/api';
 import {
   expectNoSessionResidue,
@@ -46,6 +48,8 @@ function createRuntime(
     commandEnv?: Record<string, string>;
     command?: string;
     args?: string[];
+    sessionControl?: boolean;
+    images?: SessionImageStore;
   } = {}
 ) {
   const spawner = new FakePtySpawner();
@@ -96,6 +100,8 @@ function createRuntime(
     platform: options.platform,
     lifecycle: options.lifecycle,
     spillPrompt: options.spillPrompt,
+    sessionControl: options.sessionControl,
+    images: options.images,
     logger: noopLogger,
   });
   return { runtime, spawner, agentHost, exec };
@@ -121,6 +127,185 @@ function readAgentStatus(
 ): string | undefined {
   return peek(runtime.agentStatesLiveModel.get(undefined)!.states.list)[conversationId]?.status;
 }
+
+const WINDOWS_PC = { viewerId: 'a', label: 'Windows PC' };
+const MACBOOK = { viewerId: 'b', label: 'MacBook Pro' };
+
+describe('TuiAgentsRuntime session control', () => {
+  const published = (runtime: TuiAgentsRuntime) =>
+    peek(runtime.sessionsLiveModel.get(undefined)!.states.list)['conversation-1'];
+
+  it('publishes the size the agent has, not the size it started with', async () => {
+    const { runtime, spawner } = createRuntime();
+    await runtime.startSession(startInput());
+    runtime.resize('conversation-1', 90, 25);
+    spawner.processes[0]!.emitData('output republishes the session');
+
+    expect(published(runtime)).toMatchObject({ cols: 90, rows: 25 });
+    expect(published(runtime)).not.toHaveProperty('controller');
+    await runtime.dispose();
+  });
+
+  it('publishes that nobody has control until a viewer takes it', async () => {
+    const { runtime } = createRuntime({ sessionControl: true });
+    await runtime.startSession(startInput());
+    expect(published(runtime)?.controller).toBeNull();
+    runtime.resize('conversation-1', 70, 20);
+    expect(published(runtime)).toMatchObject({ cols: 70, rows: 20, controller: null });
+    await runtime.dispose();
+  });
+
+  it('publishes a takeover as one update with a newer since, even if the clock goes back', async () => {
+    const clock = createManualClock();
+    const now = vi.spyOn(clock, 'now').mockReturnValue(5_000);
+    const { runtime } = createRuntime({ sessionControl: true, clock });
+    await runtime.startSession(startInput({ viewer: WINDOWS_PC }));
+    const updates: unknown[] = [];
+    const list = runtime.sessionsLiveModel.get(undefined)!.states.list;
+    const scope = createScope({ label: 'test' });
+    observe(list, () => void updates.push(published(runtime)), { scope });
+    flushStateTurn();
+    updates.length = 0;
+    const take = (viewer: typeof MACBOOK, cols: number) => {
+      runtime.takeControl({ conversationId: 'conversation-1', viewer, cols, rows: 20 });
+      flushStateTurn();
+    };
+    take(MACBOOK, 60);
+    now.mockReturnValue(10);
+    take(WINDOWS_PC, 80);
+    await scope.dispose();
+
+    expect(updates).toEqual([
+      expect.objectContaining({ cols: 60, rows: 20, controller: { ...MACBOOK, since: 5_001 } }),
+      expect.objectContaining({ cols: 80, rows: 20, controller: { ...WINDOWS_PC, since: 5_002 } }),
+    ]);
+    await runtime.dispose();
+  });
+
+  it('settles on one size and one controller with two desktops attached', async () => {
+    const { runtime, spawner } = createRuntime({
+      sessionControl: true,
+      clock: createManualClock(1_000),
+    });
+    await runtime.startSession(startInput({ viewer: WINDOWS_PC }));
+    await expect(runtime.startSession(startInput({ viewer: MACBOOK, cols: 60 }))).resolves.toEqual(
+      ok({ outcome: 'attached' })
+    );
+    expect(published(runtime)?.controller).toEqual({ ...WINDOWS_PC, since: 1_000 });
+
+    expect(runtime.resize('conversation-1', 60, 20, MACBOOK).success).toBe(true);
+    expect(runtime.resize('conversation-1', 61, 21).success).toBe(true);
+    expect(spawner.processes[0]!.resizes).toEqual([]);
+    runtime.takeControl({
+      conversationId: 'conversation-1',
+      viewer: MACBOOK,
+      cols: 60,
+      rows: 20,
+    });
+    runtime.resize('conversation-1', 120, 30, WINDOWS_PC);
+
+    expect(spawner.processes[0]!.resizes).toEqual([{ cols: 60, rows: 20 }]);
+    expect(published(runtime)).toMatchObject({ cols: 60, rows: 20, controller: MACBOOK });
+    await runtime.dispose();
+  });
+
+  it('keeps control and size when the agent crashes and is started again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const clock = createManualClock();
+    const { runtime, spawner } = createRuntime({ clock, sessionControl: true });
+    try {
+      await runtime.startSession(startInput({ viewer: WINDOWS_PC }));
+      runtime.takeControl({
+        conversationId: 'conversation-1',
+        viewer: MACBOOK,
+        cols: 60,
+        rows: 20,
+      });
+      await clock.advanceBy(4_000);
+      spawner.processes[0]!.emitExit({ exitCode: 1, signal: null });
+      await vi.advanceTimersByTimeAsync(500);
+
+      expect(spawner.specs).toHaveLength(2);
+      expect(spawner.specs[1]).toMatchObject({ cols: 60, rows: 20 });
+      expect(published(runtime)).toMatchObject({
+        status: 'running',
+        cols: 60,
+        rows: 20,
+        controller: MACBOOK,
+      });
+    } finally {
+      await runtime.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('returns control to its holder when a start fails', async () => {
+    const { runtime, spawner } = createRuntime({ sessionControl: true });
+    await runtime.startSession(startInput({ viewer: WINDOWS_PC }));
+    await runtime.stopSession('conversation-1');
+    spawner.failWith = new Error('no pty');
+    await runtime.startSession(startInput({ viewer: MACBOOK }));
+
+    expect(published(runtime)?.controller).toMatchObject(WINDOWS_PC);
+    await runtime.dispose();
+  });
+
+  it('is unavailable on a host without it', async () => {
+    const { runtime } = createRuntime();
+    await runtime.startSession(startInput({ viewer: WINDOWS_PC }));
+    const input = { conversationId: 'conversation-1', viewer: MACBOOK, cols: 60, rows: 20 };
+    expect(runtime.takeControl(input)).toMatchObject({ error: { type: 'runtime-unavailable' } });
+    const image = { mimeType: 'image/png', bytes: async () => new Uint8Array() };
+    expect(await runtime.uploadImage('conversation-1', image)).toMatchObject({
+      error: { type: 'upload-unavailable' },
+    });
+    await runtime.dispose();
+  });
+
+  it('stores images while the agent runs and removes them with the conversation', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'tui-images-'));
+    const { runtime } = createRuntime({ images: new SessionImageStore(root) });
+    const bytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const image = { mimeType: 'image/png', bytes: async () => bytes };
+    try {
+      expect(await runtime.uploadImage('conversation-1', image)).toMatchObject({
+        error: { type: 'not-found' },
+      });
+      await runtime.startSession(startInput());
+      const stored = await runtime.uploadImage('conversation-1', image);
+      if (!stored.success) throw new Error(stored.error.message);
+      expect(new Uint8Array(await readFile(stored.data.path))).toEqual(bytes);
+
+      await runtime.deleteSession('conversation-1');
+      await expect(readFile(stored.data.path)).rejects.toThrow('ENOENT');
+    } finally {
+      await runtime.dispose();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  // The runtime never uses tmux on Windows.
+  it.skipIf(process.platform === 'win32')(
+    "attaches to the agent another desktop's project started before the upgrade, and kills it",
+    async () => {
+      const stored = Buffer.from(
+        JSON.stringify({ version: 1, identity: 'project-b:task-b:conversation-1' })
+      ).toString('base64url');
+      const exec = vi.fn(() =>
+        Promise.resolve({ stdout: `other-desktop\t42\tv1:${stored}\n`, stderr: '' })
+      );
+      const { runtime, spawner } = createRuntime({ exec: { exec } });
+      await runtime.startSession(
+        startInput({ tmux: { identity: 'project-a:task-a:conversation-1' } })
+      );
+      expect(JSON.stringify(spawner.specs[0]!.invocation)).toContain('=other-desktop');
+
+      await runtime.deleteSession('conversation-1');
+      expect(exec).toHaveBeenCalledWith('tmux', tmuxArgs(['kill-session', '-t', '=other-desktop']));
+      await runtime.dispose();
+    }
+  );
+});
 
 describe('TuiAgentsRuntime', () => {
   it.each(['fresh', 'resume'] as const)(
@@ -514,6 +699,7 @@ describe('TuiAgentsRuntime', () => {
     expect(exec.exec).toHaveBeenCalledWith(
       'tmux',
       tmuxArgs([
+        '-u',
         'list-sessions',
         '-F',
         '#{session_name}\t#{session_activity}\t#{@emdash_identity}\t#{pid}',
@@ -749,6 +935,7 @@ describe('TuiAgentsRuntime', () => {
     expect(exec).toHaveBeenCalledWith(
       'tmux',
       tmuxArgs([
+        '-u',
         'list-sessions',
         '-F',
         '#{session_name}\t#{session_activity}\t#{@emdash_identity}\t#{pid}',
@@ -1014,6 +1201,7 @@ type RuntimeInternals = {
   configs: Map<string, unknown>;
   generations: Map<string, unknown>;
   unexpectedRespawns: Map<string, unknown>;
+  controllers: Map<string, unknown>;
   registry: { get(key: string): unknown };
 };
 
@@ -1026,6 +1214,7 @@ function leakContainers(runtime: TuiAgentsRuntime): LeakCheckContainer[] {
     mapContainer('configs', internals.configs),
     mapContainer('generations', internals.generations),
     mapContainer('unexpectedRespawns', internals.unexpectedRespawns),
+    mapContainer('controllers', internals.controllers),
     { name: 'ptyRegistry', has: (key) => internals.registry.get(key) !== undefined },
     {
       name: 'sessionsList',

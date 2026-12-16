@@ -1,7 +1,7 @@
 import { spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
-import { unlink } from 'node:fs/promises';
-import { open } from 'node:fs/promises';
+import { open, stat, unlink } from 'node:fs/promises';
 import { err, ok, type Result } from '@emdash/shared';
+import { startFailureReason } from './failure-reason';
 import { withFileLock } from './lock';
 import { daemonPaths, type DaemonPaths } from './paths';
 import { isProcessAlive, readPidFile, removePidFile, type ProcessSignaler } from './pid-file';
@@ -19,11 +19,11 @@ export type StartDaemonError = {
   message: string;
 };
 
-export type SpawnDaemon = (
-  command: string,
-  args: string[],
-  options: SpawnOptions
-) => Pick<ChildProcess, 'pid' | 'unref'>;
+type SpawnedDaemon = Pick<ChildProcess, 'pid' | 'unref'> & {
+  once(event: 'exit', listener: () => void): unknown;
+};
+
+export type SpawnDaemon = (command: string, args: string[], options: SpawnOptions) => SpawnedDaemon;
 
 export type StartDaemonOptions = {
   socketPath?: string;
@@ -65,17 +65,35 @@ export async function startDaemon(
         }
 
         await cleanupDeadDaemonFiles(paths, options.signaler);
-        let child: Pick<ChildProcess, 'pid' | 'unref'>;
+        const logStart = await fileSize(paths.logPath);
+        let child: SpawnedDaemon;
+        let exited = false;
         try {
           child = await spawnServeProcess(paths, options);
+          child.once('exit', () => {
+            exited = true;
+          });
         } catch (error) {
           return err({
             type: 'spawn' as const,
             message: error instanceof Error ? error.message : String(error),
           });
         }
-        const started = await waitForHealthy(paths.socketPath, timeoutMs, retryMs, options);
-        if (!started.success) return started;
+        const started = await waitForHealthy(
+          paths.socketPath,
+          timeoutMs,
+          retryMs,
+          options,
+          () => exited
+        );
+        if (!started.success) {
+          // The probe only knows that nothing answers. This start's log output says why.
+          const reason = startFailureReason(await readFrom(paths.logPath, logStart));
+          return err({
+            type: started.error.type,
+            message: `${reason ?? started.error.message}. See ${paths.logPath}`,
+          });
+        }
         return ok({
           status: 'started' as const,
           paths,
@@ -96,7 +114,7 @@ export async function startDaemon(
 async function spawnServeProcess(
   paths: DaemonPaths,
   options: StartDaemonOptions
-): Promise<Pick<ChildProcess, 'pid' | 'unref'>> {
+): Promise<SpawnedDaemon> {
   const entrypoint = options.entrypoint ?? process.argv[1];
   if (!entrypoint) {
     throw new Error('Cannot start workspace daemon without an entrypoint path');
@@ -124,7 +142,8 @@ async function waitForHealthy(
   socketPath: string,
   timeoutMs: number,
   retryMs: number,
-  options: StartDaemonOptions
+  options: StartDaemonOptions,
+  hasExited: () => boolean
 ): Promise<Result<DaemonHealth, StartDaemonError>> {
   const sleep = options.sleep ?? defaultSleep;
   const deadline = Date.now() + timeoutMs;
@@ -134,6 +153,7 @@ async function waitForHealthy(
     const result = await probe(socketPath, options);
     if (result.success) return ok(result.data);
     lastMessage = result.error.message;
+    if (hasExited()) break;
     await sleep(retryMs);
   }
 
@@ -153,6 +173,31 @@ async function cleanupDeadDaemonFiles(
     await removePidFile(paths.pidPath);
   }
   await unlink(paths.socketPath).catch(() => {});
+}
+
+async function fileSize(path: string): Promise<number> {
+  return stat(path).then(
+    (entry) => entry.size,
+    () => 0
+  );
+}
+
+/** Reads what was appended after `start`, at most the last 64 KiB. */
+async function readFrom(path: string, start: number): Promise<string> {
+  try {
+    const file = await open(path, 'r');
+    try {
+      const { size } = await file.stat();
+      const from = Math.max(start, size - 64 * 1024);
+      const buffer = Buffer.alloc(Math.max(0, size - from));
+      const { bytesRead } = await file.read(buffer, 0, buffer.length, from);
+      return buffer.toString('utf8', 0, bytesRead);
+    } finally {
+      await file.close();
+    }
+  } catch {
+    return '';
+  }
 }
 
 function defaultSleep(ms: number): Promise<void> {

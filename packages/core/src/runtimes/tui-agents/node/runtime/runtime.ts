@@ -6,6 +6,14 @@ import { type LiveSource } from '@emdash/wire/rpc';
 import { peek } from '@emdash/wire/state';
 import { currentAgentEnvPlatform, mergeAgentEnvLayers } from '#primitives/agent-env/api';
 import { applyGitCredentialsToEnv } from '#primitives/git-credentials/api';
+import {
+  claimControl,
+  decideResize,
+  type SessionController,
+  type SessionImageUploadError,
+  type SessionImageUploadResult,
+  type SessionViewer,
+} from '#primitives/session-control/api';
 import type {
   PersistedTuiAgentStartInput,
   TuiAgentStartInput,
@@ -16,6 +24,7 @@ import type {
   TuiSessionState,
   TuiStartOutcome,
   TuiStartError,
+  TuiTakeControlInput,
   TuiUsageLimit,
 } from '#runtimes/tui-agents/api';
 import { persistedTuiAgentStartInputSchema } from '#runtimes/tui-agents/api';
@@ -41,22 +50,25 @@ import {
 } from '#services/conversation-reports/node';
 import {
   decodeLegacyTmuxSessionName,
+  findTmuxSessionNames,
   killTmuxSession,
-  listTmuxSessionActivity,
+  listTmuxSessions,
   logLocalPtySpawnWarnings,
-  makeLegacyTmuxSessionName,
-  makeTmuxSessionName,
+  matchTmuxSessions,
   PtyRegistry,
   resolveLocalPtySpawn,
   resolveTmuxSession,
   TmuxServerSupervisor,
   isTmuxServerLoss,
-  tmuxIdentityActivityKey,
+  tmuxSessionIdentity,
   type PtyExitInfo,
   type PtySession,
   type PtySpawnSpec,
+  type TmuxSessionInventoryEntry,
+  type TmuxSessionQuery,
 } from '#services/pty/api';
 import { resolveTerminalShell } from '#services/pty/node';
+import type { SessionImageFile } from '#services/session-images/node';
 import {
   SESSION_IDLE_MS,
   type ActivityFields,
@@ -118,7 +130,7 @@ export class TuiAgentsRuntime {
   private readonly workspaceTrust: TuiWorkspaceTrust;
   private readonly clock: Clock;
   private readonly lifecycle: ConversationSessionLifecycle;
-  private tmuxActivity = new Map<string, number>();
+  private tmuxSessions: readonly TmuxSessionInventoryEntry[] = [];
   // Ninebrains: per-conversation output-silence timer; fires resetIdleIfWorking (see onData
   // and AGENT_STATUS_IDLE_MS). Keyed by conversationId; replaced on each output chunk.
   private readonly statusIdleTimers = new Map<string, TimerHandle>();
@@ -129,6 +141,8 @@ export class TuiAgentsRuntime {
    * cell, because every output chunk rewrites that cell whole; `syncSessionState` merges it.
    */
   private readonly usageLimits = new Map<string, TuiUsageLimit>();
+  /** Who owns each session's size and keyboard. Outlives the process, so a respawn keeps it. */
+  private readonly controllers = new Map<string, SessionController>();
   /**
    * The session's tmux side can outlive the pty client; output inside tmux is
    * invisible to the activity tracker, so `busy` keeps such sessions alive for
@@ -177,7 +191,11 @@ export class TuiAgentsRuntime {
         this.agentStates.applyCanonicalEvent(conversationId, providerId, event),
       logger: deps.logger,
     });
-    this.hookServer = new TuiHookServer((raw) => this.hookPipeline.handle(raw), deps.logger);
+    this.hookServer = new TuiHookServer(
+      (raw) => this.hookPipeline.handle(raw),
+      deps.logger,
+      deps.hookEndpoints
+    );
     this.tmuxSupervisor = new TmuxServerSupervisor({
       exec: (operation) => operation(deps.exec),
       // These are the sessions tmux exists to protect — they are meant to outlive the app
@@ -203,16 +221,16 @@ export class TuiAgentsRuntime {
       beforeSweep: async () => {
         if (sessionPolicy.kind === 'always') return;
         if ((this.deps.platform ?? process.platform) === 'win32') {
-          this.tmuxActivity = new Map();
+          this.tmuxSessions = [];
           return;
         }
         // Skip the tmux subprocess entirely when nothing is tracked; the sweep
         // below iterates the same (empty) config set.
         if (this.configs.size === 0) {
-          this.tmuxActivity = new Map();
+          this.tmuxSessions = [];
           return;
         }
-        this.tmuxActivity = await listTmuxSessionActivity(this.deps.exec);
+        this.tmuxSessions = await listTmuxSessions(this.deps.exec);
       },
       entries: () => this.configs.keys(),
       snapshot: (conversationId, activity) => this.lifecycleSnapshot(conversationId, activity),
@@ -259,6 +277,13 @@ export class TuiAgentsRuntime {
           },
         },
         {
+          name: 'controller',
+          run: (key) => {
+            this.controllers.delete(key);
+          },
+        },
+        { name: 'images', run: (key) => this.deps.images?.remove(key) },
+        {
           name: 'log',
           run: (key) => {
             const log = this.logs.get(key);
@@ -296,24 +321,29 @@ export class TuiAgentsRuntime {
         activePayload: (conversationId) => {
           const config = this.configs.get(conversationId);
           if (!config) return null;
-          const { initialPrompt: _initialPrompt, ...persisted } = config.input;
+          const { initialPrompt: _initialPrompt, viewer: _viewer, ...persisted } = config.input;
           const sessionId = this.currentProviderSessionId(conversationId, config.input.sessionId);
           const lastAgentState = this.agentStates.current(conversationId);
           return {
-            payload: { ...persisted, sessionId, lastAgentState } as unknown as Serializable,
+            payload: {
+              ...persisted,
+              ...this.currentSize(config.input),
+              sessionId,
+              lastAgentState,
+            } as unknown as Serializable,
             sessionId,
           };
         },
         reconcile: {
           precheck: async () => {
             if ((this.deps.platform ?? process.platform) === 'win32') {
-              this.tmuxActivity = new Map();
+              this.tmuxSessions = [];
               return { ctx: undefined };
             }
             try {
               // The prefetch doubles as the gate's liveness table; a listing
               // failure vetoes the whole run (intents stay untouched).
-              this.tmuxActivity = await listTmuxSessionActivity(this.deps.exec);
+              this.tmuxSessions = await listTmuxSessions(this.deps.exec);
               return { ctx: undefined };
             } catch (error) {
               return { veto: true as const, error };
@@ -328,7 +358,7 @@ export class TuiAgentsRuntime {
             return { input: this.normalizePersistedInput(parsed.data) };
           },
           gate: (input) => {
-            if (tmuxActivityForInput(this.tmuxActivity, input) === undefined) {
+            if (tmuxActivityForInput(this.tmuxSessions, input) === undefined) {
               return { suspend: 'process-lost' };
             }
             return { ok: true as const };
@@ -357,11 +387,7 @@ export class TuiAgentsRuntime {
       this.unexpectedRespawns.delete(input.conversationId);
 
       const generation = this.bumpGeneration(input.conversationId);
-      const result = await this.spawnInto(
-        this.sessionFor(input.conversationId),
-        config,
-        generation
-      );
+      const result = await this.spawnForViewer(config, generation);
       if (!result.success) {
         await this.cleanupPromptSpill(input.conversationId);
         return result;
@@ -399,11 +425,7 @@ export class TuiAgentsRuntime {
       });
 
       const generation = this.bumpGeneration(input.conversationId);
-      const result = await this.spawnInto(
-        this.sessionFor(input.conversationId),
-        config,
-        generation
-      );
+      const result = await this.spawnForViewer(config, generation);
       if (!result.success) {
         await this.cleanupPromptSpill(input.conversationId);
         return result;
@@ -461,12 +483,65 @@ export class TuiAgentsRuntime {
     return ok(undefined);
   }
 
-  resize(conversationId: string, cols: number, rows: number): Result<void, TuiInputError> {
+  resize(
+    conversationId: string,
+    cols: number,
+    rows: number,
+    viewer?: SessionViewer
+  ): Result<void, TuiInputError> {
     const active = this.sessions.get(conversationId);
     if (!active?.pty) return err({ type: 'not-found', conversationId });
-    active.pty.resize(cols, rows);
-    this.updateSessionSize(conversationId, cols, rows);
+    if (this.deps.sessionControl) {
+      const decision = decideResize(
+        this.controllers.get(conversationId) ?? null,
+        viewer,
+        this.clock.now()
+      );
+      if (!decision) return ok(undefined);
+      if (decision.controller) this.controllers.set(conversationId, decision.controller);
+    }
+    this.applySize(conversationId, active.pty, cols, rows);
     return ok(undefined);
+  }
+
+  takeControl(input: TuiTakeControlInput): Result<void, TuiInputError> {
+    const { conversationId, viewer, cols, rows } = input;
+    if (!this.deps.sessionControl) {
+      return err({
+        type: 'runtime-unavailable',
+        message: 'Session control is not available on this host',
+      });
+    }
+    const active = this.sessions.get(conversationId);
+    if (!active?.pty) return err({ type: 'not-found', conversationId });
+    this.claim(conversationId, viewer);
+    this.applySize(conversationId, active.pty, cols, rows);
+    return ok(undefined);
+  }
+
+  async uploadImage(
+    conversationId: string,
+    file: SessionImageFile
+  ): Promise<Result<SessionImageUploadResult, SessionImageUploadError>> {
+    const { images } = this.deps;
+    if (!images) {
+      return err({
+        type: 'upload-unavailable',
+        message: 'Image upload is not available on this host',
+      });
+    }
+    const notFound = err({
+      type: 'not-found' as const,
+      message: `Agent session '${conversationId}' is not running`,
+    });
+    if (!this.sessions.get(conversationId)?.pty) return notFound;
+    const stored = await images.put(conversationId, file);
+    if (!this.configs.has(conversationId)) {
+      // Deleted while the upload ran: its cleanup has already been and gone.
+      await images.remove(conversationId);
+      return notFound;
+    }
+    return stored;
   }
 
   outputLog(key: { conversationId: string }): LiveSource {
@@ -496,8 +571,32 @@ export class TuiAgentsRuntime {
     };
   }
 
-  reconcile(): Promise<void> {
-    return this.lifecycle.reconcile();
+  async reconcile(): Promise<void> {
+    if (this.deps.hookEndpoints) {
+      // Agents from before the restart are reporting already, so do not wait for a first spawn.
+      await this.hookServer.ensureStarted().catch((error: unknown) => {
+        this.deps.logger.warn('TuiAgentsRuntime: could not reopen the hook endpoint', {
+          error: String(error),
+        });
+      });
+    }
+    await this.lifecycle.reconcile();
+    await this.cleanUpImages();
+  }
+
+  /** Drops images of conversations that were deleted, or never recorded, before a restart. */
+  private async cleanUpImages(): Promise<void> {
+    if (!this.deps.images) return;
+    const intents = await this.deps.intents.list();
+    if (!intents.success) return;
+    const known = intents.data.map((intent) => intent.conversationId);
+    await this.deps.images
+      .retain(() => [...known, ...this.configs.keys()])
+      .catch((error: unknown) => {
+        this.deps.logger.warn('TuiAgentsRuntime: could not clean up images', {
+          error: String(error),
+        });
+      });
   }
 
   async dispose(): Promise<void> {
@@ -514,6 +613,7 @@ export class TuiAgentsRuntime {
     this.logs.clear();
     this.configs.clear();
     this.usageLimits.clear();
+    this.controllers.clear();
   }
 
   // Ninebrains: (re)start the output-silence timer for a conversation. Each output chunk pushes
@@ -537,6 +637,38 @@ export class TuiAgentsRuntime {
   private clearStatusIdleTimer(conversationId: string): void {
     this.statusIdleTimers.get(conversationId)?.dispose();
     this.statusIdleTimers.delete(conversationId);
+  }
+
+  /**
+   * Viewers tell takeovers apart by `since`, so each one is newer than the last, even within one
+   * millisecond or after the clock was set back.
+   */
+  private claim(conversationId: string, viewer: SessionViewer): void {
+    const current = this.controllers.get(conversationId) ?? null;
+    const now = current ? Math.max(this.clock.now(), current.since + 1) : this.clock.now();
+    this.controllers.set(conversationId, claimControl(current, viewer, now));
+  }
+
+  /**
+   * Spawns for an explicit start or resume. The viewer who asked takes control, and an automatic
+   * respawn, which comes through `launchCurrentConfig` instead, leaves control where it is.
+   */
+  private async spawnForViewer(
+    config: TuiSessionConfig,
+    generation: number
+  ): Promise<Result<void, TuiStartError>> {
+    const { conversationId, viewer } = config.input;
+    const previous = this.controllers.get(conversationId) ?? null;
+    if (this.deps.sessionControl && viewer) {
+      this.claim(conversationId, viewer);
+    }
+    const result = await this.spawnInto(this.sessionFor(conversationId), config, generation);
+    if (!result.success && viewer) {
+      if (previous) this.controllers.set(conversationId, previous);
+      else this.controllers.delete(conversationId);
+      this.publishController(conversationId);
+    }
+    return result;
   }
 
   private async spawnInto(
@@ -705,7 +837,10 @@ export class TuiAgentsRuntime {
               void this.launchCurrentConfig(config.input.conversationId);
               return;
             }
-            if (config.input.tmux) void this.reportTmuxExit(config.input.tmux.identity, info);
+            if (config.input.tmux) {
+              const { identity } = tmuxQueryFor(config.input, config.input.tmux);
+              void this.reportTmuxExit(identity, info);
+            }
             this.markExited(config.input.conversationId, info);
             this.clearStatusIdleTimer(config.input.conversationId);
             this.agentStates.resetToIdle(config.input.conversationId);
@@ -730,8 +865,7 @@ export class TuiAgentsRuntime {
               ),
               status: pty.exited ? 'exited' : 'running',
               pid: pty.getPid(),
-              cols: config.input.cols,
-              rows: config.input.rows,
+              ...pty.size,
               resume: isResuming ? { requested: true, outcome: 'resumed' } : resumeState,
               startedAt,
               exit: pty.exitStatus
@@ -783,8 +917,7 @@ export class TuiAgentsRuntime {
       sessionId: this.currentProviderSessionId(config.input.conversationId, config.input.sessionId),
       status: 'running',
       pid: pty.getPid(),
-      cols: config.input.cols,
-      rows: config.input.rows,
+      ...pty.size,
       resume: isResuming ? { requested: true, outcome: 'resumed' } : resumeState,
       startedAt,
     });
@@ -888,8 +1021,14 @@ export class TuiAgentsRuntime {
   private async launchCurrentConfig(conversationId: string): Promise<void> {
     await this.launchMutex.runExclusive(conversationId, async () => {
       const session = this.sessions.get(conversationId);
-      const config = this.configs.get(conversationId);
-      if (!session || session.pty || !config || config.intent === 'stopped') return;
+      const stored = this.configs.get(conversationId);
+      if (!session || session.pty || !stored || stored.intent === 'stopped') return;
+      // Viewers stay attached across a respawn and will not resize again, so start at their size.
+      const config = {
+        ...stored,
+        input: { ...stored.input, ...this.currentSize(stored.input) },
+      };
+      this.configs.set(conversationId, config);
 
       const generation = this.bumpGeneration(conversationId);
       const result = await this.spawnInto(session, config, generation);
@@ -969,6 +1108,9 @@ export class TuiAgentsRuntime {
     if (usageLimit) {
       next.usageLimit = usageLimit;
     }
+    if (this.deps.sessionControl) {
+      next.controller = this.controllers.get(state.conversationId) ?? null;
+    }
     if (activity.lastInputAt !== null) {
       next.lastInputAt = activity.lastInputAt;
     }
@@ -997,7 +1139,7 @@ export class TuiAgentsRuntime {
     if (!config || config.intent === 'stopped') return null;
     const state = peek(this.sessionsList.states.list)[conversationId];
     const now = this.clock.now();
-    const tmuxLastOutputAt = tmuxActivityForInput(this.tmuxActivity, config.input);
+    const tmuxLastOutputAt = tmuxActivityForInput(this.tmuxSessions, config.input);
     const lastOutputAt = maxNullable(activity.lastOutputAt, tmuxLastOutputAt);
     // Interactive busy window, plus tmux-side liveness: recent output inside the
     // tmux session must keep the key alive exactly as long as the idle policy's
@@ -1030,6 +1172,9 @@ export class TuiAgentsRuntime {
         rows: config.input.rows,
         resume,
         startedAt: this.clock.now(),
+        ...(this.deps.sessionControl && {
+          controller: this.controllers.get(conversationId) ?? null,
+        }),
       };
     });
   }
@@ -1045,13 +1190,32 @@ export class TuiAgentsRuntime {
     });
   }
 
-  private updateSessionSize(conversationId: string, cols: number, rows: number): void {
+  /** Resizes the process and publishes its size and controller together. */
+  private applySize(conversationId: string, pty: PtySession, cols: number, rows: number): void {
+    pty.resize(cols, rows);
     produceCell(this.sessionsList.states.list, (draft) => {
       const current = draft[conversationId];
       if (!current) return;
-      current.cols = cols;
-      current.rows = rows;
+      current.cols = pty.size.cols;
+      current.rows = pty.size.rows;
+      if (this.deps.sessionControl) {
+        current.controller = this.controllers.get(conversationId) ?? null;
+      }
     });
+  }
+
+  private publishController(conversationId: string): void {
+    if (!this.deps.sessionControl) return;
+    produceCell(this.sessionsList.states.list, (draft) => {
+      const current = draft[conversationId];
+      if (current) current.controller = this.controllers.get(conversationId) ?? null;
+    });
+  }
+
+  /** The size viewers last saw, which can differ from the size the session was started with. */
+  private currentSize(input: TuiAgentStartInput): { cols: number; rows: number } {
+    const { cols, rows } = peek(this.sessionsList.states.list)[input.conversationId] ?? input;
+    return { cols, rows };
   }
 
   private currentProviderSessionId(conversationId: string, fallback: string | null): string | null {
@@ -1075,20 +1239,14 @@ export class TuiAgentsRuntime {
     });
     let tmux: { name: string; identity?: string; historyLimit?: number } | undefined;
     if (input.tmux) {
-      const resolvedTmux = await resolveTmuxSession(this.deps.exec, {
-        identity: input.tmux.identity,
-        label: workspaceLabel(input.cwd),
-      });
+      const query = tmuxQueryFor(input, input.tmux);
+      const resolvedTmux = await resolveTmuxSession(this.deps.exec, query);
       tmux = {
         name: resolvedTmux.name,
-        identity: resolvedTmux.writeIdentity ? input.tmux.identity : undefined,
+        identity: resolvedTmux.writeIdentity ? query.identity : undefined,
         historyLimit: input.tmux.historyLimit,
       };
-      this.tmuxSupervisor.recordSpawn(
-        input.tmux.identity,
-        resolvedTmux.serverPid,
-        resolvedTmux.name
-      );
+      this.tmuxSupervisor.recordSpawn(query.identity, resolvedTmux.serverPid, resolvedTmux.name);
     }
     const resolved = resolveLocalPtySpawn({
       intent: {
@@ -1181,21 +1339,16 @@ export class TuiAgentsRuntime {
 
   private async killTmuxForConfig(config: TuiSessionConfig | undefined): Promise<void> {
     if ((this.deps.platform ?? process.platform) === 'win32') return;
-    let sessionName: string | undefined;
-    if (config?.input.tmux) {
-      const resolved = await resolveTmuxSession(this.deps.exec, {
-        identity: config.input.tmux.identity,
-        label: workspaceLabel(config.input.cwd),
+    if (!config?.input.tmux) return;
+    const query = tmuxQueryFor(config.input, config.input.tmux);
+    for (const sessionName of await findTmuxSessionNames(this.deps.exec, query)) {
+      await killTmuxSession(this.deps.exec, sessionName, (error) => {
+        this.deps.logger.debug('TuiAgentsRuntime: tmux session not found or already stopped', {
+          sessionName,
+          error: String(error),
+        });
       });
-      sessionName = resolved.exists ? resolved.name : undefined;
     }
-    if (!sessionName) return;
-    await killTmuxSession(this.deps.exec, sessionName, (error) => {
-      this.deps.logger.debug('TuiAgentsRuntime: tmux session not found or already stopped', {
-        sessionName,
-        error: String(error),
-      });
-    });
   }
 
   private normalizePlatformInput(input: TuiAgentStartInput): TuiAgentStartInput {
@@ -1216,17 +1369,27 @@ function workspaceLabel(path: string): string {
   return path.split(/[\\/]/u).filter(Boolean).at(-1) ?? 'workspace';
 }
 
+/**
+ * Names the conversation's tmux session by conversation id alone, so it is the same session for
+ * every desktop. The identity the desktop sent contains its own project and task ids.
+ */
+function tmuxQueryFor(
+  input: Pick<TuiAgentStartInput, 'conversationId' | 'cwd'>,
+  tmux: NonNullable<TuiAgentStartInput['tmux']>
+): TmuxSessionQuery {
+  return {
+    identity: tmuxSessionIdentity('conversation', input.conversationId),
+    aliases: [tmux.identity],
+    label: workspaceLabel(input.cwd),
+  };
+}
+
 function tmuxActivityForInput(
-  activity: ReadonlyMap<string, number>,
-  input: Pick<TuiAgentStartInput, 'cwd' | 'tmux'>
+  sessions: readonly TmuxSessionInventoryEntry[],
+  input: TuiAgentStartInput
 ): number | undefined {
   if (!input.tmux) return undefined;
-  const byIdentity = activity.get(tmuxIdentityActivityKey(input.tmux.identity));
-  return (
-    byIdentity ??
-    activity.get(makeTmuxSessionName(input.tmux.identity, workspaceLabel(input.cwd))) ??
-    activity.get(makeLegacyTmuxSessionName(input.tmux.identity))
-  );
+  return matchTmuxSessions(sessions, tmuxQueryFor(input, input.tmux))[0]?.session.activity;
 }
 
 function maxNullable(a: number | null, b: number | null | undefined): number | null {

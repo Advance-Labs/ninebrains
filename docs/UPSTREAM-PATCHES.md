@@ -1515,3 +1515,237 @@ the exit step spawned a file that was gone. The spawn's ENOENT arrives asynchron
 | File | Change | Why |
 |---|---|---|
 | `apps/emdash-desktop/package.json` | `version` 0.2.11 → 0.2.12 | Written by `pnpm run release:prepare 0.2.12`; `release.yml` refuses a version that does not match |
+
+## 107. Shared host plan (`ninebrains/sync-gjlth`)
+
+| File | Change | Why |
+|---|---|---|
+| `agents/README.md` | Docs map links `plans/shared-host/` | The plan for working on one host from several computers must be findable |
+| `agents/architecture/state-ownership.md` | Describes shared hosts, where the host catalog owns projects, tasks, terminal names and conversation links | ADR 0009 changes who owns them |
+
+## 108. Shared host contracts (`ninebrains/sync-gjlth`)
+
+Contracts, fakes and wiring for using one host from several computers (`agents/plans/shared-host/`).
+Nothing changes for users yet: every new field is optional and the new procedures return a typed
+"unavailable" error until the host side lands. New files are `packages/core/src/runtimes/catalog/`,
+`packages/core/src/primitives/session-control/` and `src/core/features/host-catalog/`.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/workspace-server/versions/{index,versions.test}.ts`, `packages/core/src/workspace-server/releases.test.ts`, `agents/architecture/workspace-server.md` | `PROTOCOL_VERSION` 9.0.0 → 9.1.0 | Additive minor. `versions/features.ts` (new) decides who may use it |
+| `packages/core/src/workspace-server/index.ts`, `packages/core/src/workspace-server/wire/{contract,schemas,contract.test}.ts` | `catalog` mounted beside `portForwards`; health gains optional `connectedClients` | Server-only, so local desktop workers never carry the catalog |
+| `packages/core/src/runtimes/terminals/api/{contract,schemas,index,schemas.test}.ts`, `packages/core/src/runtimes/tui-agents/api/{contract,schemas}.ts` | Optional `viewer` and `controller`; new `takeControl` and `uploadImage`; `session-key.ts` and tests (new); `viewer` left out of persisted TUI intents | Two desktops on one session must agree on who owns its size and keyboard |
+| `packages/core/src/runtimes/{terminals,tui-agents}/node/api/controller.ts`, `packages/core/src/runtimes/tui-agents/node/runtime/runtime.ts` | Typed-error stubs for the two procedures; `viewer` dropped when an intent is stored | The host implementation is separate work |
+| `packages/core/package.json`, `packages/core/tsdown.config.ts` | Exports and build entries for the catalog and session control | The server and desktop import them |
+| `apps/workspace-server/src/gateway/{worker-manifest,worker-manifest.test,workspace-workers}.ts`, `apps/workspace-server/src/runtime/{paths,paths.test}.ts`, `apps/workspace-server/src/api/{controller,controller.test}.ts`, `apps/workspace-server/src/testing/controller.ts` | Catalog worker spawned, forwarded and given `catalog.db` in the state directory | Runs the host catalog |
+| `src/core/services/hosts/api/node/host-runtime.ts`, `src/core/services/hosts/node/{host-service,hosts.test}.ts`, `src/main/gateway/host-availability.test.ts` | `HostRuntimeAccess.agreedMinor()` | The desktop must know per host what the server supports |
+| `src/core/primitives/desktop-host/api/host-contract.ts`, `src/main/bootstrap/boot/wiring.ts` | `getViewerIdentity`, from `src/main/core/runtime/viewer-identity.ts` (new) | The renderer says who is viewing |
+| `src/core/features/terminals/api/wire-contract.ts`, `src/core/features/terminals/node/{wire-controller,wire-controller.test}.ts` | `viewer`, `sessionKey`, `takeControl`, `uploadImage` and a `sessions` live model, all forwarded | The renderer could not see a terminal's controller or size |
+| `src/core/features/conversations/api/{contract,node/types}.ts`, `src/core/features/conversations/node/{controller,createConversation,hydrateConversation,launch-tui-conversation,tui-conversation-provider,tui-conversation-provider.test,wire-controller,wire-controller.test}.ts`, `src/core/primitives/conversations/api/conversations.ts` | The same for agent terminals; `viewer` passed through to start and resume only when given | Starting a session gives the starter control |
+| `src/main/core/preview-servers/{dev-server-bridge,dev-server-bridge.test}.ts` | The host comes from the bridge's own connection, not from the terminal key | On a shared host the key carries the other desktop's connection id, so the preview was never found. Same result for local and single-desktop hosts |
+
+## 109. Workspace server on an always-on host (`shared-host/a`)
+
+`install.sh` wrote `~/.emdash/workspace-server` while the desktop looked in
+`~/.ninebrains/workspace-server`, so a managed install could never succeed, and nothing published
+the server.
+
+| File | Change | Why |
+|---|---|---|
+| `apps/workspace-server/install.sh` | Install root `~/.ninebrains/workspace-server` | Matches the desktop's `workspaceServerLayout()` |
+| `apps/workspace-server/src/daemon/paths.ts` | Default socket under the same root; `managedLauncherPath` added | Same. `layout-agreement.test.ts` (new) fails if the three diverge |
+| `apps/workspace-server/src/config.ts`, `apps/workspace-server/src/config.test.ts` | `service install`, `service uninstall` and `service status` commands | Entry point for the systemd service |
+| `apps/workspace-server/src/index.ts` | Runs `service`; `start`, `stop` and `status` go through `systemctl --user` when the unit serves that socket | The desktop's lifecycle buttons must not start a second server beside the service |
+| `apps/workspace-server/scripts/package.ts` | `--native` builds Linux native modules and verifies on the host | Builds a host artifact without Docker |
+| `apps/workspace-server/scripts/package-helpers.ts` | Parses `--native`; `releaseTargets` is Linux only | `install.sh` refuses other systems, and macOS hosts are not planned |
+| `apps/workspace-server/scripts/package.test.ts`, `apps/workspace-server/scripts/upload-r2.test.ts`, `apps/workspace-server/scripts/install.test.ts` | Expectations for the above | Keep tests in step |
+| `.github/workflows/release-workspace-server.yml` | Restored as a manual workflow that publishes GitHub releases instead of R2 objects | The desktop already builds these URLs. Never marks a release Latest |
+| `apps/workspace-server/docs/packaging.md`, `apps/workspace-server/docs/daemon.md`, `apps/workspace-server/docs/client-connection.md`, `apps/workspace-server/docs/docker-remote.md`, `agents/workflows/remote-development.md` | GitHub publishing, the service, and the new root | Docs match the code |
+| `.gitignore` | Ignores `apps/workspace-server/dist-release/` | Staged release files |
+
+## 110. SSH host keys and the Machines page (`shared-host/g`)
+
+Nothing verified SSH host keys: `ssh2` accepts any key unless it is given a `hostVerifier`. Key paths
+starting with `~` also failed when `HOME` is unset, which is usual on Windows.
+
+| File | Change | Why |
+|---|---|---|
+| `src/core/services/ssh/node/lifecycle/ssh-connection-manager.ts` | Required `hostKeys` dependency; verifies before authentication and saves a new key before handing out the connection | The one place that dials, so every `ssh2` connection is covered |
+| `src/core/services/ssh/node/transport/transports.ts` | ProxyJump runs with a generated config; spec parsing moved to new `proxy-jump-spec.ts`; a refused key in stderr becomes a `host-key` failure; end of stream waits for the exit reason | Each hop is verified, and a refused hop does not start the reconnect loop |
+| `src/core/services/ssh/node/connect/{resolve-ssh-connect-config,production-connect-config}.ts` | `prepareJumpHosts` dependency | Supplies that config |
+| `src/core/services/ssh/node/connect/ssh-connect-auth.ts` | Uses new `expandHomePath` | `~` works without `HOME` |
+| `src/core/services/ssh/node/config/resolve-ssh-config.ts` | Reads `StrictHostKeyChecking`, `HostKeyAlias` and `UserKnownHostsFile` from `ssh -G` | Jump hosts keep the user's stricter setting and known hosts |
+| `src/core/services/ssh/node/{ssh-service,controller}.ts`, `src/core/services/ssh/api/contract.ts`, `src/core/primitives/ssh/api/{index,ssh,ssh-service}.ts` | `getHostKeys`, `forgetHostKey`; connection tests report the key or the change | Show fingerprints; remove an old key deliberately |
+| `src/main/bootstrap/core/ssh-service-factory.ts`, `src/main/bootstrap/boot/phases/infrastructure.ts` | Build the stores; pass `<userData>/ssh` | Wiring |
+| `src/core/features/machines/browser/{machines-store.ts,machine-form.tsx}`, `src/core/features/machines/browser/components/machine-connection-card.tsx`, `src/core/features/machines/browser/pages/machine-details-page.tsx` | Fingerprints, removal, and the reason a connection failed | The reason was not shown anywhere |
+| `src/core/services/ssh/node/connection-supervisor.acceptance.test.ts`, `src/core/services/ssh/node/lifecycle/ssh-connection-manager.test.ts`, `src/core/services/ssh/node/ssh-service.test.ts`, `src/core/services/ssh/node/connect/resolve-ssh-connect-config.test.ts`, `src/core/services/ssh/node/transport/transports.test.ts`, `src/main/bootstrap/core/ssh-service-factory.test.ts`, `src/main/gateway/{host-supervisor.ssh,workspace-server.remote}.test.ts`, `src/core/features/machines/browser/machines-store.test.ts`, `src/core/features/machines/browser/pages/machine-details-page.browser.test.tsx` | New dependency; host-key cases | Tests |
+| `agents/risky-areas/ssh.md` | Host-key rules | Docs match the code |
+| `src/core/services/hosts/api/contract.ts`, `src/core/services/hosts/api/node/host-service.ts`, `src/core/services/hosts/node/{host-service,wire-controller}.ts` | `getConnectedClients`: the server's `connectedClients` minus this desktop's own sockets | The Machines page must know whether someone else is connected |
+| `src/core/features/machines/browser/components/workspace-server-card.tsx`, `src/core/features/machines/browser/pages/machine-details-page.tsx`, `src/core/primitives/urls/api/urls.ts` | Shows other connections; asks before Shutdown, Restart and Update; suggests tmux; explains WSL for Windows targets | One person's restart interrupts everyone |
+| `src/core/services/hosts/node/hosts.test.ts`, `src/core/services/hosts/node/testing/connection-supervisor-fixture.ts`, `src/main/gateway/host-availability.test.ts` | Client-count cases and fakes | Tests |
+
+## 111. Shared host catalog storage (`shared-host/b`)
+
+The host catalog from section 108 now keeps its data in `catalog.db` instead of memory. New files
+are in `packages/core/src/runtimes/catalog/node/` and `packages/core/drizzle-catalog.config.ts`.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/package.json` | `db:generate:catalog` script | Generates and bundles the catalog's migrations like the other stores |
+| `apps/emdash-desktop/scripts/{db-generate,db-generate.test}.ts`, `agents/workflows/flows.md` | `catalog` added as the sixth schema | `pnpm run db:generate catalog` is the one supported way to add a migration |
+| `apps/workspace-server/src/wire/{serve-socket,serve.test}.ts` | `serveSocket` counts open sockets and adds `connectedClients` to `health` | Shows whether another computer is connected. Stdio mode has no count, so the field stays absent there |
+| `apps/workspace-server/docs/{daemon,client-connection}.md` | `catalog.db`, what to do when it is unreadable, and `connectedClients` | The server now refuses to start on a damaged catalog |
+
+## 112. Shared host catalog on the desktop (`shared-host/c`)
+
+The desktop mirrors each shared host's projects, tasks, terminals and conversation links. Local
+projects and hosts without the catalog behave as before. The code is new, in
+`src/core/features/host-catalog/`.
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/src/core/services/app-db/node/schema.ts` | Tables `host_catalog_state`, `host_catalog_records`, `host_catalog_hidden_projects` and `host_catalog_project_merges` | Remember per host the last trusted `hostId`, which records came from it, what is hidden here, and which project ids were replaced |
+| `apps/emdash-desktop/drizzle/meta/_journal.json` | Entry for generated migration `0047_strong_mongu` (new) | Creates those tables |
+| `apps/emdash-desktop/src/main/db/tests/migration-identities.json` | Entry for migration `0047_strong_mongu`; the 47 earlier entries are unchanged | The test that keeps shipped migrations immutable needs each new one listed |
+| `apps/emdash-desktop/tooling/fixtures/baseline.db`, `apps/emdash-desktop/tooling/fixtures/empty.db` | Regenerated by `db:fixtures`; `pre-0047.db` is new | Fixtures must match the schema |
+| `apps/emdash-desktop/tooling/utils/db.ts` | Fixture path built with `fileURLToPath` | `URL.pathname` gave `C:\C:\…` on Windows, so every fixture test failed there |
+| `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Builds `HostCatalogService`, exposes it as `ServicesBundle.hostCatalog`, attaches it to a host after the workspace mirror, and resolves merged project ids for the Git credential server | One composition point; a session started under an id that was merged must still get its credentials |
+
+Open windows follow changes made on another computer. None of these paths stops a session or asks
+the host to remove anything.
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/src/core/primitives/conversations/api/conversations.ts` | New `removed` conversation event | `deleted` means deleted by this computer; `removed` only takes it out of the view |
+| `apps/emdash-desktop/src/core/features/conversations/api/browser/conversation-manager.ts` | Handles `removed`, drops a conversation that moved to another task, and reloads after a gap in the events | A missed event left a stale list |
+| `apps/emdash-desktop/src/core/features/conversations/node/sync/apply-conversation-snapshot.ts`, `apps/emdash-desktop/src/core/features/conversations/node/sync/conversation-sync-service.ts` | Report refreshed rows of remote hosts; new `announce-conversation-change.ts` tells open windows | A title changed elsewhere reached the database but no window. Older remote servers get this too |
+| `apps/emdash-desktop/src/core/features/terminals/api/wire-contract.ts`, `apps/emdash-desktop/src/core/features/terminals/node/wire-controller.ts` | `events` stream that names the task whose terminals changed | Windows had no signal for it |
+| `apps/emdash-desktop/src/core/features/terminals/api/browser/task-terminal/terminal-manager.ts` | Reloads its list on that event, and ignores a list read that overlaps its own create, rename or delete | Show the other computer's terminals without undoing a change in flight |
+| `apps/emdash-desktop/src/core/features/projects/api/browser/stores/project-manager.ts` | A project removed elsewhere also closes its open view | It left a dead page |
+| `apps/emdash-desktop/src/core/features/conversations/browser/conversation-manager.test.ts`, `apps/emdash-desktop/src/core/features/conversations/node/sync/conversation-sync-service.db.test.ts`, `apps/emdash-desktop/src/core/features/terminals/browser/task-terminal/terminal-manager.test.ts`, `apps/emdash-desktop/src/core/features/projects/browser/stores/project-manager.test.ts`, `apps/emdash-desktop/src/core/features/tasks/browser/stores/task-manager.test.ts` | Cases for the above | Tests |
+
+A disconnected host that this computer never sent an import counts as `unsupported`, so it keeps the
+old local behavior, and the first import uploads the result.
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/src/core/features/workspaces/api/node/registry/workspace-registry.ts` | New `trackAgain` | Deleting our project untracks its repository for good; another computer's project for it would stay unusable here |
+| `apps/emdash-desktop/vitest.config.ts` | `main-db` includes `src/main/bootstrap/**/*.db.test.ts` | `shared-host-operations.db.test.ts` was in no Vitest project, so it never ran |
+
+The hourly archived-task cleanup must not delete for everyone.
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/src/core/features/tasks/node/archived-worktree-cleanup.ts`, `apps/emdash-desktop/src/core/features/tasks/api/node/task-service.ts` | The cleanup skips projects on shared and unreachable hosts | One computer's retention setting deleted other computers' tasks unattended |
+| `apps/emdash-desktop/src/core/features/settings/browser/components/TaskSettingsRows.tsx` | The setting and the "clean up now" count say so | The text promised to delete them |
+| `apps/emdash-desktop/src/core/features/tasks/node/archived-worktree-cleanup.db.test.ts` | Cases for each kind of host | Tests |
+
+## 113. Shared sessions in the app (`shared-host/e`)
+
+Two computers can now open the same remote terminal or agent session. One controls its size and
+keyboard; the other sees it scaled to fit and takes over by typing. The rules are in new
+`session-control.ts`. Sessions without a `controller` field, which includes every local one, behave
+as before.
+
+| File | Change | Why |
+|---|---|---|
+| `src/core/features/terminals/api/browser/pty/pty.ts` | Optional `control` on the connector; `followPane`, `setFont`, `cellMetrics` and `refit`; gates OSC 52 | A viewer's grid follows the published size while mounted or parked. The font shrinks because xterm's mouse math breaks under a CSS transform |
+| `src/core/features/terminals/api/browser/pty/pty-session.ts` | Passes the input's origin and `control` through | It wraps every connector |
+| `src/core/features/terminals/api/browser/pty/xterm-log-sink.ts` | Optional `beginReplay` hook around retained output | Replayed queries must not be answered again |
+| `src/core/features/terminals/browser/pty/use-pty.ts` | Tells typing from automatic replies; font and grid changes go through `FrontendPty` | Only a person's input may take control |
+| `src/core/features/terminals/browser/pty/use-pty-pane-resize.ts` | Grid changes go through `followPane` | It also resizes hidden sessions |
+| `src/core/features/terminals/contributions/browser/pty/pty-pane.tsx` | Viewer bar; pasted and dropped images upload to a shared host | A path on this computer means nothing on the host |
+| `src/core/features/terminals/api/browser/task-terminal/terminal-manager.ts`, `src/core/features/terminals/api/browser/stores/terminal-registry.ts` | Watches live sessions on remote hosts; passes the viewer; programmatic input takes control | Source of `controller` and the published size |
+| `src/core/features/conversations/api/browser/conversation-manager.ts` | Same for agent sessions; `reconcileSize` became `sessionChanged` and resends sizes itself only without session control | Its resend would fight the controller |
+| `src/core/features/terminals/browser/task-terminal/terminal-manager.test.ts`, `src/core/features/conversations/browser/conversation-manager.test.ts` | Viewer, takeover and older-server cases | Tests |
+
+Review fixes. Control is unknown again whenever the host is out of reach, and input waits while it is
+unknown, up to 10 seconds and 100,000 characters. Then it is dropped with a message, never sent. New
+files are `session-list-watch.ts`, `click-to-take-control.ts` and `shared-terminal-control.test.tsx`.
+
+| File | Change | Why |
+|---|---|---|
+| `src/core/features/conversations/api/browser/conversation-manager.ts` | A live list that has not arrived is ignored, not read as empty; the latest list is applied to conversations added later; a failed subscription is retried | After a reconnect, keys went to a session another computer controlled; later terminals held keys for good |
+| `src/core/features/terminals/api/browser/task-terminal/terminal-manager.ts` | Control is reset while the host is away; a failed subscription is retried | A former controller still thought it was in control; one failure turned control off for the task |
+| `src/core/features/terminals/browser/pty/use-pty.ts` | A plain click in a viewed terminal takes control; a viewer's wheel is not sent as arrow keys | Typing or clicking takes over; arrow keys moved selections in the other computer's program |
+| `src/core/services/hosts/api/contract.ts`, `src/core/services/hosts/node/wire-controller.ts`, `src/core/services/hosts/node/wire-controller.test.ts` | `getSessionControlSupport`, from the agreed protocol version; `unknown` without a connection | An older server must get its keys even if its session list fails. `getProjectRemovalMode` says `unsupported` for some hosts that are only not ready |
+| `src/core/features/{terminals/api/browser/task-terminal/terminal-manager,terminals/api/browser/stores/terminal-registry,conversations/api/browser/conversation-manager}.ts` | Ask for that support; tell `SessionControl` about starts this app asks for | Keys typed right after a restart were refused until the list showed the new process |
+
+## 114. Operations on a shared host (`shared-host/f`)
+
+Every change to a shared task, conversation link, terminal or project is written to the host that
+owns it first, and then to the local row. An unreachable host refuses the change. Local projects and
+servers without a catalog keep the previous path. `projects/api/node/shared-catalog.ts` (new) makes
+that decision. Paths are under `apps/emdash-desktop/`.
+
+| File | Change | Why |
+|---|---|---|
+| `src/core/features/tasks/node/operations/{archiveTask,restoreTask,renameTask,setTaskPinned,updateLinkedIssue,updateTaskStatus,createTask,deleteTask,getDeletePreflight}.ts` | Take `catalogs`; write to the host first; undo the host record when a later step fails | Other computers must see the change, or nobody |
+| `src/core/features/tasks/api/node/{task-service,task-session-manager}.ts`, `src/core/features/tasks/node/wire-controller.ts`, `src/core/features/tasks/api/wire-contract.ts` | Pass refusals to the UI; closing a task detaches on a shared host; a workspace stays active while another computer's task uses it; a late worktree is published by new `workspace-link-publisher.ts`, which keeps trying until the host has it; a host that does not answer counts as shared when a task is closed or stopped | One desktop must not stop the other's agents |
+| `src/core/features/tasks/api/browser/stores/task-manager.ts`, `src/core/features/tasks/browser/{rename-task-modal,task-scope}.tsx` | Show why a shared host refused a change; a shared task is removed from the screen, and its view left, only after the host agreed; a notice says an archive is for everyone | The rollback was silent |
+| `src/core/features/projects/contributions/project-stores.ts`, `src/core/features/projects/api/browser/stores/project-selectors.ts` | Register and find new `project-sharing-store.ts`; new `contributions/browser/shared-host-edits.ts` gives the disabled reason and the other-connections note | The screen must know who a change is for |
+| `src/core/features/tasks/browser/{delete-task-modal,task-titlebar}.tsx`, `src/core/features/tasks/contributions/browser/task-context-menu.tsx`, `src/core/features/tasks/api/browser/delete-selected-tasks.ts`, `src/core/features/projects/browser/components/rename-project-modal.tsx`, `src/core/features/projects/browser/components/task-view/{task-list,task-row}.tsx`, `src/core/features/workbench/browser/sidebar/task-item.tsx` | Pin, rename, archive, restore and delete are disabled with a reason while a shared host is offline; the delete dialog says it applies to every computer | The host would refuse them |
+| `src/core/features/terminals/api/browser/task-terminal/terminal-tab-view-store.ts`, `src/core/features/terminals/contributions/browser/task-terminal/terminal-panel.tsx`, `src/core/features/workbench/api/browser/task-composition.ts` | Closing a terminal on a shared host asks first (new `confirm-terminal-close.ts`); a failed close or rename is shown | It ends the shell on every computer |
+| `src/core/features/conversations/node/{controller,createConversation,delete-host-conversation,deleteConversation,link-conversation-to-task,remove-conversation,wire-controller}.ts` | Write conversation links to the host | Same |
+| `src/core/features/terminals/node/wire-controller.ts`, `src/core/features/terminals/api/wire-contract.ts` | Create, rename and delete through the host | Same |
+| `src/core/features/automations/node/{run-adoption,wire-controller}.ts` | Adopted runs are recorded on the host under an id derived from the run | Two computers that open one run share one task |
+| `src/core/features/projects/node/operations/{create-project,register-repository-workspace,renameProject,deleteProject,initialize-repository}.ts` | Adopt the host's project id; show a hidden project again; rename and delete through the host; refuse to move a shared project to another repository | One project per repository on the host |
+| `src/core/features/projects/node/{controller,wire-controller,create-project-provider}.ts`, `src/core/features/projects/api/wire-contract.ts`, `src/core/features/projects/api/node/project-provider.ts` | `getProjectRemovalMode`; `delete` takes a scope; closing a shared project always detaches | "Remove from this computer" and "delete for everyone" are different actions |
+| `src/core/features/projects/contributions/browser/use-confirm-delete-project.tsx`, `src/core/features/projects/api/browser/stores/project-manager.ts`, `src/core/features/projects/browser/stores/project-creation-types.ts`, `src/core/features/projects/browser/components/add-project-modal/add-project-modal.tsx` | The removal choice, error toasts, and following the host's project id after creation | UI for the above |
+| `src/core/features/workspaces/api/node/operations/workspace-removal.ts` | On a shared host, worktrees another computer created count as owned; the deleted task can be left out of the in-use check | The computer that confirms the deletion removes the worktree |
+| `src/main/core/runtime/operations/session-cleanup.ts` | Runtime clients are looked up per host; one that does not answer is an error, not the local workers | Remote sessions were looked for in the local workers |
+| `src/main/bootstrap/boot/{wiring,phases/services}.ts`, `src/core/manifests/node/controllers.ts` | Build and pass `catalogs` and `hostCatalog` | Wiring |
+| `src/core/primitives/{projects/api/projects,tasks/api/tasks}.ts` | `SharedHostWriteError` in the create and rename errors | Typed refusals |
+| `src/core/features/tasks/node/operations/createTask.ts` | When the host gives no answer to a create, nothing is undone and the message says the task may exist; its planned worktree is kept so the task can be opened when the host sync delivers it | The task may be there and in use, so it must not be removed |
+| `src/core/features/automations/node/{run-adoption,run-adoption.db}.test.ts`, `src/core/features/conversations/node/{createConversation,link-conversation-to-task.db,wire-controller}.test.ts`, `src/core/features/projects/browser/stores/project-manager.test.ts`, `src/core/features/projects/browser/components/rename-project-modal.browser.test.tsx`, `src/core/features/terminals/browser/task-terminal/terminal-tab-view-store.test.ts`, `src/main/core/runtime/operations/session-cleanup.test.ts`, `src/core/features/projects/node/operations/{create-project-from-remote,create-project,deleteProject.db,initialize-repository.db,renameProject.db}.test.ts`, `src/core/features/tasks/api/node/task-service.test.ts`, `src/core/features/tasks/browser/stores/task-manager.test.ts`, `src/core/features/tasks/node/operations/{archiveTask,createTask,deleteTask.db,getDeletePreflight.db,renameTask,restoreTask}.test.ts`, `src/core/features/tasks/node/task-session-manager.test.ts`, `src/core/features/terminals/node/wire-controller.test.ts` | New dependency; shared-host cases | Tests |
+
+## 115. Shared sessions on the host (`shared-host/d`)
+
+One terminal or agent, used from several computers (`agents/plans/shared-host/briefs/D-sessions-host.md`).
+Session control, image uploads, the saved hook endpoint and shells that survive a restart are on only
+when a worker gets the `shared` config, which the workspace server passes and the desktop does not.
+New files are `packages/core/src/services/session-images/`,
+`packages/core/src/runtimes/tui-agents/node/hooks/{hook-endpoint-store,hook-server.test}.ts` and
+`packages/core/src/runtimes/terminals/node/runtime/shared-host.test.ts`.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/services/pty/api/{tmux,tmux-identity,index,tmux.test}.ts` | tmux identity is `terminal:<id>` or `conversation:<id>`; older identities and names are still found, by kind and id; kill takes every match | The old identities held the desktop's own host, project and task ids, so a second desktop started a second process |
+| `packages/core/src/services/pty/api/tmux-commands.ts` | Sessions are listed with `tmux -u` | Without a UTF-8 locale, as in a service, tmux replaced the tabs with `_` and every session looked gone |
+| `packages/core/src/services/pty/api/pty-session.ts` | `size`, the current size | Both runtimes republished the spawn size on every chunk of output |
+| `packages/core/src/runtimes/terminals/node/{runtime/runtime,runtime/runtime.test,api/controller,component,worker-spec,worker-spec.test}.ts` | Keys from `terminalSessionKey`; start and kill serialized per terminal; output source kept for viewers across a restart; control, uploads and `restore()` | Two desktops must share one shell, see its output and agree on its size |
+| `packages/core/src/runtimes/tui-agents/node/{runtime/runtime,runtime/runtime.test,runtime/types,api/controller,api/procedures,component,worker-spec,worker-spec.test}.ts` | The same for agents; an automatic respawn keeps size and control | A crash must not resize the agent under the person using it |
+| `packages/core/src/runtimes/tui-agents/node/hooks/hook-server.ts` | Optional saved port and token, replaced together when the port is taken | Agents in tmux outlive the server and keep reporting to the address they were given |
+| `packages/core/src/runtimes/acp/node/runtime/{conversation-handle,conversation-handle.test,session-manager.test}.ts` | Attaching keeps the host's model, mode, effort and collaboration mode | A second desktop's older values replaced them |
+| `apps/workspace-server/src/gateway/workspace-workers.ts`, `apps/workspace-server/src/runtime/{paths,paths.test}.ts` | Terminals no longer end 5 minutes after the last viewer leaves; `shared` config and its state paths | Work continues on another computer |
+| `agents/risky-areas/pty.md` | "Shared Sessions" section | The identity and cleanup rules are easy to break |
+
+## 116. Shared host integration (`shared-host/i`)
+
+Two desktops run against one real workspace server in
+`apps/emdash-desktop/src/main/bootstrap/boot/shared-host-e2e/`. These are the fixes that came out of
+it. New files are that folder, `apps/workspace-server/src/api/worktree-guard.ts` and
+`apps/workspace-server/src/daemon/failure-reason.ts` with its test.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/runtimes/workspace-registry/api/{errors,index}.ts`, `packages/core/src/runtimes/workspace-registry/api/schemas/operations.ts` | Optional `exceptTaskId` when deleting a worktree; `WORKTREE_IN_USE_STAGE` and `isWorktreeInUse` | The host must know which task is giving the worktree up, and desktops must recognise its refusal |
+| `apps/workspace-server/src/api/{controller,controller.test}.ts` | Deleting a worktree first reads the host's catalog. It is refused while another task uses the worktree, or when the catalog cannot be read | A desktop that was offline deleted a worktree another desktop was working in |
+| `apps/emdash-desktop/src/core/features/workspaces/node/sweep/{workspace-deletion-sweep,workspace-deletion-sweep.db.test}.ts`, `apps/emdash-desktop/src/core/features/workspaces/api/node/{registry/workspace-registry,operations/workspace-removal}.ts` | An in-use refusal clears the pending deletion instead of retrying it | The worktree belongs to somebody else's task now |
+| `apps/emdash-desktop/src/core/features/tasks/api/node/{task-session-cleanup,task-service}.ts`, `apps/emdash-desktop/src/core/features/{tasks/node/operations/deleteTask,projects/node/operations/deleteProject}.ts` | Sessions are found before the host is asked and stopped only after it agrees | A refused or unreachable deletion had already stopped running work |
+| `apps/emdash-desktop/{package.json,tsconfig.node.json}` | The scenarios are type-checked by their own `tsconfig.shared-host-e2e.json` | They use browser types, which the Node program must not see |
+| `apps/workspace-server/src/daemon/{start,start.test}.ts` | A failed start names the cause and the log file | A damaged catalog only said the server did not become healthy |
+| `packages/wire/src/live/replica/{log,state,job}.ts` | A replica subscribes before it takes its first snapshot, through the new `start.ts`, and gives up after 30 seconds. `attach-gap.test.ts` is new | Output, a change or a job's result between the two was lost until the next one, so an opened terminal could stay blank |
+
+## 117. Review fixes for the always-on host (`shared-host/a`)
+
+| File | Change | Why |
+|---|---|---|
+| `.github/workflows/ci.yml` | Required `shared-host` job: builds the server, installs tmux and runs the two-desktop scenarios with `EMDASH_TEST_REQUIRE_SHARED_HOST=1` | They skipped in CI, because nothing there built the server |
+| `apps/emdash-desktop/package.json` | The Nx `test` target builds the workspace server first, and its inputs include that build and every `EMDASH_TEST_*` switch | A cached pass could hide a skip |
+| `apps/workspace-server/package.json` | The Nx `build` inputs include the workspace packages | The server bundles them, so a change in `packages/core` restored a stale build from the cache |
+| `.github/workflows/release-workspace-server.yml` | Build, stage, publish and verify are separate jobs. Only publish can write, and only its `gh` steps get the token | Dependency code ran with a token that could write |
+| `apps/workspace-server/install.sh` | Comment only | It said that nothing is published, and ships in every release |
+| `apps/emdash-desktop/src/core/services/ssh/node/transport/transports.ts` | Passes on which jump hosts could not be checked | The refusal says why, and what to do |
+| `agents/risky-areas/ssh.md`, `agents/workflows/remote-development.md` | Jump-host rule; path of the host-key code | Docs match the code |
+| `apps/workspace-server/docs/daemon.md`, `apps/workspace-server/docs/packaging.md` | Remaining state files, the hook token, the worker list and the release jobs | Same |

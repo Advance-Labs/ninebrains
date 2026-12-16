@@ -3,6 +3,7 @@ import { err, ok } from '@emdash/shared';
 import { log } from '@emdash/shared/logger';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { ProjectAttachmentManager } from '@core/features/projects/api/node/project-attachment-manager';
+import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import { createWorkspaceRegistry } from '@core/features/workspaces/api/node/registry';
 import { translateWorkspaceIdentity } from '@core/features/workspaces/api/node/translate-workspace-identity';
 import { workspaceHostStorage } from '@core/features/workspaces/api/node/workspace-identity-service';
@@ -16,6 +17,7 @@ import { getProjectById } from './getProjects';
 
 export type InitializeRepositoryDependencies = {
   db: AppDb;
+  catalogs: Pick<SharedCatalogResolver, 'forHost'>;
   runtimes: Pick<RuntimeBroker, 'client'>;
   projects: Pick<ProjectAttachmentManager, 'invalidate'>;
 };
@@ -36,6 +38,14 @@ export async function initializeRepository(
   const host = projectHostRef(existingProject);
   const runtime = await dependencies.runtimes.client(host);
   if (!runtime.success) return err(runtime.error);
+  const catalog = await dependencies.catalogs.forHost(host);
+  if (!catalog.success) {
+    return err({
+      type: 'open-repository-failed',
+      path: existingProject.path,
+      message: catalog.error.message,
+    });
+  }
 
   const repositoryResult = await ensureProjectRepository(
     runtime.data.git,
@@ -54,6 +64,15 @@ export async function initializeRepository(
         type: 'open-repository-failed',
         path: repositoryResult.data.rootPath,
         message: `Could not refresh the Host workspace (${registered.error.type})`,
+      });
+    }
+    if (catalog.data && registered.data.id !== existingProject.repositoryWorkspaceId) {
+      // The host fixes a project to one repository, and other computers rely on that.
+      return err({
+        type: 'open-repository-failed',
+        path: repositoryResult.data.rootPath,
+        message:
+          'This folder belongs to another repository on the host. Add that one as a project.',
       });
     }
     const storage = workspaceHostStorage(host);

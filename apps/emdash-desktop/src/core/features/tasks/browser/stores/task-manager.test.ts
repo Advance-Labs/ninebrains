@@ -1,4 +1,4 @@
-import { ok } from '@emdash/shared';
+import { err, ok } from '@emdash/shared';
 import { LiveJobFailedError } from '@emdash/wire/live';
 import { cell } from '@emdash/wire/state';
 import { expose } from '@emdash/wire/state';
@@ -28,6 +28,9 @@ const mocks = vi.hoisted(() => ({
   invalidateSubject: vi.fn(),
   navigate: vi.fn(),
   teardownTask: vi.fn(),
+  toast: vi.fn(),
+  toastError: vi.fn(),
+  sharing: { isShared: false },
 }));
 
 let taskListState: ReturnType<typeof cell<TaskListData>>;
@@ -88,8 +91,14 @@ vi.mock('@core/features/projects/api/browser/stores/project-selectors', () => ({
   getProjectSshConnectionId: vi.fn(),
 }));
 
+vi.mock('@core/features/projects/contributions/browser/shared-host-edits', () => ({
+  isOnSharedHost: () => mocks.sharing.isShared,
+  mayBeOnSharedHost: () => mocks.sharing.isShared,
+  otherConnectionsNote: async () => 'There is 1 other connection right now.',
+}));
+
 vi.mock('@emdash/ui/react/primitives', () => ({
-  toast: Object.assign(vi.fn(), { error: vi.fn() }),
+  toast: Object.assign(mocks.toast, { error: mocks.toastError }),
 }));
 
 function makeTask(overrides: Partial<Task> = {}): Task {
@@ -157,7 +166,8 @@ function createTaskWire() {
     {
       mutations: {
         async archive(context) {
-          mocks.archiveMutation(context.input);
+          const refused = mocks.archiveMutation(context.input);
+          if (refused) return refused;
           const revision = taskListState.update(
             (previous) => ({
               tasks: previous.tasks.map((task) =>
@@ -192,6 +202,7 @@ function createTaskWire() {
 describe('TaskManagerStore lifecycle', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.sharing.isShared = false;
     taskListState = cell({ tasks: [] });
     taskStatsState = cell({ byWorkspaceId: {}, observedAt: null });
     hostState = { kind: 'ready', hostGeneration: 1 };
@@ -221,6 +232,117 @@ describe('TaskManagerStore lifecycle', () => {
     expect(store.state).toBe('unprovisioned');
     expect(store.workspaceId).toBeNull();
     expect(mocks.navigate).toHaveBeenCalledWith(projectViewDef({ projectId: 'project-1' }));
+    expect(mocks.toast).not.toHaveBeenCalled();
+    manager.dispose();
+  });
+
+  it('says that archiving on a shared host is for everyone', async () => {
+    mocks.sharing.isShared = true;
+    const manager = makeTaskManager();
+    taskListState.set({ tasks: [makeTask()] });
+    await manager.loadTasks();
+    await manager.archiveTask('task-1');
+    await vi.waitFor(() =>
+      expect(mocks.toast).toHaveBeenCalledExactlyOnceWith('Archived on every computer', {
+        id: 'shared-archive:project-1',
+        description: 'There is 1 other connection right now.',
+      })
+    );
+    manager.dispose();
+  });
+
+  describe('deleting the task on screen', () => {
+    const open = () => {
+      const manager = makeTaskManager();
+      runInAction(() => manager.tasks.set('task-1', createUnprovisionedTask(makeTask())));
+      let finish: () => void = () => {};
+      let refuse: (error: Error) => void = () => {};
+      mocks.deleteTasks.mockReturnValue(
+        new Promise<void>((resolve, reject) => {
+          finish = resolve;
+          refuse = reject;
+        })
+      );
+      const deleting = manager.deleteTasks(['task-1']);
+      return { manager, deleting, finish: () => finish(), refuse: (e: Error) => refuse(e) };
+    };
+    const leave = projectViewDef({ projectId: 'project-1' });
+
+    it('leaves at once when only this computer has it', async () => {
+      const { manager, deleting, finish } = open();
+      await vi.waitFor(() => expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith(leave));
+      expect(manager.tasks.has('task-1')).toBe(false);
+      finish();
+      await deleting;
+      manager.dispose();
+    });
+
+    it('stays on a shared host until the host has agreed', async () => {
+      mocks.sharing.isShared = true;
+      const { manager, deleting, finish } = open();
+      await vi.waitFor(() => expect(mocks.deleteTasks).toHaveBeenCalled());
+      expect(manager.tasks.has('task-1')).toBe(true);
+      expect(mocks.navigate).not.toHaveBeenCalled();
+      finish();
+      await deleting;
+      expect(manager.tasks.has('task-1')).toBe(false);
+      expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith(leave);
+      manager.dispose();
+    });
+
+    it('stays when the host refuses', async () => {
+      mocks.sharing.isShared = true;
+      const { manager, deleting, refuse } = open();
+      await vi.waitFor(() => expect(mocks.deleteTasks).toHaveBeenCalled());
+      refuse(new Error('Zephyr is offline.'));
+      await expect(deleting).rejects.toThrow('Zephyr is offline.');
+      expect(manager.tasks.has('task-1')).toBe(true);
+      expect(mocks.navigate).not.toHaveBeenCalled();
+      expect(mocks.toastError).toHaveBeenCalledOnce();
+      manager.dispose();
+    });
+  });
+
+  it('follows the name, pin, status, archive and removal made on another computer', async () => {
+    const manager = makeTaskManager();
+    taskListState.set({ tasks: [makeTask()] });
+    await manager.loadTasks();
+    const changed = {
+      name: 'Renamed',
+      isPinned: true,
+      status: 'done' as const,
+      archivedAt: '2026-01-02T00:00:00.000Z',
+    };
+
+    taskListState.set({ tasks: [makeTask(changed)] });
+    await vi.waitFor(() => expect(manager.tasks.get('task-1')?.data).toMatchObject(changed));
+    taskListState.set({ tasks: [makeTask({ archivedAt: undefined })] });
+    await vi.waitFor(() =>
+      expect(manager.tasks.get('task-1')?.data).not.toHaveProperty('archivedAt', changed.archivedAt)
+    );
+    taskListState.set({ tasks: [] });
+    await vi.waitFor(() => expect(manager.tasks.size).toBe(0));
+    expect(mocks.teardownTask).not.toHaveBeenCalled();
+    manager.dispose();
+  });
+
+  it('puts the task back and says why when its shared host is offline', async () => {
+    mocks.archiveMutation.mockReturnValueOnce(
+      err({ type: 'shared-host-unreachable', message: 'Zephyr is offline.' })
+    );
+    const manager = makeTaskManager();
+    const task = makeTask();
+    taskListState.set({ tasks: [task] });
+    await manager.loadTasks();
+
+    await expect(manager.archiveTask(task.id)).rejects.toThrow('Zephyr is offline.');
+
+    const data = manager.tasks.get(task.id)?.data as Task | undefined;
+    expect(data?.archivedAt).toBeUndefined();
+    expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith('The task was not changed', {
+      description: 'Zephyr is offline.',
+    });
+    expect(mocks.navigate).not.toHaveBeenCalled();
     manager.dispose();
   });
 

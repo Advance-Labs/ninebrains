@@ -1,4 +1,7 @@
+import { toast } from '@emdash/ui/react/primitives';
 import { getAutomationsClient } from '@core/features/automations/api/browser/client';
+import type { ProjectRemovalMode, ProjectRemovalScope } from '@core/features/projects/api';
+import { getProjectsWireClient } from '@core/features/projects/api/browser/client';
 import { getProjectManagerStore } from '@core/features/projects/api/browser/stores/project-selectors';
 import { useOpenModal } from '@core/manifests/browser/modal-api';
 import type { Automation } from '@core/primitives/automations/api';
@@ -36,6 +39,35 @@ function deleteProjectDescription(projectLabel: string, automations: Automation[
   );
 }
 
+async function projectRemovalMode(projectId: string): Promise<ProjectRemovalMode> {
+  return (await getProjectsWireClient()).getProjectRemovalMode({ projectId });
+}
+
+const REMOVE_FROM_THIS_COMPUTER =
+  'Its agents keep running, and its tasks and worktrees stay on the host. To see it here again, add the same folder.';
+
+function removeProjectDialog(mode: 'shared' | 'unreachable', projectLabel: string) {
+  return {
+    title: 'Remove project',
+    description: (
+      <div className="space-y-3">
+        <p>{`"${projectLabel}" will be removed from this computer. ${REMOVE_FROM_THIS_COMPUTER}`}</p>
+        {mode === 'unreachable' && (
+          <p className="text-foreground-muted">
+            Its host is offline. Reconnect to delete the project for everyone.
+          </p>
+        )}
+      </div>
+    ),
+    confirmLabel: 'Remove',
+    ...(mode === 'shared' && {
+      checkbox: {
+        label: 'Delete it for everyone, with its tasks, running agents and worktrees',
+      },
+    }),
+  };
+}
+
 export function useConfirmDeleteProject() {
   const openConfirmDeleteProject = useOpenModal('confirmActionModal');
 
@@ -48,15 +80,29 @@ export function useConfirmDeleteProject() {
     projectLabel: string;
     onDeleted?: () => void;
   }) => {
-    const automations = await listProjectAutomations(projectId);
-
-    const outcome = await openConfirmDeleteProject({
-      title: 'Delete project',
-      description: deleteProjectDescription(projectLabel, automations),
-      confirmLabel: 'Delete',
-    });
+    const mode = await projectRemovalMode(projectId);
+    const outcome = await openConfirmDeleteProject(
+      mode === 'local'
+        ? {
+            title: 'Delete project',
+            description: deleteProjectDescription(
+              projectLabel,
+              await listProjectAutomations(projectId)
+            ),
+            confirmLabel: 'Delete',
+          }
+        : removeProjectDialog(mode, projectLabel)
+    );
     if (!outcome.success) return;
-    void getProjectManagerStore().deleteProject(projectId);
+    const scope: ProjectRemovalScope =
+      mode === 'local' || outcome.data?.checked ? 'everyone' : 'this-computer';
+    void getProjectManagerStore()
+      .deleteProject(projectId, scope)
+      .catch((error: unknown) => {
+        toast.error(`Could not remove "${projectLabel}"`, {
+          description: error instanceof Error ? error.message : String(error),
+        });
+      });
     onDeleted?.();
   };
 }

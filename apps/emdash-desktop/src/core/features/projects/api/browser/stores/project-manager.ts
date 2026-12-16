@@ -10,7 +10,11 @@ import {
 import { remote, type RemoteModel } from '@emdash/wire/state';
 import { makeObservable, observable, runInAction } from 'mobx';
 import { getGithubClient } from '@core/features/github/api/browser/client';
-import { projectsWireContract, type ProjectCreationProgress } from '@core/features/projects/api';
+import {
+  projectsWireContract,
+  type ProjectCreationProgress,
+  type ProjectRemovalScope,
+} from '@core/features/projects/api';
 import { getProjectsWireClient } from '@core/features/projects/api/browser/client';
 import {
   createRegisteredProject,
@@ -139,13 +143,41 @@ export class ProjectManagerStore {
     for (const project of rows) {
       this._applyProjectSnapshot(project);
     }
+    const missing = [...this.projects].filter(
+      ([projectId]) => !seen.has(projectId) && !this.pendingCreationIds.has(projectId)
+    );
+    for (const [projectId, project] of missing) {
+      const context = project.context?.kind === 'available' ? project.context.context : undefined;
+      // Deleted on another computer, so nothing in this window has moved away from it yet.
+      this._dropProject(projectId, (id) => seen.has(id));
+      void context?.dispose().catch(() => log.error('Failed to dispose a removed Project context'));
+    }
+  }
+
+  private _dropProject(projectId: string, isKept: (projectId: string) => boolean): void {
+    const projectIds = [...this.projects.keys()];
+    const index = projectIds.indexOf(projectId);
+    const adjacentProjectId =
+      projectIds.slice(index + 1).find(isKept) ?? projectIds.slice(0, index).reverse().find(isKept);
     runInAction(() => {
-      for (const [projectId, project] of this.projects) {
-        if (seen.has(projectId) || this.pendingCreationIds.has(projectId)) continue;
-        this.projects.delete(projectId);
-        this._projectContextHydrations.delete(projectId);
-        if (project.context?.kind === 'available') void project.context.context.dispose();
-      }
+      this.projects.delete(projectId);
+      this._projectContextHydrations.delete(projectId);
+    });
+    const navigation = getNavigation();
+    const current = navigation.currentRef;
+    const currentProjectId =
+      current.viewId === 'project' || current.viewId === 'task'
+        ? (current.params as { projectId?: string }).projectId
+        : undefined;
+    if (currentProjectId === projectId) {
+      navigation.navigate(
+        adjacentProjectId ? projectViewDef({ projectId: adjacentProjectId }) : homeViewDef()
+      );
+    }
+    navigation.invalidateSubject(projectSubject({ projectId }));
+    getNavigationHistory().prune((entry) => {
+      const params = entry.ref.params as { projectId?: string };
+      return params.projectId === projectId;
     });
   }
 
@@ -256,30 +288,7 @@ export class ProjectManagerStore {
     ) {
       return;
     }
-    const projectIds = [...this.projects.keys()];
-    const missingIndex = projectIds.indexOf(projectId);
-    const adjacentProjectId =
-      projectIds[missingIndex + 1] ?? projectIds[missingIndex - 1] ?? undefined;
-    runInAction(() => {
-      this.projects.delete(projectId);
-      this._projectContextHydrations.delete(projectId);
-    });
-    const navigation = getNavigation();
-    const current = navigation.currentRef;
-    const currentProjectId =
-      current.viewId === 'project' || current.viewId === 'task'
-        ? (current.params as { projectId?: string }).projectId
-        : undefined;
-    if (currentProjectId === projectId) {
-      navigation.navigate(
-        adjacentProjectId ? projectViewDef({ projectId: adjacentProjectId }) : homeViewDef()
-      );
-    }
-    navigation.invalidateSubject(projectSubject({ projectId }));
-    getNavigationHistory().prune((entry) => {
-      const params = entry.ref.params as { projectId?: string };
-      return params.projectId === projectId;
-    });
+    this._dropProject(projectId, () => true);
     void context.dispose().catch(() => log.error('Failed to dispose a missing Project context'));
   }
 
@@ -340,8 +349,23 @@ export class ProjectManagerStore {
     return this._hostAvailabilityRemotePromise;
   }
 
-  private _applyRegisteredProjectSnapshot(project: LocalProject | SshProject): void {
+  private _finishProjectCreation(
+    proposedId: string,
+    project: LocalProject | SshProject
+  ): { projectId: string } {
     this._applyProjectSnapshot(project);
+    if (project.id !== proposedId) {
+      // A shared host already had this project; show that one instead of the placeholder.
+      const current = getNavigation().currentRef;
+      this.removeUnregisteredProject(proposedId);
+      if (
+        current.viewId === 'project' &&
+        (current.params as { projectId?: string }).projectId === proposedId
+      ) {
+        getNavigation().navigate(projectViewDef({ projectId: project.id }));
+      }
+    }
+    return { projectId: project.id };
   }
 
   async createProject(
@@ -353,7 +377,7 @@ export class ProjectManagerStore {
     if (result.kind === 'existing') return result.projectId;
 
     const completion = await result.completion;
-    return completion.success ? result.projectId : undefined;
+    return completion.success ? completion.data.projectId : undefined;
   }
 
   async startProjectCreation(
@@ -468,8 +492,7 @@ export class ProjectManagerStore {
           if (data.initGitRepository) {
             await this._saveInitialGitHubAccountSetting(project.id, data.githubAccountId);
           }
-          this._applyRegisteredProjectSnapshot(project);
-          result = ok();
+          result = ok(this._finishProjectCreation(projectId, project));
           break;
         }
 
@@ -490,8 +513,7 @@ export class ProjectManagerStore {
             break;
           }
 
-          this._applyRegisteredProjectSnapshot(projectResult.data);
-          result = ok();
+          result = ok(this._finishProjectCreation(projectId, projectResult.data));
           break;
         }
 
@@ -535,8 +557,7 @@ export class ProjectManagerStore {
 
           const project = projectResult.data;
           await this._saveInitialGitHubAccountSetting(project.id, data.githubAccountId);
-          this._applyRegisteredProjectSnapshot(project);
-          result = ok();
+          result = ok(this._finishProjectCreation(projectId, project));
           break;
         }
       }
@@ -573,7 +594,7 @@ export class ProjectManagerStore {
     await context.get(taskManagerStoreToken).loadTasks();
   }
 
-  async deleteProject(projectId: string): Promise<void> {
+  async deleteProject(projectId: string, scope: ProjectRemovalScope = 'everyone'): Promise<void> {
     const snapshot = this.projects.get(projectId);
     const contextWasHydrating = snapshot?.context?.kind === 'hydrating';
     const taskIds = [
@@ -601,7 +622,7 @@ export class ProjectManagerStore {
       this._projectContextHydrations.delete(projectId);
     });
     try {
-      const result = await (await getProjectsWireClient()).delete({ projectId });
+      const result = await (await getProjectsWireClient()).delete({ projectId, scope });
       if (!result.success) throw new Error(result.error.message);
       for (const taskId of taskIds) {
         getNavigation().invalidateSubject(taskSubject({ taskId }));
@@ -615,6 +636,8 @@ export class ProjectManagerStore {
       if (snapshot?.context?.kind === 'available') {
         await snapshot.context.context.dispose();
       }
+      // Adding a hidden project again brings its view state back.
+      if (scope === 'this-computer') return;
       const mementos = getMementoClient();
       const subjects = [
         projectSubject({ projectId }),
@@ -636,6 +659,14 @@ export class ProjectManagerStore {
       if (contextWasHydrating) void this._startOrReuseProjectContext(projectId);
       throw err;
     }
+  }
+
+  /** How many others are connected to the project's host now; null when that cannot be told. */
+  async countOtherConnections(projectId: string): Promise<number | null> {
+    const data = this.projects.get(projectId)?.data;
+    if (data?.type !== 'ssh') return null;
+    const client = await getHostsClient();
+    return (await client.getConnectedClients({ connectionId: data.connectionId })).others;
   }
 
   async renameProject(projectId: string, name: string): Promise<void> {

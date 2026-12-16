@@ -1,4 +1,5 @@
 import { createEmitter, type PendingLease, type Unsubscribe } from '@emdash/shared';
+import type { Clock } from '@emdash/shared/scheduling';
 import { stableStringify } from '@emdash/shared/util';
 import type { LiveLogSnapshotData, LiveSnapshot, LiveSource, LiveUpdate } from '../../api/channel';
 import type { LiveLogClientHandle } from '../../api/client';
@@ -8,6 +9,7 @@ import { resyncRetry, type LiveResyncFailurePolicy } from '../follower';
 import { LiveLogSource, LiveLogClient, type LiveLogSourceOptions } from '../log';
 import { createReplicaResourceCache } from './retention';
 import { resourceCachedLiveSource } from './source';
+import { startReplica, type ReplicaUpstream } from './start';
 
 export interface LogSink {
   reset(data: LiveLogSnapshotData): void;
@@ -20,6 +22,7 @@ export interface LogStore extends LogSink {
 
 export type ReplicaLogOptions = LiveLogSourceOptions & {
   instrumentation?: WireInstrumentation;
+  clock?: Clock;
   /** Resync failure policy; production replicas retry until success or dispose. */
   onResyncFailed?: LiveResyncFailurePolicy;
   store?: LogSink;
@@ -31,7 +34,7 @@ export class ReplicaLog implements LiveSource {
   private local: LiveLogSource | undefined;
   private readonly client: LiveLogClient;
   private readonly appendEmitter = createEmitter<string>();
-  private readonly detachPromise: Promise<Unsubscribe>;
+  private readonly upstream: ReplicaUpstream<LiveLogSnapshotData>;
   private writtenOffset = 0;
   private disposed = false;
 
@@ -46,12 +49,16 @@ export class ReplicaLog implements LiveSource {
       onAppend: (chunk) => this.append(chunk),
       onResyncFailed: options.onResyncFailed ?? resyncRetry(),
       instrumentation: options.instrumentation,
+      clock: options.clock,
       topic: handle.topic,
     });
-    this.ready = handle.snapshot().then((snapshot) => this.client.seed(snapshot));
-    this.detachPromise = handle.attach((update) => this.client.applyUpdate(update), {
+    this.upstream = startReplica(handle, (update) => this.client.applyUpdate(update), {
       onReattach: () => this.client.invalidate(),
+      clock: options.clock,
     });
+    this.ready = this.upstream.snapshot.then((snapshot) => this.client.seed(snapshot));
+    // Callers do not dispose a replica that never became ready.
+    this.ready.catch(() => this.dispose());
   }
 
   text(): string {
@@ -79,7 +86,7 @@ export class ReplicaLog implements LiveSource {
     this.disposed = true;
     this.client.dispose();
     this.appendEmitter.clear();
-    (await this.detachPromise)();
+    await this.upstream.detach();
   }
 
   private reset(data: LiveLogSnapshotData): void {

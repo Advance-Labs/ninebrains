@@ -1,4 +1,4 @@
-import { LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
+import { hostRef, LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
 import {
   conversationsContract,
   type ConversationRecord,
@@ -11,6 +11,7 @@ import { createTestWire, type TestWire } from '@emdash/wire/testing';
 import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createConversationRegistry } from '@core/features/conversations/api/node/registry';
+import { conversationWireEvents } from '../event-host';
 import { ConversationSyncService } from './conversation-sync-service';
 
 function hostRecord(
@@ -156,5 +157,46 @@ describe('ConversationSyncService', () => {
     const cached = registry().getLive('conv-1');
     expect(cached).toMatchObject({ title: 'Cached', observedStatus: 'present' });
     expect(cached?.lastObservedAt).not.toBeNull();
+  });
+
+  describe('changes made on another computer', () => {
+    const remote = hostRef('remote', 'ssh-1');
+    const changed = (emit: { mock: { calls: unknown[][] } }) =>
+      emit.mock.calls.map(([, event]) => event);
+
+    it.each([
+      ['a remote host tells open windows', remote, 1],
+      ['the local host announces its own changes elsewhere', LOCAL_HOST_REF, 0],
+    ])('%s', async (_name, host, events) => {
+      fixture.sqlite.exec(`
+        INSERT INTO ssh_connections (id, name, host, username) VALUES ('ssh-1', 'h', 'h', 'u');
+        INSERT INTO projects (id, name) VALUES ('p1', 'P');
+        INSERT INTO tasks (id, project_id, name, status) VALUES ('t1', 'p1', 'T', 'todo');
+      `);
+      setHostRecords(hostRecord({ conversationId: 'conv-1', title: 'Before' }));
+      await service.attachHost(host);
+      registry().annotate('conv-1', { projectId: 'p1', taskId: 't1' });
+      const emit = vi.spyOn(conversationWireEvents, 'emit');
+
+      setHostRecords(
+        hostRecord({ conversationId: 'conv-1', title: 'After', config: { model: 'opus' } })
+      );
+      await vi.waitFor(() => expect(registry().getLive('conv-1')?.title).toBe('After'));
+      setHostRecords(
+        hostRecord({ conversationId: 'conv-1', title: 'After', config: { model: 'opus' } })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(changed(emit)).toEqual(
+        Array.from({ length: events }, () => ({
+          type: 'changed',
+          conversationId: 'conv-1',
+          projectId: 'p1',
+          taskId: 't1',
+          changes: expect.objectContaining({ title: 'After' }),
+        }))
+      );
+      emit.mockRestore();
+    });
   });
 });

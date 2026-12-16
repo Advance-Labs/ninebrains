@@ -78,11 +78,12 @@ export function createTasksWireController(options: {
           return result;
         },
         async setStatus(context) {
-          await options.service.updateTaskStatus(
+          const result = await options.service.updateTaskStatus(
             context.input.taskId,
             context.input.status,
             options.telemetry
           );
+          if (!result.success) return result;
           await context.observed(
             'list',
             taskListFamily(context.key).refresh({ mutationIds: [context.mutationId] })
@@ -90,7 +91,11 @@ export function createTasksWireController(options: {
           return ok<void>();
         },
         async setPinned(context) {
-          await options.service.setTaskPinned(context.input.taskId, context.input.isPinned);
+          const result = await options.service.setTaskPinned(
+            context.input.taskId,
+            context.input.isPinned
+          );
+          if (!result.success) return result;
           await context.observed(
             'list',
             taskListFamily(context.key).refresh({ mutationIds: [context.mutationId] })
@@ -98,11 +103,12 @@ export function createTasksWireController(options: {
           return ok<void>();
         },
         async setLinkedIssue(context) {
-          await options.service.updateLinkedIssue(
+          const result = await options.service.updateLinkedIssue(
             context.input.taskId,
             context.input.issue,
             options.telemetry
           );
+          if (!result.success) return result;
           await context.observed(
             'list',
             taskListFamily(context.key).refresh({ mutationIds: [context.mutationId] })
@@ -110,19 +116,21 @@ export function createTasksWireController(options: {
           return ok<void>();
         },
         async convertAutomation(context) {
-          const task = await options.service.convertAutomationTask(context.input.taskId);
+          const result = await options.service.convertAutomationTask(context.input.taskId);
+          if (!result.success) return result;
           await context.observed(
             'list',
             taskListFamily(context.key).refresh({ mutationIds: [context.mutationId] })
           );
-          return ok(task);
+          return result;
         },
         async archive(context) {
-          await options.service.archiveTask(
+          const result = await options.service.archiveTask(
             context.key.projectId,
             context.input.taskId,
             options.telemetry
           );
+          if (!result.success) return result;
           await context.observed(
             'list',
             taskListFamily(context.key).refresh({ mutationIds: [context.mutationId] })
@@ -130,7 +138,8 @@ export function createTasksWireController(options: {
           return ok<void>();
         },
         async restore(context) {
-          await options.service.restoreTask(context.input.taskId);
+          const result = await options.service.restoreTask(context.input.taskId);
+          if (!result.success) return result;
           await context.observed(
             'list',
             taskListFamily(context.key).refresh({ mutationIds: [context.mutationId] })

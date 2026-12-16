@@ -40,6 +40,11 @@
       "types": "./dist/primitives-path-api.d.mts",
       "default": "./dist/primitives-path-api.mjs"
     },
+    "./primitives/session-control/api": {
+      "development": "./src/primitives/session-control/api/index.ts",
+      "types": "./dist/primitives-session-control-api.d.mts",
+      "default": "./dist/primitives-session-control-api.mjs"
+    },
     "./primitives/host/api": {
       "development": "./src/primitives/host/api/index.ts",
       "types": "./dist/primitives-host-api.d.mts",
@@ -265,6 +270,16 @@
       "types": "./dist/runtimes-automations-node.d.mts",
       "default": "./dist/runtimes-automations-node.mjs"
     },
+    "./runtimes/catalog/api": {
+      "development": "./src/runtimes/catalog/api/index.ts",
+      "types": "./dist/runtimes-catalog-api.d.mts",
+      "default": "./dist/runtimes-catalog-api.mjs"
+    },
+    "./runtimes/catalog/node": {
+      "development": "./src/runtimes/catalog/node/index.ts",
+      "types": "./dist/runtimes-catalog-node.d.mts",
+      "default": "./dist/runtimes-catalog-node.mjs"
+    },
     "./runtimes/conversations/api": {
       "development": "./src/runtimes/conversations/api/index.ts",
       "types": "./dist/runtimes-conversations-api.d.mts",
@@ -356,6 +371,7 @@
     "format:check": "oxfmt --check",
     "typecheck": "tsgo --noEmit -p tsconfig.json",
     "db:generate:automations": "drizzle-kit generate --config drizzle-automations.config.ts && tsx scripts/bundle-drizzle-migrations.ts src/runtimes/automations/node/persistence/migrations",
+    "db:generate:catalog": "drizzle-kit generate --config drizzle-catalog.config.ts && tsx scripts/bundle-drizzle-migrations.ts src/runtimes/catalog/node/persistence/migrations",
     "db:generate:conversations": "drizzle-kit generate --config drizzle-conversations.config.ts && tsx scripts/bundle-drizzle-migrations.ts src/runtimes/conversations/node/persistence/migrations",
     "db:generate:file-search": "drizzle-kit generate --config drizzle-file-search.config.ts && tsx scripts/bundle-drizzle-migrations.ts src/runtimes/file-search/node/storage/migrations",
     "db:generate:workspace-registry": "drizzle-kit generate --config drizzle-workspace-registry.config.ts && tsx scripts/bundle-drizzle-migrations.ts src/runtimes/workspace-registry/node/persistence/migrations"

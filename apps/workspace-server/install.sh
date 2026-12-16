@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-# Ninebrains: Emdash's R2 bucket is not used; no workspace-server release is published yet.
+# Ninebrains: releases are on GitHub, not in Emdash's R2 bucket.
 default_base_url=https://github.com/Advance-Labs/ninebrains/releases/download/workspace-server
 base_url=$default_base_url
 version=
@@ -138,7 +138,8 @@ case "${HOME-}" in
   *) fail 42 "HOME must be an absolute path" ;;
 esac
 
-root=$HOME/.emdash/workspace-server
+# Ninebrains: must match workspaceServerLayout() in the desktop and src/daemon/paths.ts.
+root=$HOME/.ninebrains/workspace-server
 versions_dir=$root/versions
 version_dir=$versions_dir/$version
 launcher=$version_dir/bin/emdash-workspace-server

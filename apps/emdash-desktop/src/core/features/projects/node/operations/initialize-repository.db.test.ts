@@ -75,6 +75,7 @@ describe('initializeRepository', () => {
     const result = await initializeRepository(
       {
         db: fixture.db,
+        catalogs: { forHost: async () => ok(null) },
         runtimes,
         projects: { invalidate: vi.fn(async () => undefined) },
       },

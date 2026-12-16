@@ -142,7 +142,8 @@ note-seeded fresh sessions only.
   resume across machines depends on each provider's adapter and is a follow-up.
 - **A hosted sync service.** It conflicts with `docs/strategy/00-north-star.md:160` and would need
   an L0 decision.
-- **One host with thin clients** (Pane's Remote Pane model). Shipping the workspace server,
+- **One host with thin clients** (Pane's Remote Pane model). Now planned separately in
+  [`shared-host/`](shared-host/README.md). Shipping the workspace server,
   supporting macOS or WSL hosts and syncing task DBs between desktops is a separate, larger
   project. It is the route to "pick up mid-run" and can reuse H4's pairing.
 - **Team sharing.** Single user, multiple machines.

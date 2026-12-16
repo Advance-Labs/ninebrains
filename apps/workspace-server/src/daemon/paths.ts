@@ -1,13 +1,18 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-export const DEFAULT_WORKSPACE_SERVER_SOCKET_PATH = join(
-  homedir(),
-  '.emdash',
-  'workspace-server',
-  'run',
-  'workspace.sock'
-);
+// Ninebrains: the managed root, shared with install.sh and the desktop's workspaceServerLayout().
+const WORKSPACE_SERVER_ROOT = join('.ninebrains', 'workspace-server');
+
+export const DEFAULT_WORKSPACE_SERVER_SOCKET_PATH = defaultSocketPath(homedir());
+
+export function defaultSocketPath(home: string): string {
+  return join(home, WORKSPACE_SERVER_ROOT, 'run', 'workspace.sock');
+}
+
+export function managedLauncherPath(home: string): string {
+  return join(home, WORKSPACE_SERVER_ROOT, 'current', 'bin', 'emdash-workspace-server');
+}
 
 export type DaemonPaths = {
   socketPath: string;

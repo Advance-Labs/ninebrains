@@ -1,3 +1,4 @@
+import type { SshHostKeyEntry, SshHostKeyTarget } from './host-keys';
 import type { ConnectionState, ConnectionTestResult, SshConfig, SshConfigHost } from './ssh';
 
 export class SshConnectionNotFoundError extends Error {
@@ -22,6 +23,12 @@ export interface SshService {
   testConnection(
     config: SshConfig & { password?: string; passphrase?: string }
   ): Promise<ConnectionTestResult>;
+
+  /** Trusted keys of a machine and of each jump host in front of it. */
+  getHostKeys(connectionId: string): Promise<SshHostKeyEntry[]>;
+
+  /** Deliberately drop a trusted key; the next successful connection records a new one. */
+  forgetHostKey(target: SshHostKeyTarget): Promise<void>;
 
   /** Intentionally close a connection and stop auto-reconnect. */
   disconnect(connectionId: string): Promise<void>;

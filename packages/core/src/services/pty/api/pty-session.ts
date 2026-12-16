@@ -16,6 +16,7 @@ export class PtySession {
   readonly startedAt = Date.now();
   private disposed = false;
   private exitInfo: PtyExitInfo | null = null;
+  private currentSize: { cols: number; rows: number };
 
   constructor(
     readonly key: string,
@@ -23,6 +24,7 @@ export class PtySession {
     private readonly process: PtyProcess,
     private readonly options: PtySessionOptions = {}
   ) {
+    this.currentSize = { cols: spec.cols, rows: spec.rows };
     this.output = options.output ?? new LiveLogSource(options.log);
     this.process.onData((chunk) => {
       if (this.disposed) return;
@@ -35,6 +37,11 @@ export class PtySession {
       this.options.onExit?.(this.exitInfo);
       this.options.onStateChange?.();
     });
+  }
+
+  /** The size the process has now. `spec` keeps the size it was spawned with. */
+  get size(): { cols: number; rows: number } {
+    return this.currentSize;
   }
 
   get exitStatus(): PtyExitInfo | null {
@@ -53,6 +60,7 @@ export class PtySession {
   resize(cols: number, rows: number): void {
     if (this.disposed || this.exited) return;
     this.process.resize(cols, rows);
+    this.currentSize = { cols, rows };
   }
 
   kill(): void {

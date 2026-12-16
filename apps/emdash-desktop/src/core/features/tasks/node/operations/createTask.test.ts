@@ -61,14 +61,15 @@ const runtimes = {
   })),
 } as never;
 let creations: WorkspaceCreations;
+const catalogs = { forProject: async () => ({ success: true as const, data: null }) };
 
 function createTask(
   _db: typeof db,
   _projects: typeof projects,
   _hostIsReachable: typeof hostIsReachable,
-  params: Parameters<typeof createTaskOperation>[5]
+  params: Parameters<typeof createTaskOperation>[6]
 ) {
-  return createTaskOperation(db, projects, placement, runtimes, creations, params);
+  return createTaskOperation(db, projects, placement, runtimes, creations, catalogs, params);
 }
 
 /** Awaits the background worktree creation kicked off for the inserted workspace row. */

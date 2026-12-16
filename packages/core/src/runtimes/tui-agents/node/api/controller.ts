@@ -7,6 +7,8 @@ export function createTuiAgentsController(runtime: TuiAgentsRuntime) {
   const procedures = createTuiAgentsProcedures(runtime);
   return createController(tuiAgentsContract, {
     ...procedures,
+    takeControl: (input) => runtime.takeControl(input),
+    uploadImage: ({ conversationId }, file) => runtime.uploadImage(conversationId, file),
     output: (key) => runtime.outputLog(key),
     sessions: runtime.sessionsLiveModel,
     agentStates: runtime.agentStatesLiveModel,

@@ -1,10 +1,15 @@
 import { hostRefFromParts } from '@emdash/core/primitives/host/api';
+import { log } from '@emdash/shared/logger';
 import {
   executeConversationRemoval,
   tombstoneConversationForRemoval,
   type ConversationRemovalBroker,
 } from '@core/features/conversations/api/node/operations/conversation-removal';
 import { createConversationRegistry } from '@core/features/conversations/api/node/registry';
+import {
+  writeSharedFirst,
+  type SharedCatalogResolver,
+} from '@core/features/projects/api/node/shared-catalog';
 import type { AppDb } from '@core/services/app-db/node/db';
 import type { ConversationRow } from '@core/services/app-db/node/schema';
 import { reconcileSweepTriggers } from '@core/services/reconcile-sweep/node/reconcile-sweep-triggers';
@@ -20,7 +25,8 @@ import { reconcileSweepTriggers } from '@core/services/reconcile-sweep/node/reco
 export async function removeConversationOrTombstone(
   db: AppDb,
   runtimes: ConversationRemovalBroker,
-  row: Pick<ConversationRow, 'id' | 'location' | 'sshConnectionId'>
+  catalogs: Pick<SharedCatalogResolver, 'forProject'>,
+  row: Pick<ConversationRow, 'id' | 'projectId' | 'location' | 'sshConnectionId'>
 ): Promise<'removed' | 'tombstoned'> {
   const host = hostRefFromParts(row.location, row.sshConnectionId);
   const outcome = await executeConversationRemoval(runtimes, host, row.id);
@@ -43,5 +49,18 @@ export async function removeConversationOrTombstone(
   // The RPC's positive success keeps the foreground UX: the row leaves live reads now;
   // the next sync delivery would confirm the same.
   createConversationRegistry(db).untrack([row.id], new Date(createdAt).toISOString());
+  // The conversation is gone from the host, so a link left behind points at nothing and is
+  // harmless; it also goes when its task is deleted.
+  if (row.projectId) {
+    const unlinked = await writeSharedFirst(catalogs, row.projectId, (catalog) =>
+      catalog.remove('conversation-link', row.id)
+    );
+    if (!unlinked.success) {
+      log.warn('removeConversation: the shared host kept the task link', {
+        conversationId: row.id,
+        error: unlinked.error.message,
+      });
+    }
+  }
   return 'removed';
 }

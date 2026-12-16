@@ -1,16 +1,22 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { createConversationRegistry } from '@core/features/conversations/api/node/registry';
+import {
+  writeSharedFirst,
+  type SharedCatalogResolver,
+} from '@core/features/projects/api/node/shared-catalog';
 import type { AppDb } from '@core/services/app-db/node/db';
 import { appDbPokes } from '@core/services/app-db/node/pokes';
 import { tasks } from '@core/services/app-db/node/schema';
 
 /**
  * The machine page's "link into a task" affordance (spec §8): task links are client
- * registry annotations, so linking never touches the host record — it only rewrites
- * the row's `projectId`/`taskId` annotation columns.
+ * registry annotations, so linking never touches the host's conversation record — it only
+ * rewrites the row's `projectId`/`taskId` annotation columns. On a shared host the catalog owns
+ * the link, so it is written there first.
  */
 export async function linkConversationToTask(
   db: AppDb,
+  catalogs: Pick<SharedCatalogResolver, 'forProject'>,
   input: { conversationId: string; projectId: string; taskId: string }
 ): Promise<void> {
   const registry = createConversationRegistry(db);
@@ -30,6 +36,11 @@ export async function linkConversationToTask(
   if (!task) {
     throw new Error(`Task ${input.taskId} was not found in project ${input.projectId}`);
   }
+
+  const shared = await writeSharedFirst(catalogs, input.projectId, (catalog) =>
+    catalog.linkConversation({ ...input, isInitialConversation: false })
+  );
+  if (!shared.success) throw new Error(shared.error.message);
 
   registry.annotate(input.conversationId, {
     projectId: input.projectId,

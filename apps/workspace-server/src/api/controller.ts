@@ -10,6 +10,7 @@ import { err, ok } from '@emdash/shared';
 import { createController, forwardContractImpl, type ContractImpl } from '@emdash/wire/rpc';
 import type { ContractClient } from '@emdash/wire/rpc';
 import type { WorkspaceServerRuntimeClients } from '../gateway/workspace-workers';
+import { refuseWorktreeInUse } from './worktree-guard';
 
 export type WorkspaceWireControllerDeps = {
   runtimes: WorkspaceServerRuntimeClients;
@@ -61,6 +62,7 @@ export function createWorkspaceWireController(deps: WorkspaceWireControllerDeps)
     },
     agentConfig: forwardContractImpl(workspaceWireContract.agentConfig, deps.runtimes.agentConfig),
     automations: forwardContractImpl(workspaceWireContract.automations, deps.runtimes.automations),
+    catalog: forwardContractImpl(workspaceWireContract.catalog, deps.runtimes.catalog),
     conversations: forwardContractImpl(
       workspaceWireContract.conversations,
       deps.runtimes.conversations
@@ -79,10 +81,17 @@ export function createWorkspaceWireController(deps: WorkspaceWireControllerDeps)
     ),
     terminals: forwardContractImpl(workspaceWireContract.terminals, deps.runtimes.terminals),
     tuiAgents: forwardContractImpl(workspaceWireContract.tuiAgents, deps.runtimes.tuiAgents),
-    workspaceRegistry: forwardContractImpl(
-      workspaceWireContract.workspaceRegistry,
-      deps.runtimes.workspaceRegistry
-    ),
+    workspaceRegistry: {
+      ...forwardContractImpl(
+        workspaceWireContract.workspaceRegistry,
+        deps.runtimes.workspaceRegistry
+      ),
+      deleteWorktree: async (input, meta) => {
+        const refusal = await refuseWorktreeInUse(deps.runtimes.catalog, input);
+        if (refusal) return err(refusal);
+        return deps.runtimes.workspaceRegistry.deleteWorktree(input, { signal: meta.signal });
+      },
+    },
     hostDependencies: forwardContractImpl(
       workspaceWireContract.hostDependencies,
       deps.hostDependencies

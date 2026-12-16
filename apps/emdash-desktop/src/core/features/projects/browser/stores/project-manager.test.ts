@@ -394,6 +394,21 @@ describe('ProjectManagerStore project creation', () => {
     manager.dispose();
   });
 
+  it('keeps view state when a project is only removed from this computer', async () => {
+    const project = localProject();
+    const manager = new ProjectManagerStore();
+    manager.projects.set(project.id, createRegisteredProject(project));
+
+    await manager.deleteProject(project.id, 'this-computer');
+
+    expect(mocks.projectWireDelete).toHaveBeenCalledWith({
+      projectId: project.id,
+      scope: 'this-computer',
+    });
+    expect(manager.projects.has(project.id)).toBe(false);
+    expect(mocks.deleteMementoSubject).not.toHaveBeenCalled();
+  });
+
   it('disposes an available desktop context after project deletion', async () => {
     const project = localProject();
     projectListState.set({ projects: [project] });
@@ -453,6 +468,28 @@ describe('ProjectManagerStore project creation', () => {
     expect(mocks.createProject).not.toHaveBeenCalled();
     expect(store.projects.has('optimistic-project')).toBe(false);
     expect(store.pendingCreationIds.has('optimistic-project')).toBe(false);
+  });
+
+  it("moves to another computer's project when the host already has the repository", async () => {
+    mocks.createProject.mockResolvedValueOnce(okProject(localProject({ id: 'theirs' })));
+    mocks.navigationCurrentRef = {
+      viewId: 'project',
+      params: { projectId: 'mine' },
+      key: 'project',
+    };
+    const store = new ProjectManagerStore();
+    const creation = await store.startProjectCreation(
+      { type: 'local' },
+      { mode: 'pick', name: 'Project', path: '/project' },
+      { id: 'mine' }
+    );
+    if (creation.kind !== 'creating') throw new Error('Expected a creation');
+
+    expect(await creation.completion).toEqual(ok({ projectId: 'theirs' }));
+    expect([...store.projects.keys()]).toEqual(['theirs']);
+    expect(mocks.navigationNavigate).toHaveBeenCalledWith(
+      expect.objectContaining({ params: { projectId: 'theirs' } })
+    );
   });
 
   it('creates unregistered project state before returning creating', async () => {
@@ -755,6 +792,30 @@ describe('ProjectManagerStore project creation', () => {
     });
   });
 
+  it('renames and leaves a project that another computer renamed or deleted', async () => {
+    const other = sshProject({ id: 'other' });
+    const manager = new ProjectManagerStore();
+    const loading = manager.load();
+    projectListState.set({ projects: [sshProject(), other] });
+    await loading;
+    projectListState.set({ projects: [sshProject({ name: 'Renamed' }), other] });
+    await vi.waitFor(() => expect(manager.projects.get('ssh-project-id')?.name).toBe('Renamed'));
+    mocks.navigationCurrentRef = {
+      viewId: 'task',
+      params: { projectId: 'ssh-project-id', taskId: 't' },
+      key: 'task',
+    };
+
+    projectListState.set({ projects: [other] });
+
+    await vi.waitFor(() => expect([...manager.projects.keys()]).toEqual(['other']));
+    expect(mocks.navigationNavigate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ viewId: 'project', params: { projectId: 'other' } })
+    );
+    expect(mocks.projectWireDelete).not.toHaveBeenCalled();
+    manager.dispose();
+  });
+
   it('rejects context hydration that completes after project deletion', async () => {
     const project = localProject();
     let resolveContextSpace: () => void = () => {};
@@ -927,7 +988,7 @@ describe('ProjectManagerStore project creation', () => {
 
     expect(result.kind).toBe('creating');
     if (result.kind === 'creating') {
-      await expect(result.completion).resolves.toEqual({ success: true });
+      await expect(result.completion).resolves.toEqual(ok({ projectId: 'optimistic-project' }));
     }
     expect(mocks.inspectProjectPath).toHaveBeenCalledWith({
       type: 'ssh',

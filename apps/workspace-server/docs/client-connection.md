@@ -15,7 +15,7 @@ flowchart LR
     proxy[SshClientProxy]
   end
   subgraph host [Workspace Host]
-    socket["Unix socket ~/.emdash/workspace-server/run/workspace.sock"]
+    socket["Unix socket ~/.ninebrains/workspace-server/run/workspace.sock"]
     hub[createWireSessionHub]
     controller[workspaceWireContract controller]
     runtimes["required core runtime subprocesses"]
@@ -40,7 +40,7 @@ port on the remote host.
 wire controller over stdin/stdout and exists as a test and debugging harness.
 
 The daemon runs every core runtime in a required supervised subprocess in both socket and stdio
-modes. Clients reach ACP, agent config, automations, conversations, file search, files, Git,
+modes. Clients reach ACP, agent config, automations, catalog, conversations, file search, files, Git,
 resource usage, terminals, TUI agents, and the workspace registry through the corresponding
 aggregate client domains. Live state, jobs, event streams,
 mutations, terminal logs, and file blob channels all use the same reconnectable workspace wire
@@ -168,7 +168,7 @@ Socket mode:
 
 ```bash
 emdash-workspace-server serve --socket
-emdash-workspace-server serve --socket ~/.emdash/workspace-server/run/workspace.sock
+emdash-workspace-server serve --socket ~/.ninebrains/workspace-server/run/workspace.sock
 ```
 
 The server ensures the socket directory exists, probes before unlinking stale
@@ -187,11 +187,11 @@ Lifecycle commands use socket mode by default. They derive sidecar files from
 the socket path so custom paths remain self-contained:
 
 ```text
-~/.emdash/workspace-server/run/workspace.sock
-~/.emdash/workspace-server/run/workspace.sock.pid
-~/.emdash/workspace-server/run/workspace.sock.lock
-~/.emdash/workspace-server/run/workspace.sock.log
-~/.emdash/workspace-server/state/
+~/.ninebrains/workspace-server/run/workspace.sock
+~/.ninebrains/workspace-server/run/workspace.sock.pid
+~/.ninebrains/workspace-server/run/workspace.sock.lock
+~/.ninebrains/workspace-server/run/workspace.sock.log
+~/.ninebrains/workspace-server/state/
 ```
 
 `start` probes the socket first, acquires the lock, spawns `serve --socket` as a

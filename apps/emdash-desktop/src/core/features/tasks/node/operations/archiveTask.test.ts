@@ -1,3 +1,4 @@
+import { ok } from '@emdash/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { archiveTask } from './archiveTask';
 
@@ -25,7 +26,10 @@ const db = {
 const taskSessions = {
   forceRemoveTask: mocks.forceRemoveTask,
   teardownTask: mocks.teardownTask,
+  stopUnloadedTask: vi.fn(),
 };
+
+const localCatalogs = { forProject: async () => ok(null) };
 
 describe('archiveTask', () => {
   beforeEach(() => {
@@ -44,7 +48,9 @@ describe('archiveTask', () => {
     ]);
     mocks.teardownTask.mockResolvedValue({ success: true });
 
-    await archiveTask(db, taskSessions, 'project-1', 'task-1', { capture: mocks.capture });
+    await archiveTask(db, localCatalogs, taskSessions, 'project-1', 'task-1', {
+      capture: mocks.capture,
+    });
 
     expect(mocks.updateSet).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -77,7 +83,9 @@ describe('archiveTask', () => {
       error: { message: 'teardown failed' },
     });
 
-    await archiveTask(db, taskSessions, 'project-1', 'task-1', { capture: mocks.capture });
+    await archiveTask(db, localCatalogs, taskSessions, 'project-1', 'task-1', {
+      capture: mocks.capture,
+    });
 
     expect(mocks.forceRemoveTask).toHaveBeenCalledWith(
       'task-1',

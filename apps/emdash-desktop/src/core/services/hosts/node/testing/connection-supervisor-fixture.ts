@@ -59,6 +59,7 @@ export function createFaultPeer() {
   let offline = false;
   let daemonId = 'daemon-1';
   let protocolVersion = PROTOCOL_VERSION;
+  let connectedClients: number | undefined;
   let opens = 0;
   let initializations = 0;
   let executions = 0;
@@ -116,6 +117,7 @@ export function createFaultPeer() {
         version: '1.0.0',
         uptimeMs: 0,
         protocolVersion: connectedProtocolVersion,
+        ...(connectedClients === undefined ? {} : { connectedClients }),
       }),
       observation: provider,
       increment: () => ++executions,
@@ -159,6 +161,9 @@ export function createFaultPeer() {
     },
     get offline() {
       return offline;
+    },
+    setConnectedClients(value: number | undefined) {
+      connectedClients = value;
     },
     setDaemonId(value: string) {
       daemonId = value;

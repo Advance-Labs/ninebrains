@@ -107,6 +107,16 @@ const projectIdInputSchema = z.object({
   projectId: z.string(),
 });
 
+/**
+ * How a project can be removed. `local`: this computer owns it. `shared`: other computers use it
+ * too. `unreachable`: its host is offline, so it can only be removed from this computer.
+ */
+const projectRemovalModeSchema = z.enum(['local', 'shared', 'unreachable']);
+export type ProjectRemovalMode = z.infer<typeof projectRemovalModeSchema>;
+
+const projectRemovalScopeSchema = z.enum(['everyone', 'this-computer']);
+export type ProjectRemovalScope = z.infer<typeof projectRemovalScopeSchema>;
+
 export type ProjectListData = {
   projects: Project[];
 };
@@ -154,6 +164,10 @@ export const projectsWireContract = defineContract({
   deleteProject: procedure({
     input: projectIdInputSchema,
     output: z.void(),
+  }),
+  getProjectRemovalMode: procedure({
+    input: projectIdInputSchema,
+    output: projectRemovalModeSchema,
   }),
   getProjectSettingsPage: procedure({
     input: projectIdInputSchema,
@@ -255,7 +269,8 @@ export const projectsWireContract = defineContract({
     error: projectCreationErrorSchema,
   }),
   delete: fallible({
-    input: projectIdInputSchema,
+    /** Without a scope the project is deleted for everyone. */
+    input: projectIdInputSchema.extend({ scope: projectRemovalScopeSchema.optional() }),
     data: mutationAckSchema,
     error: mutationErrorSchema,
   }),

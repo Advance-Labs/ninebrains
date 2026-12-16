@@ -138,7 +138,9 @@ function createFixture() {
       host: hostRef('remote', 'host'),
       connection: driver.managed,
       server: {} as never,
+      otherClients: async () => null,
       runtime: {
+        agreedMinor: () => supervisor.attachment.currentHandshake()?.agreedMinor,
         client: async () => {
           await supervisor.awaitUsable();
           return supervisor.attachment;

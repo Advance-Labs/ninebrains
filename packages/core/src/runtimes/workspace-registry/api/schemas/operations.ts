@@ -25,6 +25,8 @@ export const deleteWorktreeInputSchema = z.object({
   workspaceId: z.string().min(1),
   /** The branch is deletable independently of its worktree. */
   deleteBranch: z.boolean().default(false),
+  /** The task replacing its own worktree; it does not count as a user of it on a shared host. */
+  exceptTaskId: z.string().min(1).optional(),
 });
 export type DeleteWorktreeInput = z.infer<typeof deleteWorktreeInputSchema>;
 

@@ -1,4 +1,4 @@
-import { hostRefKey, type SerializedHostRef } from '@emdash/core/primitives/host/api';
+import { hostRefKey, type HostRef, type SerializedHostRef } from '@emdash/core/primitives/host/api';
 import type { HostFileRef } from '@emdash/core/primitives/path/api';
 import {
   runtimeResolveErrorAsError,
@@ -12,10 +12,12 @@ import {
 } from '@emdash/shared/concurrency';
 import { log } from '@emdash/shared/logger';
 import { runWithTimeout, TimeoutError } from '@emdash/shared/scheduling';
+import { and, eq, isNull, ne } from 'drizzle-orm';
 import type {
   ProvisionResult,
   TaskProvider,
 } from '@core/features/projects/api/node/project-provider';
+import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import { getTaskSessionLeafIds } from '@core/features/tasks/node/session-targets';
 import type { WorkspaceIdentity } from '@core/features/workspaces/api/node/workspace-identity-service';
 import { workspacePathIdentityKey } from '@core/features/workspaces/api/workspace-path-identity';
@@ -24,6 +26,7 @@ import { makePtySessionId } from '@core/primitives/pty/api';
 import type { TaskBootstrapStatus } from '@core/primitives/tasks/api';
 import type { WorkspaceType as SharedWorkspaceType } from '@core/primitives/workspaces/api';
 import type { AppDb } from '@core/services/app-db/node/db';
+import { tasks } from '@core/services/app-db/node/schema';
 
 const TASK_TIMEOUT_MS = 600_000;
 
@@ -58,6 +61,7 @@ type TaskLifecycleStateChange = LifecycleRegistryStateChange<
 
 export type TaskSessionManagerDependencies = {
   db: AppDb;
+  catalogs: Pick<SharedCatalogResolver, 'modeForHost'>;
   deactivateWorkspaceParticipants(identity: WorkspaceIdentity): Promise<void>;
   runtimes: RuntimeBroker;
   workspaceIdentity: {
@@ -204,6 +208,17 @@ export class TaskSessionManager {
     return this._lifecycle.stop(taskId, mode);
   }
 
+  /**
+   * Stops a shared-host task this desktop never opened, so it holds no session to tear down.
+   * The other computer's sessions still run in the task's workspace on the host.
+   */
+  async stopUnloadedTask(taskId: string, workspaceId: string): Promise<void> {
+    if (this._lifecycle.get(taskId) || this.hasOtherTaskForWorkspace(taskId, workspaceId)) return;
+    const identity = await this.dependencies.workspaceIdentity.resolve(workspaceId);
+    if (!identity || (await this.isUsedByOtherComputer(taskId, identity))) return;
+    await this.deactivateOnHost(identity);
+  }
+
   async forceRemoveTask(taskId: string, reason?: unknown): Promise<void> {
     await this._lifecycle.forceRemove(taskId, reason);
   }
@@ -312,7 +327,9 @@ export class TaskSessionManager {
               await this.dependencies.deactivateWorkspaceParticipants(identity);
               // Terminate/archive deactivate on the host (kill sessions + teardown
               // script); detach leaves the workspace active for a later remount.
-              if (mode !== 'detach') await this.deactivateOnHost(identity);
+              if (mode !== 'detach' && !(await this.isUsedByOtherComputer(taskId, identity))) {
+                await this.deactivateOnHost(identity);
+              }
             }
           }
         },
@@ -323,18 +340,25 @@ export class TaskSessionManager {
       return ok();
     } catch (e) {
       log.error('TaskManager: failed to teardown task', { taskId, error: String(e) });
-      await cleanupDetachedSessions(
-        this.dependencies.runtimes,
-        this.dependencies.db,
-        projectId,
-        taskId,
-        runtimeWorkspace
-      ).catch((cleanupError) => {
-        log.warn('TaskManager: fallback cleanup failed', {
+      // On a shared host the sessions are everyone's; failing to leave them is no reason to end them.
+      const leavesSessions =
+        mode === 'detach' &&
+        runtimeWorkspace !== undefined &&
+        (await this.hasSharedSessions(runtimeWorkspace.host));
+      if (!leavesSessions) {
+        await cleanupDetachedSessions(
+          this.dependencies.runtimes,
+          this.dependencies.db,
+          projectId,
           taskId,
-          error: String(cleanupError),
+          runtimeWorkspace
+        ).catch((cleanupError) => {
+          log.warn('TaskManager: fallback cleanup failed', {
+            taskId,
+            error: String(cleanupError),
+          });
         });
-      });
+      }
       return {
         success: false as const,
         error:
@@ -368,6 +392,36 @@ export class TaskSessionManager {
         error: deactivated.error,
       });
     }
+  }
+
+  /** An offline host that was shared still is: other computers may be working on it. */
+  private async hasSharedSessions(host: HostRef): Promise<boolean> {
+    const mode = await this.dependencies.catalogs.modeForHost(host);
+    return mode === 'shared' || mode === 'unreachable';
+  }
+
+  /**
+   * On a shared host another computer may have an active task in the same workspace. Its sessions
+   * are not registered here, so ask the task rows. Local hosts keep the in-memory check alone.
+   */
+  private async isUsedByOtherComputer(
+    taskId: string,
+    identity: WorkspaceIdentity
+  ): Promise<boolean> {
+    if (!(await this.hasSharedSessions(identity.host))) return false;
+    const [other] = await this.dependencies.db
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.workspaceId, identity.workspaceId),
+          ne(tasks.id, taskId),
+          isNull(tasks.archivedAt),
+          isNull(tasks.deletedAt)
+        )
+      )
+      .limit(1);
+    return other !== undefined;
   }
 
   private hasOtherTaskForWorkspace(taskId: string, workspaceId: string): boolean {

@@ -23,6 +23,7 @@ import {
   withAttachedProject,
 } from '@core/features/projects/api/node/attached-project';
 import type { ProjectAttachmentManager } from '@core/features/projects/api/node/project-attachment-manager';
+import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import type { TaskSessionLaunchContextResolver } from '@core/features/tasks/api/node/task-session-launch-context';
 import type { TaskSessionManager } from '@core/features/tasks/api/node/task-session-manager';
 import type { TelemetryService } from '@core/primitives/telemetry/api/telemetry';
@@ -70,6 +71,7 @@ type ConversationRuntimeHooks = Readonly<{
 
 export type CreateConversationsWireControllerOptions = Readonly<{
   db: AppDb;
+  catalogs: Pick<SharedCatalogResolver, 'forProject'>;
   runtimes: ConversationsRuntimeBroker;
   workspaceIdentity: WorkspaceIdentityResolver;
   resolveTarget?: (conversationId: string) => Promise<ConversationRuntimeTarget>;
@@ -100,6 +102,7 @@ export function createConversationsWireController(
   const hooks = options.hooks ?? createDefaultRuntimeHooks(options);
   const conversationOperations = createConversationOperations({
     db: options.db,
+    catalogs: options.catalogs,
     taskSessions: options.taskSessions,
     telemetry: options.telemetry,
     withCompensation: options.withCompensation,
@@ -146,13 +149,14 @@ export function createConversationsWireController(
       ),
     deleteConversation: ({ projectId, taskId, conversationId }) =>
       conversationOperations.deleteConversation(projectId, taskId, conversationId),
-    hydrateConversation: ({ projectId, taskId, conversationId, initialSize }) =>
+    hydrateConversation: ({ projectId, taskId, conversationId, initialSize, viewer }) =>
       withAttachedProject(options.projects, projectId, async () => {
         await conversationOperations.hydrateConversation(
           projectId,
           taskId,
           conversationId,
-          initialSize
+          initialSize,
+          viewer
         );
         return ok<void>();
       }),
@@ -280,6 +284,14 @@ export function createConversationsWireController(
       },
       resize: (input, meta) =>
         run(input.conversationId, (client) => client.tuiAgents.resize(input, callOptions(meta))),
+      takeControl: (input, meta) =>
+        run(input.conversationId, (client) =>
+          client.tuiAgents.takeControl(input, callOptions(meta))
+        ),
+      uploadImage: ({ conversationId }, file, meta) =>
+        run(conversationId, (client) =>
+          client.tuiAgents.uploadImage({ conversationId }, file, callOptions(meta))
+        ),
       output: async ({ conversationId }) =>
         resolveConversationRuntimeSource(options, target(conversationId), (client) =>
           client.tuiAgents.output.handle({ conversationId }).asLiveSource()

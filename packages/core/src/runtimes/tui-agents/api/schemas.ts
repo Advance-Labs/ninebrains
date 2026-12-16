@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { gitCredentialsSessionSpecSchema } from '#primitives/git-credentials/api';
+import { sessionControllerSchema, sessionViewerSchema } from '#primitives/session-control/api';
 import { runtimeUnavailableErrorSchema } from '#workspace-server/shared/schemas';
 
 export const tuiAgentStartInputSchema = z.object({
@@ -36,6 +37,8 @@ export const tuiAgentStartInputSchema = z.object({
       historyLimit: z.number().int().min(0).optional(),
     })
     .optional(),
+  /** Who is starting. Becomes the controller only if this call spawns the session. */
+  viewer: sessionViewerSchema.optional(),
 });
 
 export type TuiAgentStartInput = z.infer<typeof tuiAgentStartInputSchema>;
@@ -113,9 +116,20 @@ export const tuiSessionStateSchema = z.object({
       signal: z.union([z.number().int(), z.string()]).optional(),
     })
     .optional(),
+  /** Who owns size and keyboard. Null: nobody yet. Absent: this host has no session control. */
+  controller: sessionControllerSchema.nullable().optional(),
 });
 
 export type TuiSessionState = z.infer<typeof tuiSessionStateSchema>;
+
+export const tuiTakeControlInputSchema = z.object({
+  conversationId: z.string(),
+  viewer: sessionViewerSchema,
+  cols: z.number().int().positive(),
+  rows: z.number().int().positive(),
+});
+
+export type TuiTakeControlInput = z.infer<typeof tuiTakeControlInputSchema>;
 
 export const tuiSessionListSchema = z.record(z.string(), tuiSessionStateSchema);
 
@@ -173,10 +187,13 @@ export const tuiAgentStateListSchema = z.record(z.string(), tuiAgentStateSchema)
 
 export type TuiAgentStateList = z.infer<typeof tuiAgentStateListSchema>;
 
-export const persistedTuiAgentStartInputSchema = tuiAgentStartInputSchema.extend({
-  lastAgentState: tuiAgentStateSchema.optional(),
-  tmuxSessionName: z.string().optional(),
-});
+// `viewer` is a fact about one connection, so a persisted intent must not carry it.
+export const persistedTuiAgentStartInputSchema = tuiAgentStartInputSchema
+  .omit({ viewer: true })
+  .extend({
+    lastAgentState: tuiAgentStateSchema.optional(),
+    tmuxSessionName: z.string().optional(),
+  });
 
 export type PersistedTuiAgentStartInput = z.infer<typeof persistedTuiAgentStartInputSchema>;
 

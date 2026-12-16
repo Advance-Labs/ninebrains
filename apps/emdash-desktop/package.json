@@ -49,7 +49,7 @@
     "lint": "node --test ../../tooling/oxlint/rules/*.test.js ../../tooling/oxlint/scripts/*.test.mjs && oxlint .",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
-    "typecheck": "tsgo --noEmit -p tsconfig.browser.json && tsgo --noEmit -p tsconfig.node.json && tsgo --noEmit -p scripts/release/tsconfig.json"
+    "typecheck": "tsgo --noEmit -p tsconfig.browser.json && tsgo --noEmit -p tsconfig.node.json && tsgo --noEmit -p tsconfig.shared-host-e2e.json && tsgo --noEmit -p scripts/release/tsconfig.json"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^1.1.0",
@@ -159,6 +159,55 @@
   "nx": {
     "implicitDependencies": [
       "@ninebrains/brain-mcp"
-    ]
+    ],
+    "targets": {
+      "test": {
+        "dependsOn": [
+          "^build",
+          {
+            "projects": [
+              "@emdash/workspace-server"
+            ],
+            "target": "build"
+          }
+        ],
+        "inputs": [
+          "default",
+          {
+            "dependentTasksOutputFiles": "**/*"
+          },
+          {
+            "env": "CI"
+          },
+          {
+            "env": "EMDASH_TEST_SKIP_BROWSER"
+          },
+          {
+            "env": "EMDASH_TEST_BROWSER"
+          },
+          {
+            "env": "EMDASH_TEST_REQUIRE_SHARED_HOST"
+          },
+          {
+            "env": "EMDASH_TEST_OLDER_WORKSPACE_SERVER"
+          },
+          {
+            "env": "EMDASH_TEST_SSHD"
+          },
+          {
+            "env": "EMDASH_TEST_AWAY_MS"
+          },
+          {
+            "env": "EMDASH_TEST_REMOTE_WSS"
+          },
+          {
+            "env": "EMDASH_TEST_REMOTE_WSS_INSTALL_BASE_URL"
+          },
+          {
+            "env": "EMDASH_TEST_REMOTE_WSS_POINTER_URL"
+          }
+        ]
+      }
+    }
   }
 }

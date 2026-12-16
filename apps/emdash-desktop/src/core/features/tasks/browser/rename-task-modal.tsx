@@ -1,6 +1,7 @@
 import { Button, Dialog, Field, Input } from '@emdash/ui/react/primitives';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useState } from 'react';
+import { sharedHostEditDisabledReason } from '@core/features/projects/contributions/browser/shared-host-edits';
 import { useTaskSettings } from '@core/features/tasks/api/browser/hooks/useTaskSettings';
 import { getTaskManagerStore } from '@core/features/tasks/api/browser/task-state/task-selectors';
 import {
@@ -43,7 +44,8 @@ export const RenameTaskModal = observer(function RenameTaskModal({
   const isDuplicate = siblingNames.has(taskNameCollisionKey(normalizedName));
   const isUnchanged = normalizedName === currentName;
   const isEmpty = normalizedName.length === 0;
-  const isValid = !isEmpty && !isDuplicate && !isUnchanged;
+  const offlineReason = sharedHostEditDisabledReason(projectId);
+  const isValid = !isEmpty && !isDuplicate && !isUnchanged && !offlineReason;
 
   const validationMessage = isDuplicate
     ? 'A task with this name already exists in this project.'
@@ -72,7 +74,7 @@ export const RenameTaskModal = observer(function RenameTaskModal({
     try {
       const result = await task.rename(normalizedName);
       if (!result.success) {
-        setError('Task not found.');
+        setError('message' in result.error ? result.error.message : 'Task not found.');
         setIsSubmitting(false);
         return;
       }
@@ -103,6 +105,11 @@ export const RenameTaskModal = observer(function RenameTaskModal({
             />
             {validationMessage && !isUnchanged && (
               <p className="text-destructive mt-1 text-xs">{validationMessage}</p>
+            )}
+            {offlineReason && (
+              <p role="status" className="mt-1 text-xs text-foreground-warning">
+                {offlineReason}
+              </p>
             )}
             {error && <p className="text-destructive mt-1 text-xs">{error}</p>}
           </Field.Root>

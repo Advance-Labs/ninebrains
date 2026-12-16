@@ -1,8 +1,9 @@
 import type { PendingLease, Unsubscribe } from '@emdash/shared';
+import type { Clock } from '@emdash/shared/scheduling';
 import { stableStringify } from '@emdash/shared/util';
 import type { z } from 'zod';
 import type { LiveSnapshot, LiveSource, LiveUpdate } from '../../api/channel';
-import type { LiveJobClientHandle } from '../../api/client';
+import type { LiveClientHandle, LiveJobClientHandle } from '../../api/client';
 import type {
   LiveJobEndpointDef,
   JobError,
@@ -18,6 +19,7 @@ import type { LiveJobState } from '../protocol';
 import { LiveStateSource } from '../state';
 import { createReplicaResourceCache } from './retention';
 import { resourceCachedLiveSource } from './source';
+import { startReplica, type ReplicaUpstream } from './start';
 
 export type ReplicaJobState<Def extends LiveJobEndpointDef> = LiveJobState<
   JobProgress<Def>,
@@ -32,6 +34,7 @@ export interface JobStore<T> {
 
 export type ReplicaJobOptions<Def extends LiveJobEndpointDef = LiveJobEndpointDef> = {
   instrumentation?: WireInstrumentation;
+  clock?: Clock;
   store?: JobStore<ReplicaJobState<Def>>;
 };
 
@@ -45,7 +48,9 @@ export class ReplicaJob<Def extends LiveJobEndpointDef = LiveJobEndpointDef> imp
     | LiveStateSource<LiveJobState<JobProgress<Def>, JobResult<Def>, JobError<Def>>>
     | undefined;
   private readonly store: JobStore<ReplicaJobState<Def>>;
-  private readonly detachPromise: Promise<Unsubscribe>;
+  private readonly upstream: ReplicaUpstream<
+    LiveJobState<JobProgress<Def>, JobResult<Def>, JobError<Def>>
+  >;
   private seeding = false;
   private detached = false;
   private disposed = false;
@@ -74,10 +79,16 @@ export class ReplicaJob<Def extends LiveJobEndpointDef = LiveJobEndpointDef> imp
       onResyncFailed: (context) => (this.detached ? { kind: 'give-up' } : retryPolicy(context)),
       onState: (state) => this.handleState(state),
       instrumentation: options.instrumentation,
+      clock: options.clock,
       topic: handle.topic,
     });
     this.result = this.client.result;
-    this.ready = handle.snapshot().then((snapshot) => {
+    this.upstream = startReplica(
+      handle as LiveClientHandle<LiveJobState<JobProgress<Def>, JobResult<Def>, JobError<Def>>>,
+      (update) => this.client.applyUpdate(update),
+      { onReattach: () => this.client.invalidate(), clock: options.clock }
+    );
+    this.ready = this.upstream.snapshot.then((snapshot) => {
       const data = structuredClone(snapshot.data) as ReplicaJobState<Def>;
       this.store.reset(data);
       this.seeding = true;
@@ -89,9 +100,8 @@ export class ReplicaJob<Def extends LiveJobEndpointDef = LiveJobEndpointDef> imp
         this.seeding = false;
       }
     });
-    this.detachPromise = handle.attach((update) => this.client.applyUpdate(update), {
-      onReattach: () => this.client.invalidate(),
-    });
+    // Callers do not dispose a replica that never became ready.
+    this.ready.catch(() => this.dispose());
     void this.result.catch(() => undefined);
   }
 
@@ -131,7 +141,7 @@ export class ReplicaJob<Def extends LiveJobEndpointDef = LiveJobEndpointDef> imp
 
   private handleState(state: LiveJobState<JobProgress<Def>, JobResult<Def>, JobError<Def>>): void {
     if (this.seeding) {
-      if (state.status !== 'running') void this.detachUpstream();
+      if (state.status !== 'running') this.detachWhenReady();
       return;
     }
 
@@ -140,13 +150,21 @@ export class ReplicaJob<Def extends LiveJobEndpointDef = LiveJobEndpointDef> imp
       local.produce((draft) => replaceDraft(draft, state));
     }
     this.store.reset(state as ReplicaJobState<Def>);
-    if (state.status !== 'running') void this.detachUpstream();
+    if (state.status !== 'running') this.detachWhenReady();
+  }
+
+  /** A resync can see the end before the first snapshot lands. Detaching then would cancel it. */
+  private detachWhenReady(): void {
+    void this.ready.then(
+      () => this.detachUpstream(),
+      () => {}
+    );
   }
 
   private async detachUpstream(): Promise<void> {
     if (this.detached) return;
     this.detached = true;
-    (await this.detachPromise)();
+    await this.upstream.detach();
   }
 
   private localSource(): LiveStateSource<

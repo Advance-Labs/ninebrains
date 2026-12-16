@@ -69,7 +69,10 @@ export async function deleteWorkspaceThroughRegistry(
   db: AppDb,
   runtimes: WorkspaceRemovalBroker,
   workspaceId: string,
-  options: { deleteBranch?: boolean; deleteConversations?: boolean } = {}
+  options: {
+    deleteBranch?: boolean;
+    deleteConversations?: boolean;
+  } = {}
 ): Promise<WorkspaceRemovalResult> {
   const workspace = createWorkspaceRegistry(db).getLive(workspaceId);
   if (!workspace) {
@@ -236,6 +239,17 @@ async function removeWorkspaceThroughRegistry(
 }
 
 /**
+ * True for a worktree Emdash created, so deleting its task may delete it. Creation provenance
+ * (`config`) stays on the computer that created it; on a shared host the host's own record of the
+ * creation tells the other computers.
+ */
+export function isOwnedWorktree(workspace: WorkspaceRow, shared: boolean): boolean {
+  if (workspace.kind !== 'worktree') return false;
+  if (workspace.config !== null) return true;
+  return shared && workspace.lastCreateOutcome?.status === 'succeeded';
+}
+
+/**
  * The project-delete cascade's per-row workspace removal (spec §7.3): provenance
  * worktrees (rows emdash created, `config != NULL`) go through the same fail-fast
  * `deleteWorktree` verb as single deletes — reachable host removes now, unreachable
@@ -249,14 +263,14 @@ async function removeWorkspaceThroughRegistry(
 export async function removeProjectWorkspace(
   db: AppDb,
   runtimes: WorkspaceRemovalBroker,
-  params: { workspace: WorkspaceRow; host: HostRef; createdAt: number }
+  params: { workspace: WorkspaceRow; host: HostRef; createdAt: number; shared?: boolean }
 ): Promise<'removed' | 'tombstoned' | 'untracked'> {
   const { workspace, host, createdAt } = params;
   const registry = createWorkspaceRegistry(db, {
     now: () => new Date(createdAt).toISOString(),
   });
   const isProvenanceWorktree =
-    workspace.kind === 'worktree' && workspace.path !== null && workspace.config !== null;
+    workspace.path !== null && isOwnedWorktree(workspace, params.shared ?? false);
   if (!isProvenanceWorktree) {
     registry.untrack([workspace.id], new Date(createdAt).toISOString());
     return 'untracked';

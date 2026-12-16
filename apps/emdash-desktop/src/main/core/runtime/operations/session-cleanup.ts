@@ -1,8 +1,14 @@
 import {
   parseHostRef,
   sshConnectionIdOf,
+  type HostRef,
   type SerializedHostRef,
 } from '@emdash/core/primitives/host/api';
+import {
+  runtimeResolveErrorAsError,
+  type RuntimeResolveError,
+} from '@emdash/core/services/runtime-broker/api';
+import type { Result } from '@emdash/shared';
 import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import { hostFileRefFromNativePath } from '@core/primitives/desktop-runtime/api';
 import { makePtySessionId } from '@core/primitives/pty/api';
@@ -34,13 +40,37 @@ export type LifecycleSessionContext = {
 };
 
 export type SessionCleanupDependencies = {
-  getAcpRuntimeClient(): Promise<AcpRuntimeClient>;
+  /** Each client is the one that runs the sessions of tasks on `host`. */
+  getAcpRuntimeClient(host: HostRef): Promise<AcpRuntimeClient>;
   getProjectTerminals(
     projectId: string
   ): Pick<TerminalsRuntimeClient, 'killTmuxSessions'> | undefined;
-  getTerminalsRuntimeClient(): Promise<TerminalsRuntimeClient>;
-  getTuiAgentsRuntimeClient(): Promise<TuiAgentsRuntimeClient>;
+  getTerminalsRuntimeClient(host: HostRef): Promise<TerminalsRuntimeClient>;
+  getTuiAgentsRuntimeClient(host: HostRef): Promise<TuiAgentsRuntimeClient>;
 };
+
+/**
+ * Picks the runtimes that hold a task's sessions. A shared host runs its own, also while it is
+ * offline: then this throws instead of reporting sessions as stopped that are still running.
+ * Every other task's sessions run in this app's workers.
+ */
+export function createSessionClientsResolver<Local, Remote>(dependencies: {
+  catalogs: {
+    modeForHost(host: HostRef): Promise<'local' | 'unsupported' | 'shared' | 'unreachable'>;
+  };
+  runtimes: {
+    client(host: HostRef): Promise<Result<Remote, RuntimeResolveError>>;
+  };
+  local: Local;
+}): (host: HostRef) => Promise<Local | Remote> {
+  return async (host) => {
+    const mode = await dependencies.catalogs.modeForHost(host);
+    if (mode === 'local' || mode === 'unsupported') return dependencies.local;
+    const runtime = await dependencies.runtimes.client(host);
+    if (!runtime.success) throw runtimeResolveErrorAsError(runtime.error);
+    return runtime.data;
+  };
+}
 
 type SessionTargetSets = {
   [K in keyof LifecycleSessionTargets]: Set<string>;
@@ -111,11 +141,11 @@ export async function resolveLifecycleSessionTargets(
 export async function killLifecycleAcpSessions(
   dependencies: SessionCleanupDependencies,
   _db: AppDb,
-  _operation: LifecycleSessionScope,
+  operation: LifecycleSessionScope,
   targets: LifecycleSessionTargets
 ): Promise<void> {
   if (targets.acpConversationIds.length === 0) return;
-  const client = await dependencies.getAcpRuntimeClient();
+  const client = await dependencies.getAcpRuntimeClient(parseHostRef(operation.hostRef));
   for (const conversationId of targets.acpConversationIds) {
     const result = await client.terminate({ conversationId });
     if (!result.success && !isMissingError(result.error)) {
@@ -132,7 +162,7 @@ export async function killLifecycleTerminalSessions(
   targets: LifecycleSessionTargets
 ): Promise<void> {
   if (targets.tuiConversationIds.length > 0) {
-    const tui = await dependencies.getTuiAgentsRuntimeClient();
+    const tui = await dependencies.getTuiAgentsRuntimeClient(parseHostRef(operation.hostRef));
     for (const conversationId of targets.tuiConversationIds) {
       const result = await tui.delete({ conversationId });
       if (!result.success && !isMissingError(result.error)) {
@@ -142,7 +172,9 @@ export async function killLifecycleTerminalSessions(
   }
 
   if (context.workspacePath) {
-    const terminalClient = await dependencies.getTerminalsRuntimeClient();
+    const terminalClient = await dependencies.getTerminalsRuntimeClient(
+      parseHostRef(operation.hostRef)
+    );
     const workspace = hostFileRefFromNativePath(
       context.workspacePath,
       sshConnectionIdOf(parseHostRef(operation.hostRef))

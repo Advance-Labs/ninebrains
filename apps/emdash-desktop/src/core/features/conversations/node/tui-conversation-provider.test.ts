@@ -40,6 +40,20 @@ describe('TuiConversationProvider', () => {
     expect(resume).not.toHaveBeenCalled();
   });
 
+  it('passes the viewer to the runtime only when there is one', async () => {
+    const provider = createProvider();
+    const request = {
+      conversation: conversation({ providerId: 'claude', sessionId: undefined }),
+      mode: 'start' as const,
+    };
+    const viewer = { viewerId: 'desktop-1', label: 'Windows PC' };
+
+    await provider.ensureSession(request);
+    expect(start.mock.lastCall?.[0]).not.toHaveProperty('viewer');
+    await provider.ensureSession({ ...request, viewer });
+    expect(start.mock.lastCall?.[0]).toMatchObject({ viewer });
+  });
+
   it.each(['codex', 'prime-agent'])(
     'routes native-id provider %s to the runtime resume path when a native id exists',
     async (providerId) => {

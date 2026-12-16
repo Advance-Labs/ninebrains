@@ -2,6 +2,8 @@ import { openFixture } from '@tooling/utils/db';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createConversationRegistry } from '@core/features/conversations/api/node/registry';
+import { createInMemoryCatalogGateway } from '@core/features/host-catalog/api/node/in-memory-catalog-gateway';
+import { createSharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import {
   createWorkspaceRegistry,
   workspaceRegistryTable as workspaces,
@@ -132,6 +134,10 @@ describe('deleteTask', () => {
     const evictFileSearchRoot = vi.fn();
     const dependencies: TaskDeletionDependencies = {
       db: fixture.db,
+      catalogs: createSharedCatalogResolver({
+        db: fixture.db,
+        gateway: createInMemoryCatalogGateway(),
+      }),
       runtimes,
       sessionCleanup,
       getMementosRuntimeClient: async () => mementos as unknown as MementosRuntimeClient,

@@ -3,10 +3,12 @@ import type { Clock } from '@emdash/shared/scheduling';
 import type { LiveLogSourceOptions } from '@emdash/wire/live';
 import type { EnvSource } from '#primitives/exec/api';
 import type { TuiAgentStartInput } from '#runtimes/tui-agents/api';
+import type { HookEndpointStore } from '#runtimes/tui-agents/node/hooks/hook-endpoint-store';
 import type { AgentPluginHost } from '#services/agent-plugins/api/plugins';
 import type { ConversationLifecycleReporter } from '#services/conversation-reports/node';
 import type { IExecutionContext } from '#services/exec/api';
 import type { PtySpawner } from '#services/pty/api';
+import type { SessionImageStore } from '#services/session-images/node';
 import type { SessionIntentStore } from '#services/session-intents/api';
 import type { IdlePolicyConfig } from '#services/session-lifecycle/api';
 import type { PromptSpillResult } from './prompt-spill';
@@ -26,6 +28,15 @@ export interface TuiAgentsRuntimeDeps {
     session?: IdlePolicyConfig;
     sweepIntervalMs?: number;
   };
+  /**
+   * Several desktops share this host, so one viewer at a time owns a session's size. Off for
+   * the desktop's own worker, which then publishes no `controller` at all.
+   */
+  sessionControl?: boolean;
+  /** Where pasted images go. Absent: uploads are refused. */
+  images?: SessionImageStore;
+  /** Keeps the hook endpoint across restarts, for agents that outlive this process in tmux. */
+  hookEndpoints?: HookEndpointStore;
   spillPrompt?: (prompt: string) => Promise<PromptSpillResult>;
   logger: Logger;
 }

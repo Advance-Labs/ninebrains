@@ -19,7 +19,24 @@ export type RegisterRepositoryWorkspaceInput = {
   project: { id: string; name: string; baseRef: string | null };
   host: HostRef;
   record: WorkspaceRecord;
+  /** The host's copy of this same project can already be stored here. */
+  mayBeMirrored?: boolean;
 };
+
+/** The visible project that uses this repository workspace, if any. */
+export function findLinkedProject(
+  db: Pick<AppDb, 'select'>,
+  repositoryWorkspaceId: string
+): { id: string } | undefined {
+  return db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(
+      and(eq(projects.repositoryWorkspaceId, repositoryWorkspaceId), isNull(projects.deletedAt))
+    )
+    .limit(1)
+    .get();
+}
 
 /**
  * Commits one Project and its Host-acknowledged Repository identity atomically. The
@@ -34,13 +51,8 @@ export function registerRepositoryWorkspace(
   const { location, sshConnectionId } = workspaceHostStorage(input.host);
 
   return db.transaction((tx) => {
-    const linked = tx
-      .select({ id: projects.id })
-      .from(projects)
-      .where(and(eq(projects.repositoryWorkspaceId, input.record.id), isNull(projects.deletedAt)))
-      .limit(1)
-      .get();
-    if (linked) {
+    const linked = findLinkedProject(tx, input.record.id);
+    if (linked && !(input.mayBeMirrored && linked.id === input.project.id)) {
       return err({
         type: 'project-already-linked',
         projectId: linked.id,
@@ -57,13 +69,23 @@ export function registerRepositoryWorkspace(
     );
     if (!claimed.success) return claimed;
 
-    const row = tx
-      .insert(projects)
-      .values({
-        ...input.project,
-        repositoryWorkspaceId: input.record.id,
-        updatedAt: sql`CURRENT_TIMESTAMP`,
-      })
+    const insert = tx.insert(projects).values({
+      ...input.project,
+      repositoryWorkspaceId: input.record.id,
+      updatedAt: sql`CURRENT_TIMESTAMP`,
+    });
+    const row = (
+      input.mayBeMirrored
+        ? insert.onConflictDoUpdate({
+            target: projects.id,
+            set: {
+              baseRef: input.project.baseRef,
+              repositoryWorkspaceId: input.record.id,
+              deletedAt: null,
+            },
+          })
+        : insert
+    )
       .returning()
       .get();
     log.info('registerRepositoryWorkspace: claimed canonical repository workspace', {

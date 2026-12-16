@@ -1,4 +1,5 @@
 import { hostFileRefSchema } from '@emdash/core/primitives/path/api';
+import { sessionViewerSchema } from '@emdash/core/primitives/session-control/api';
 import { defineContract, eventStream, procedure } from '@emdash/wire/rpc';
 import { z } from 'zod';
 import type { TabNavigationDirection } from '@core/primitives/keybindings/api';
@@ -170,6 +171,8 @@ export const desktopHostContract = defineContract({
   getElectronVersion: procedure({ input: z.void(), output: z.string() }),
   getPlatform: procedure({ input: z.void(), output: z.custom<NodePlatform>() }),
   getPlatformDisplayName: procedure({ input: z.void(), output: z.string() }),
+  /** This desktop as a session viewer. Constant for the life of the process. */
+  getViewerIdentity: procedure({ input: z.void(), output: sessionViewerSchema }),
   getDiagnosticLogAttachment: procedure({
     input: z.void(),
     output: z.object({

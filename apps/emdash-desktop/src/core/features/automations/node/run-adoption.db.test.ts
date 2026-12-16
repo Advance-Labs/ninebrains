@@ -5,6 +5,8 @@ import { ok } from '@emdash/shared';
 import { openFixture } from '@tooling/utils/db';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createInMemoryCatalogGateway } from '@core/features/host-catalog/api/node/in-memory-catalog-gateway';
+import { createSharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import { workspaceRegistryTable as workspaces } from '@core/features/workspaces/api/node/registry';
 import { automations, projects, sshConnections, tasks } from '@core/services/app-db/node/schema';
 import { adoptRun } from './run-adoption';
@@ -90,6 +92,8 @@ function hostWorkspaceRecord(id: string): WorkspaceRecord {
   };
 }
 
+const catalogs = { forProject: async () => ok(null) };
+
 describe('remote automation run adoption', () => {
   let fixture: Awaited<ReturnType<typeof openFixture>> | undefined;
 
@@ -155,6 +159,7 @@ describe('remote automation run adoption', () => {
     const result = await adoptRun(
       {
         db: fixture.db,
+        catalogs,
         getProjectById: resolveProject,
         runtime: {
           runtimes: { client },
@@ -237,6 +242,7 @@ describe('remote automation run adoption', () => {
     const result = await adoptRun(
       {
         db: fixture.db,
+        catalogs,
         getProjectById: resolveProject,
         runtime: {
           runtimes: { client },
@@ -259,5 +265,102 @@ describe('remote automation run adoption', () => {
 
     const [task] = await fixture.db.select().from(tasks).where(eq(tasks.automationRunId, 'run-1'));
     expect(task?.workspaceId).toBe('adopted-workspace');
+  });
+
+  describe('on a shared host', () => {
+    async function adopt(options: { mode?: 'unreachable'; mirrorFirst?: boolean; fail?: boolean }) {
+      if (!fixture) throw new Error('Database fixture was not initialized');
+      const { db, sqlite } = fixture;
+      const gateway = createInMemoryCatalogGateway();
+      await gateway.createProject(remoteHost, {
+        id: 'project-1',
+        createdAt: 1,
+        repositoryWorkspaceId: 'repo-workspace-1',
+        name: 'Remote project',
+      });
+      if (options.mode) gateway.setMode(remoteHost, options.mode);
+      const createRecord = gateway.createTask;
+      gateway.createTask = async (host, input) => {
+        const created = await createRecord(host, input);
+        if (options.mirrorFirst) {
+          sqlite
+            .prepare(
+              `INSERT INTO tasks (id, project_id, name, status, type, automation_run_id)
+               VALUES (?, 'project-1', 'run', 'in_progress', 'automation-run', 'run-1')`
+            )
+            .run(input.id);
+        }
+        return created;
+      };
+      if (options.fail) {
+        sqlite.exec(
+          `CREATE TRIGGER refuse BEFORE INSERT ON tasks BEGIN SELECT RAISE(ABORT, 'full'); END`
+        );
+      }
+      const project = {
+        id: 'project-1',
+        type: 'ssh' as const,
+        name: 'Remote project',
+        path: '/repo',
+        baseRef: 'main',
+        connectionId: 'ssh-1',
+        repositoryWorkspaceId: 'repo-workspace-1',
+        createdAt: '2026-01-01',
+        updatedAt: '2026-01-01',
+      };
+      const client = vi.fn().mockResolvedValue(
+        ok({
+          automations: { getRun: async () => ok({ run: remoteRunFixture() }) },
+          workspaceRegistry: {
+            createWorkspace: async (input: { workspaceId: string }) =>
+              ok(hostWorkspaceRecord(input.workspaceId)),
+          },
+        })
+      );
+      const result = await adoptRun(
+        {
+          db,
+          catalogs: createSharedCatalogResolver({ db, gateway }),
+          getProjectById: async () => project,
+          runtime: { runtimes: { client }, getProjectById: async () => project },
+          taskService: { notifyTaskCreated: vi.fn() },
+        },
+        'automation-1',
+        'run-1'
+      );
+      const records = Object.values(gateway.snapshot(remoteHost).tasks);
+      const rows = await db.select().from(tasks);
+      return { result, records, rows };
+    }
+
+    it('creates one task that the host and this desktop agree on', async () => {
+      for (const mirrorFirst of [false, true]) {
+        const { result, records, rows } = await adopt({ mirrorFirst });
+        expect(result.success).toBe(true);
+        expect(records).toMatchObject([
+          { type: 'automation-run', automationRunId: 'run-1', workspaceId: 'run-1' },
+        ]);
+        expect(rows).toMatchObject([{ id: records[0]?.id, workspaceId: 'run-1' }]);
+        await fixture?.db.delete(tasks);
+      }
+    });
+
+    it('creates nothing while the host is offline', async () => {
+      const { result, rows } = await adopt({ mode: 'unreachable' });
+      expect(result).toMatchObject({
+        success: false,
+        error: { type: 'adoption-unavailable', message: expect.stringContaining('offline') },
+      });
+      expect(rows).toEqual([]);
+    });
+
+    it('gives the run one task id on every computer, and keeps it when a local insert fails', async () => {
+      const failed = await adopt({ fail: true });
+      expect(failed.result.success).toBe(false);
+      fixture?.sqlite.exec('DROP TRIGGER refuse');
+      const retried = await adopt({});
+      expect(retried.result.success).toBe(true);
+      expect(retried.records.map(({ id }) => id)).toEqual(failed.records.map(({ id }) => id));
+    });
   });
 });

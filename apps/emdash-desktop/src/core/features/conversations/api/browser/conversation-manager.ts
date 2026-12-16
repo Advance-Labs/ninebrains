@@ -1,4 +1,8 @@
-import type { SerializedHostRef } from '@emdash/core/primitives/host/api';
+import {
+  isLocalHostRef,
+  parseHostRef,
+  type SerializedHostRef,
+} from '@emdash/core/primitives/host/api';
 import type { SessionSummary } from '@emdash/core/runtimes/acp/api/client';
 import type { TuiSessionList, TuiUsageLimit } from '@emdash/core/runtimes/tui-agents/api';
 import { createScope, type Disposable } from '@emdash/shared/concurrency';
@@ -16,6 +20,14 @@ import {
 import type { ProjectHostAccess } from '@core/features/projects/api/browser/stores/project-context';
 import type { FrontendPtyConnector } from '@core/features/terminals/api/browser/pty/pty';
 import { PtySession } from '@core/features/terminals/api/browser/pty/pty-session';
+import {
+  SessionControl,
+  type PublishedSession,
+  type SessionControlTransport,
+} from '@core/features/terminals/api/browser/pty/session-control';
+import { hostSupportsSessionControl } from '@core/features/terminals/api/browser/pty/session-control-support';
+import { SessionListWatch } from '@core/features/terminals/api/browser/pty/session-list-watch';
+import { getSessionViewer } from '@core/features/terminals/api/browser/pty/session-viewer';
 import { createXtermLogSink } from '@core/features/terminals/api/browser/pty/xterm-log-sink';
 import { type AgentStatus, type NotificationType } from '@core/primitives/agents/api';
 import { Resource } from '@core/primitives/async-resource/browser/resource';
@@ -42,11 +54,16 @@ export type ConversationInitialSizeResolver = (
 export class ConversationManagerStore implements Disposable {
   private _initialSizeResolver: ConversationInitialSizeResolver | null = null;
   private readonly tuiConnectors = new Map<string, TuiAgentsConnector>();
+  /** The latest live list, for conversations added after it arrived. Null when not current. */
+  private tuiSessions: TuiSessionList | null = null;
+  private tuiSessionsWatch: SessionListWatch | null = null;
   private offAgentStatusChanged: (() => void) | null = null;
   private offTuiSessionState: (() => void) | null = null;
   private offAcpSessionState: (() => void) | null = null;
   private offConversationCreated: (() => void) | null = null;
   private offConversationChanges: (() => void) | null = null;
+  private offConversationRemoved: (() => void) | null = null;
+  private resyncing: Promise<void> | null = null;
   private readonly _disposeReaction: () => void;
   private readonly _disposeHostReaction: () => void;
   private _hasObservedTuiSessions = false;
@@ -149,6 +166,7 @@ export class ConversationManagerStore implements Disposable {
     this.offAcpSessionState = this.listenToAcpSessionState();
     this.offConversationCreated = this.listenToConversationCreated();
     this.offConversationChanges = this.listenToConversationChanges();
+    this.offConversationRemoved = this.listenToConversationRemoved();
     if (!hasPreloaded) void this.list.load();
   }
 
@@ -161,6 +179,43 @@ export class ConversationManagerStore implements Disposable {
     }
   }
 
+  /** Only this window forgets it. Other computers may still be using its session on the host. */
+  private removeFromView(conversationId: string): void {
+    this.sessions.get(conversationId)?.destroy();
+    this.sessions.delete(conversationId);
+    this.conversations.delete(conversationId);
+    this.tuiConnectors.delete(conversationId);
+  }
+
+  /** Reads what events missed by this window changed. */
+  private resync(): Promise<void> {
+    this.resyncing ??= this.reloadConversations()
+      .catch((error) => log.warn('ConversationManagerStore: resync failed', { error }))
+      .finally(() => {
+        this.resyncing = null;
+      });
+    return this.resyncing;
+  }
+
+  private async reloadConversations(): Promise<void> {
+    // One created while the read is in flight is missing from it, but not gone.
+    const known = [...this.conversations.keys()];
+    const client = await getConversationsClient();
+    const current = await client.getConversationsForTask({
+      projectId: this.projectId,
+      taskId: this.taskId,
+    });
+    const ids = new Set(current.map((conversation) => conversation.id));
+    runInAction(() => {
+      for (const conversation of current) {
+        const store = this.conversations.get(conversation.id);
+        if (store) Object.assign(store.data, conversation);
+        else this.addConversation(conversation);
+      }
+      for (const id of known) if (!ids.has(id)) this.removeFromView(id);
+    });
+  }
+
   private subscribeConversationEvents(onEvent: (event: ConversationEvent) => void): () => void {
     if (typeof window === 'undefined') return () => {};
     let disposed = false;
@@ -168,7 +223,7 @@ export class ConversationManagerStore implements Disposable {
     void getConversationsClient().then(async (client) => {
       const nextUnsubscribe = await client.events.subscribe(undefined, {
         onEvent,
-        onGap: () => void this.list.load(),
+        onGap: () => void this.resync(),
       });
       if (disposed) nextUnsubscribe();
       else unsubscribe = nextUnsubscribe;
@@ -198,48 +253,75 @@ export class ConversationManagerStore implements Disposable {
 
   private listenToTuiSessionState(): () => void {
     if (typeof window === 'undefined') return () => {};
-    let currentScope: ReturnType<typeof createScope> | undefined;
     const disposeReaction = reaction(
       () => ({ host: this.sessionHost(), accessKind: this.hostAccess?.state.kind }),
       ({ host, accessKind }) => {
-        void currentScope?.dispose();
-        currentScope = undefined;
+        this.tuiSessionsWatch?.stop();
+        this.tuiSessionsWatch = null;
         if (accessKind !== undefined && accessKind !== 'ready') return;
-        currentScope = createScope({ label: `conversation-manager:tui-sessions:${host}` });
-        const scope = currentScope;
-        void (async () => {
-          const client = await getConversationsClient();
-          if (scope.disposed) return;
-          const sessions = remote(conversationsContract.tui.sessions, client.tui.sessions, {
-            scope,
-            lingerMs: 15_000,
-          });
-          const member = sessions({ host, projectId: this.projectId });
-          observe(
-            member.states.list,
-            (snapshot) => this.handleTuiSessionListChanged(snapshot.value ?? {}),
-            { scope }
-          );
-        })();
+        this.tuiSessionsWatch = this.createTuiSessionsWatch(host);
+        this.tuiSessionsWatch.start();
       },
       { fireImmediately: true }
     );
     return () => {
       disposeReaction();
-      void currentScope?.dispose();
+      this.tuiSessionsWatch?.stop();
+      this.tuiSessionsWatch = null;
     };
   }
 
-  private handleTuiSessionListChanged(list: TuiSessionList): void {
+  private createTuiSessionsWatch(host: SerializedHostRef): SessionListWatch {
+    const watch = new SessionListWatch({
+      label: `conversation-manager:tui-sessions:${host}`,
+      controls: () => this.tuiControls(),
+      supportsControl: () => hostSupportsSessionControl(parseHostRef(host)),
+      subscribe: async (scope, failed) => {
+        const client = await getConversationsClient();
+        if (scope.disposed) return;
+        const sessions = remote(conversationsContract.tui.sessions, client.tui.sessions, {
+          scope,
+          lingerMs: 15_000,
+        });
+        observe(
+          sessions({ host, projectId: this.projectId }).states.list,
+          (snapshot) => {
+            if (snapshot.status === 'error') {
+              failed(snapshot.error);
+              return;
+            }
+            if (snapshot.value) watch.succeeded();
+            this.handleTuiSessionListChanged(snapshot.value);
+          },
+          { scope }
+        );
+      },
+      onLost: () => {
+        this.tuiSessions = null;
+      },
+      onFailed: (error) => {
+        log.warn('ConversationManagerStore: live sessions unavailable, retrying', { error });
+        // A local host has nothing to lose track of; a failed list has always read as empty.
+        if (!this.isRemote()) this.handleTuiSessionListChanged({});
+      },
+    });
+    return watch;
+  }
+
+  private *tuiControls(): Iterable<SessionControl> {
+    for (const { control } of this.tuiConnectors.values()) yield control;
+  }
+
+  /** Undefined while the list has not arrived, which says nothing about what is running. */
+  private handleTuiSessionListChanged(list: TuiSessionList | undefined): void {
+    if (!list) return;
+    this.tuiSessions = list;
     runInAction(() => {
       this._hasObservedTuiSessions = true;
       this.activeTuiSessionIds.clear();
       for (const [conversationId, session] of Object.entries(list)) {
         if (session.status === 'starting' || session.status === 'running') {
           this.activeTuiSessionIds.add(conversationId);
-        }
-        if (session.status === 'running') {
-          this.tuiConnectors.get(conversationId)?.reconcileSize(session);
         }
         // Compare by detection time so a replayed snapshot doesn't churn observers.
         const usageLimit = session.usageLimit;
@@ -248,6 +330,9 @@ export class ConversationManagerStore implements Disposable {
         } else if (this.usageLimits.get(conversationId)?.detectedAt !== usageLimit.detectedAt) {
           this.usageLimits.set(conversationId, usageLimit);
         }
+      }
+      for (const [conversationId, connector] of this.tuiConnectors) {
+        connector.sessionChanged(list[conversationId]);
       }
       for (const conversationId of [...this.usageLimits.keys()]) {
         if (!(conversationId in list)) this.usageLimits.delete(conversationId);
@@ -305,8 +390,14 @@ export class ConversationManagerStore implements Disposable {
     return this.subscribeConversationEvents((event) => {
       if (event.type !== 'created') return;
       const { conversation } = event;
-      if (conversation.taskId !== this.taskId || conversation.projectId !== this.projectId) return;
+      const isOurs =
+        conversation.taskId === this.taskId && conversation.projectId === this.projectId;
       runInAction(() => {
+        if (!isOurs) {
+          // Moved to another task.
+          if (this.conversations.has(conversation.id)) this.removeFromView(conversation.id);
+          return;
+        }
         this.addConversation(conversation);
       });
     });
@@ -321,6 +412,13 @@ export class ConversationManagerStore implements Disposable {
       runInAction(() => {
         Object.assign(store.data, event.changes);
       });
+    });
+  }
+
+  private listenToConversationRemoved(): () => void {
+    return this.subscribeConversationEvents((event) => {
+      if (event.type !== 'removed' || !this.conversations.has(event.conversationId)) return;
+      runInAction(() => this.removeFromView(event.conversationId));
     });
   }
 
@@ -396,9 +494,10 @@ export class ConversationManagerStore implements Disposable {
       params.type === 'acp'
         ? params.initialSize
         : (params.initialSize ?? (await this.resolveInitialSize()));
+    const viewer = params.type === 'acp' ? undefined : await this.remoteViewer();
     const result = await (
       await getConversationsClient()
-    ).createConversation({ ...params, initialSize });
+    ).createConversation({ ...params, initialSize, ...(viewer && { viewer }) });
     if (!result.success) throw new Error(result.error.type);
     const conversation = result.data;
     runInAction(() => {
@@ -408,6 +507,13 @@ export class ConversationManagerStore implements Disposable {
   }
 
   async hydrateConversation(conversationId: string): Promise<void> {
+    const hydrated = this.hydrate(conversationId);
+    // It restarts an agent that exited.
+    this.tuiConnectors.get(conversationId)?.control.expectStart(hydrated);
+    return hydrated;
+  }
+
+  private async hydrate(conversationId: string): Promise<void> {
     if (this.hostAccess?.liveAction.kind === 'disabled') {
       throw new Error('Live actions are unavailable for this Project.');
     }
@@ -415,6 +521,8 @@ export class ConversationManagerStore implements Disposable {
     // conversations benefit from waiting on a pane measurement.
     const isPty = this.conversations.get(conversationId)?.data.type !== 'acp';
     const initialSize = isPty ? await this.resolveInitialSize(conversationId) : undefined;
+    // Every open tab hydrates; only the one on screen may become this computer's.
+    const viewer = this.tuiConnectors.get(conversationId)?.control.visibleViewer;
     const result = await (
       await getConversationsClient()
     ).hydrateConversation({
@@ -422,6 +530,7 @@ export class ConversationManagerStore implements Disposable {
       taskId: this.taskId,
       conversationId,
       initialSize,
+      ...(viewer && { viewer }),
     });
     if (!result.success) throw new Error(result.error.type);
   }
@@ -529,8 +638,24 @@ export class ConversationManagerStore implements Disposable {
     this.offConversationCreated = null;
     this.offConversationChanges?.();
     this.offConversationChanges = null;
+    this.offConversationRemoved?.();
+    this.offConversationRemoved = null;
     for (const session of this.sessions.values()) {
       session.destroy();
+    }
+  }
+
+  private isRemote(): boolean {
+    return !isLocalHostRef(parseHostRef(this.sessionHost()));
+  }
+
+  private async remoteViewer() {
+    if (!this.isRemote()) return undefined;
+    try {
+      return await getSessionViewer();
+    } catch (error) {
+      log.warn('ConversationManagerStore: starting a conversation without a viewer', { error });
+      return undefined;
     }
   }
 
@@ -542,11 +667,18 @@ export class ConversationManagerStore implements Disposable {
     if (conversation.type === 'acp') {
       connector = createNoopConnector();
     } else {
-      const tuiConnector = createTuiAgentsConnector(conversation.id, () => {
-        const state = this.hostAccess?.state;
-        return !state ? 0 : state.kind === 'ready' ? state.hostGeneration : undefined;
-      });
+      const tuiConnector = createTuiAgentsConnector(
+        conversation.id,
+        () => {
+          const state = this.hostAccess?.state;
+          return !state ? 0 : state.kind === 'ready' ? state.hostGeneration : undefined;
+        },
+        () => this.isRemote(),
+        () => this.tuiSessionsWatch?.retry()
+      );
       this.tuiConnectors.set(conversation.id, tuiConnector);
+      this.tuiSessionsWatch?.adopt(tuiConnector.control);
+      if (this.tuiSessions) tuiConnector.sessionChanged(this.tuiSessions[conversation.id]);
       connector = tuiConnector;
     }
     return new PtySession(
@@ -576,19 +708,24 @@ function createNoopConnector(): FrontendPtyConnector {
 }
 
 type TuiAgentsConnector = FrontendPtyConnector & {
+  control: SessionControl;
   /**
-   * Re-sends the pane's last requested size when the running PTY reports a
+   * Applies the live record, or undefined when the current list does not have the session.
+   *
+   * Without session control this re-sends the pane's last requested size when the running PTY reports a
    * different one. A resize issued before the PTY spawns (e.g. a freshly
    * created task whose terminal mounts while its worktree is provisioning) is
    * rejected as not-found by the runtime, leaving the agent drawing at its
    * spawn size until something else resizes it.
    */
-  reconcileSize(session: { cols: number; rows: number; startedAt: number }): void;
+  sessionChanged(session: PublishedSession | undefined): void;
 };
 
 function createTuiAgentsConnector(
   conversationId: string,
-  generation: () => number | undefined
+  generation: () => number | undefined,
+  isRemote: () => boolean,
+  retry: () => void
 ): TuiAgentsConnector {
   let logBinding: ReplicaLog | null = null;
   let requestedSize: { cols: number; rows: number } | null = null;
@@ -600,23 +737,13 @@ function createTuiAgentsConnector(
     clientPromise ??= getConversationsClient();
     return clientPromise;
   };
-  const resize = (cols: number, rows: number) => {
+  const resize: SessionControlTransport['resize'] = (cols, rows, viewer) => {
     requestedSize = { cols, rows };
-    void client().then((runtime) => runtime.tui.resize({ conversationId, cols, rows }));
+    const input = { conversationId, cols, rows };
+    void client().then((runtime) => runtime.tui.resize(viewer ? { ...input, viewer } : input));
   };
-  return {
-    async connect(terminal: Terminal) {
-      const runtime = await client();
-      logBinding = new ReplicaLog(runtime.tui.output.handle({ conversationId }), {
-        store: createXtermLogSink(terminal),
-      });
-      await logBinding.ready;
-      return () => {
-        void logBinding?.dispose();
-        logBinding = null;
-      };
-    },
-    sendInput(data: string) {
+  const transport: SessionControlTransport = {
+    sendInput(data) {
       const sentGeneration = generation();
       if (sentGeneration === undefined) return;
       void client()
@@ -638,9 +765,34 @@ function createTuiAgentsConnector(
         });
     },
     resize,
-    reconcileSize(session) {
+    async takeControl(input) {
+      return (await client()).tui.takeControl({ conversationId, ...input });
+    },
+    async uploadImage(image) {
+      return (await client()).tui.uploadImage({ conversationId }, image);
+    },
+  };
+  const control = new SessionControl({ transport, isRemote, retry });
+  return {
+    control,
+    async connect(terminal: Terminal) {
+      const runtime = await client();
+      logBinding = new ReplicaLog(runtime.tui.output.handle({ conversationId }), {
+        store: createXtermLogSink(terminal, () => control.beginReplay()),
+      });
+      await logBinding.ready;
+      return () => {
+        void logBinding?.dispose();
+        logBinding = null;
+      };
+    },
+    sendInput: (data, origin) => control.sendInput(data, origin),
+    resize: (cols, rows) => control.requestSize(cols, rows),
+    sessionChanged(session) {
+      control.update(session);
       const target = requestedSize;
-      if (!target) return;
+      // Remote sessions reconcile in SessionControl, which knows who may set the size.
+      if (session?.status !== 'running' || !target || control.isShared) return;
       if (session.cols === target.cols && session.rows === target.rows) return;
       const key = `${session.startedAt}:${target.cols}x${target.rows}`;
       if (key === lastReconcileKey) return;

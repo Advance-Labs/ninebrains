@@ -4,6 +4,7 @@ import {
   parseNativeAbsolute,
   type HostFileRef,
 } from '@emdash/core/primitives/path/api';
+import { isWorktreeInUse } from '@emdash/core/runtimes/workspace-registry/api';
 import type { HostRuntimesClient, RuntimeBroker } from '@emdash/core/services/runtime-broker/api';
 import { err, ok, type Result } from '@emdash/shared';
 import { log } from '@emdash/shared/logger';
@@ -18,6 +19,7 @@ import type {
   ProjectProvider,
   ProvisionResult as SessionProvisionResult,
 } from '@core/features/projects/api/node/project-provider';
+import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import { buildTaskFromWorkspace } from '@core/features/tasks/api/node/task-provider-assembly';
 import type { TaskSessionLaunchContextResolver } from '@core/features/tasks/api/node/task-session-launch-context';
 import type { TaskSessionManager } from '@core/features/tasks/api/node/task-session-manager';
@@ -40,6 +42,7 @@ import type { TaskProviderOpts } from '@core/features/workspaces/api/node/worksp
 import type { WorkspaceIdentityService } from '@core/features/workspaces/api/node/workspace-identity-service';
 import { HookCore, type Hookable } from '@core/primitives/hooks/api/hookable';
 import type { LinkedIssue } from '@core/primitives/linked-issues/api';
+import type { SharedHostWriteError } from '@core/primitives/shared-host/api';
 import type {
   CreateTaskError,
   CreateTaskParams,
@@ -75,6 +78,10 @@ import { restoreTask } from '../../node/operations/restoreTask';
 import { setTaskPinned } from '../../node/operations/setTaskPinned';
 import { updateLinkedIssue } from '../../node/operations/updateLinkedIssue';
 import { updateTaskStatus } from '../../node/operations/updateTaskStatus';
+import {
+  rememberUnpublishedWorkspace,
+  type WorkspaceLinkPublisher,
+} from '../../node/workspace-link-publisher';
 import type { TeardownTaskError } from './task-session-manager';
 
 type ProvisionResult = ProvisionTaskResult & { sshConnectionId?: string };
@@ -101,6 +108,8 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
   constructor(
     private readonly dependencies: {
       db: AppDb;
+      catalogs: SharedCatalogResolver;
+      workspaceLinks: Pick<WorkspaceLinkPublisher, 'publish'>;
       projects: Pick<ProjectAttachmentManager, 'requireAttached'>;
       sessions: TaskSessionManager;
       workspacePlacement: WorkspacePlacementResolver;
@@ -125,10 +134,14 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
       this.dependencies.workspacePlacement,
       this.dependencies.runtimes,
       this.dependencies.creations,
+      this.dependencies.catalogs,
       params
     );
     if (result.success) {
       this.notifyTaskCreated(result.data.task, params);
+      const workspaceId = result.data.task.workspaceId;
+      const creation = workspaceId && this.dependencies.creations.pending(workspaceId);
+      if (creation) void creation.then(() => this.dependencies.workspaceLinks.publish());
     }
     return result;
   }
@@ -413,7 +426,7 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
       });
     }
     const [task] = await this.dependencies.db
-      .select({ projectId: tasks.projectId })
+      .select({ id: tasks.id, projectId: tasks.projectId })
       .from(tasks)
       .where(and(eq(tasks.workspaceId, workspaceRow.id), isNull(tasks.deletedAt)))
       .limit(1);
@@ -438,9 +451,14 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
       const removed = await attached.data.workspaceRegistry.deleteWorktree({
         workspaceId,
         deleteBranch: false,
+        exceptTaskId: task.id,
       });
       if (!removed.success) {
-        return err({ type: 'delete-failed', message: `Removal failed (${removed.error.type}).` });
+        const { error } = removed;
+        return err({
+          type: 'delete-failed',
+          message: isWorktreeInUse(error) ? error.message : `Removal failed (${error.type}).`,
+        });
       }
     }
     const replayed = await this.replayWorktreeCreation(workspaceRow, attached.data);
@@ -462,11 +480,17 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
     const task = mapTaskRowToTask(row);
     await this.dependencies.sessions.registerTask(taskId, data, task.projectId);
 
-    await this.dependencies.db
-      .update(tasks)
-      .set({ lastInteractedAt: sql`CURRENT_TIMESTAMP`, workspaceId: data.persistData.workspaceId })
-      .where(eq(tasks.id, taskId));
+    const { workspaceId } = data.persistData;
+    this.dependencies.db.transaction((tx) => {
+      tx.update(tasks)
+        .set({ lastInteractedAt: sql`CURRENT_TIMESTAMP`, workspaceId })
+        .where(eq(tasks.id, taskId))
+        .run();
+      // Without this the host would keep the old answer, and nothing would send it the new one.
+      if (row.workspaceId !== workspaceId) rememberUnpublishedWorkspace(tx, taskId);
+    });
     appDbPokes.tasks.poke({ projectId: task.projectId, taskId });
+    void this.dependencies.workspaceLinks.publish();
   }
 
   async teardown(
@@ -497,11 +521,20 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
             : PROJECT_LIVE_ACCESS_REQUIRED_MESSAGE,
       });
     }
-    return this.dependencies.sessions.teardownTask(taskId, mode);
+    // Another computer may be working in the same sessions; closing the task here only detaches.
+    // That stays true while we are offline.
+    const owner = await this.dependencies.catalogs.modeForProject(projectId);
+    const shared = owner === 'shared' || owner === 'unreachable';
+    return this.dependencies.sessions.teardownTask(taskId, shared ? 'detach' : mode);
   }
 
   async getDeletePreflight(taskIds: string[]) {
-    return getDeletePreflight(this.dependencies.db, this.dependencies.projects, taskIds);
+    return getDeletePreflight(
+      this.dependencies.db,
+      this.dependencies.projects,
+      this.dependencies.catalogs,
+      taskIds
+    );
   }
 
   /**
@@ -537,6 +570,7 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
     return sweepArchivedTasks(
       {
         db: this.dependencies.db,
+        catalogs: this.dependencies.catalogs,
         projects: this.dependencies.projects,
         deleteTask: (projectId, taskId) =>
           this.deleteTask(projectId, taskId, {
@@ -574,26 +608,30 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
     projectId: string,
     taskId: string,
     telemetry: Pick<TelemetryService, 'capture'>
-  ): Promise<void> {
+  ): Promise<Result<void, SharedHostWriteError>> {
     const [task] = await this.dependencies.db
       .select({ projectId: tasks.projectId })
       .from(tasks)
       .where(and(eq(tasks.id, taskId), isNull(tasks.deletedAt)))
       .limit(1);
     if (task && task.projectId !== projectId) throw new Error('Project was not found.');
-    await archiveTask(
+    const result = await archiveTask(
       this.dependencies.db,
+      this.dependencies.catalogs,
       this.dependencies.sessions,
       projectId,
       taskId,
       telemetry
     );
-    this._hooks.callHookBackground('task:archived', taskId, projectId);
+    if (result.success) this._hooks.callHookBackground('task:archived', taskId, projectId);
+    return result;
   }
 
-  async restoreTask(id: string): Promise<void> {
-    const task = await restoreTask(this.dependencies.db, id);
-    if (task) this._hooks.callHookBackground('task:updated', task);
+  async restoreTask(id: string): Promise<Result<void, SharedHostWriteError>> {
+    const result = await restoreTask(this.dependencies.db, this.dependencies.catalogs, id);
+    if (!result.success) return result;
+    if (result.data) this._hooks.callHookBackground('task:updated', result.data);
+    return ok(undefined);
   }
 
   async renameTask(
@@ -601,7 +639,13 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
     taskId: string,
     newName: string
   ): Promise<Result<RenameTaskSuccess, RenameTaskError>> {
-    const result = await renameTask(this.dependencies.db, projectId, taskId, newName);
+    const result = await renameTask(
+      this.dependencies.db,
+      this.dependencies.catalogs,
+      projectId,
+      taskId,
+      newName
+    );
     if (result.success) this._hooks.callHookBackground('task:updated', result.data.task);
     return result;
   }
@@ -610,35 +654,64 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
     taskId: string,
     issue: LinkedIssue | undefined,
     telemetry: Pick<TelemetryService, 'capture'>
-  ): Promise<void> {
-    const task = await updateLinkedIssue(this.dependencies.db, taskId, issue, telemetry);
-    if (task) this._hooks.callHookBackground('task:updated', task);
+  ): Promise<Result<void, SharedHostWriteError>> {
+    const result = await updateLinkedIssue(
+      this.dependencies.db,
+      this.dependencies.catalogs,
+      taskId,
+      issue,
+      telemetry
+    );
+    if (!result.success) return result;
+    if (result.data) this._hooks.callHookBackground('task:updated', result.data);
+    return ok(undefined);
   }
 
-  async convertAutomationTask(taskId: string): Promise<Task | null> {
+  async convertAutomationTask(taskId: string): Promise<Result<Task | null, SharedHostWriteError>> {
+    const [existing] = await this.dependencies.db
+      .select({ projectId: tasks.projectId })
+      .from(tasks)
+      .where(eq(tasks.id, taskId))
+      .limit(1);
+    if (!existing) return ok(null);
+    const catalog = await this.dependencies.catalogs.forProject(existing.projectId);
+    if (!catalog.success) return catalog;
+    if (catalog.data) {
+      // The catalog has no way to change a task's type, so the next sync would undo this.
+      return err({
+        type: 'shared-host-rejected',
+        message: 'An automation run on a shared host cannot become a regular task yet.',
+      });
+    }
     const [row] = await this.dependencies.db
       .update(tasks)
       .set({ type: 'task', updatedAt: sql`CURRENT_TIMESTAMP` })
       .where(eq(tasks.id, taskId))
       .returning();
-    if (!row) return null;
+    if (!row) return ok(null);
 
     const task: Task = { ...mapTaskRowToTask(row), prs: [], conversations: {} };
     appDbPokes.tasks.poke({ projectId: row.projectId, taskId });
     this._hooks.callHookBackground('task:updated', task);
-    return task;
+    return ok(task);
   }
 
   // Operations with no hook — thin pass-throughs
   updateTaskStatus(
     taskId: string,
-    status: Parameters<typeof updateTaskStatus>[2],
+    status: Parameters<typeof updateTaskStatus>[3],
     telemetry: Pick<TelemetryService, 'capture'>
   ) {
-    return updateTaskStatus(this.dependencies.db, taskId, status, telemetry);
+    return updateTaskStatus(
+      this.dependencies.db,
+      this.dependencies.catalogs,
+      taskId,
+      status,
+      telemetry
+    );
   }
   setTaskPinned = (taskId: string, isPinned: boolean) =>
-    setTaskPinned(this.dependencies.db, taskId, isPinned);
+    setTaskPinned(this.dependencies.db, this.dependencies.catalogs, taskId, isPinned);
   getTasks = (projectId?: string) => getTasks(this.dependencies.db, projectId);
 }
 

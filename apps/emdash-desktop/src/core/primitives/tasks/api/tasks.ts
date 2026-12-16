@@ -9,6 +9,7 @@ import type {
   PushError,
 } from '@core/primitives/git/api';
 import type { LinkedIssue } from '@core/primitives/linked-issues/api';
+import type { SharedHostWriteError } from '@core/primitives/shared-host/api';
 import type { TaskConfig } from '@core/primitives/tasks/api';
 import type { WorkspaceConfig } from '@core/primitives/workspaces/api';
 import type { PullRequest } from '@root/src/core/services/pull-requests/api';
@@ -191,7 +192,8 @@ export type CreateTaskError =
   | { type: 'provision-timeout'; timeoutMs: number; step?: string }
   | { type: 'workspace-unavailable'; workspaceId: string; message: string }
   /** Creation admission refusal (ADR 0006): the target carries a pending deletion tombstone. */
-  | { type: 'workspace-tombstone-pending'; workspaceId: string; message: string };
+  | { type: 'workspace-tombstone-pending'; workspaceId: string; message: string }
+  | SharedHostWriteError;
 
 export type CreateTaskWarning = {
   type: 'branch-publish-failed';
@@ -206,7 +208,7 @@ export type CreateTaskSuccess = {
   warning?: CreateTaskWarning;
 };
 
-export type RenameTaskError = { type: 'task-not-found'; taskId: string };
+export type RenameTaskError = { type: 'task-not-found'; taskId: string } | SharedHostWriteError;
 
 export type RenameTaskSuccess = {
   task: Task;

@@ -16,5 +16,16 @@ describe('workspaceServerRuntimePaths', () => {
 
     expect(paths.rootDirectory).toBe(root);
     expect(paths.stateDirectory).toBe(join(root, 'state'));
+    expect(paths.catalogDatabase).toBe(join(root, 'state', 'catalog.db'));
+    for (const path of [
+      paths.tuiAgentsHookEndpointFile,
+      paths.tuiAgentsImagesDirectory,
+      paths.terminalsImagesDirectory,
+      paths.terminalsSurvivorsFile,
+    ]) {
+      expect(path.startsWith(join(root, 'state'))).toBe(true);
+    }
+    // Each runtime deletes what it does not recognize in its own directory.
+    expect(paths.terminalsImagesDirectory).not.toBe(paths.tuiAgentsImagesDirectory);
   });
 });

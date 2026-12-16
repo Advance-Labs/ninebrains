@@ -10,7 +10,9 @@ export function createTerminalsController(runtime: TerminalsRuntime) {
     sessions: runtime.sessionsHost,
     devServers: runtime.devServersHost,
     sendInput: ({ key, data }) => runtime.sendInput(key, data),
-    resize: ({ key, cols, rows }) => runtime.resize(key, cols, rows),
+    resize: ({ key, cols, rows, viewer }) => runtime.resize(key, cols, rows, viewer),
+    takeControl: (input) => runtime.takeControl(input),
+    uploadImage: ({ key }, file) => runtime.uploadImage(key, file),
     kill: ({ key }) => runtime.kill(key),
     killTmuxSessions: (input) => runtime.killTmuxSessions(input),
   });
