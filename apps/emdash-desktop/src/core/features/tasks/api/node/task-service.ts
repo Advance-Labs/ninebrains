@@ -560,6 +560,7 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
     return sweepArchivedTasks(
       {
         db: this.dependencies.db,
+        catalogs: this.dependencies.catalogs,
         projects: this.dependencies.projects,
         deleteTask: (projectId, taskId) =>
           this.deleteTask(projectId, taskId, {
