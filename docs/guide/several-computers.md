@@ -9,8 +9,8 @@ Put your projects on one machine that stays on, and connect each computer to it 
 computer then shows the same projects, tasks, terminals and agent sessions, live. Closing Ninebrains
 or turning off a computer does not stop anything running on that machine.
 
-The machine can be Linux, or Windows with WSL2. To prepare one, follow
-[Set up an always-on host](../zephyr-host.md).
+The machine can be Linux, or Windows with WSL2. To prepare one, follow `docs/zephyr-host.md` in the
+Ninebrains repository.
 
 ## Connect your computers
 

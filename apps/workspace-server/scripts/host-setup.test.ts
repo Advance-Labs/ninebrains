@@ -47,6 +47,8 @@ describe('setup-wsl.sh', () => {
       await fake('dpkg-query', 'case "$*" in *tmux*) exit 1 ;; *) echo installed ;; esac');
       await fake('apt-get', 'exit 99');
       await fake('sudo', `touch '${root}/sudo-ran'; exit 99`);
+      // The real gh writes to ~/.local even for a status check.
+      await fake('gh', 'exit 1');
       await fake('curl', `touch '${root}/curl-ran'; exit 99`);
     });
 
