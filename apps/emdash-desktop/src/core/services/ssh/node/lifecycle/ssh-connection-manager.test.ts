@@ -3,11 +3,12 @@ import { createServer, type Server, type Socket } from 'node:net';
 import { PassThrough } from 'node:stream';
 import type { Client } from 'ssh2';
 import { describe, expect, it, vi } from 'vitest';
+import { acceptAnyHostKey } from '../testing/accept-any-host-key';
 
 describe('SshConnectionManager', () => {
   it('cleans up a proxied transport when dropped during handshake', async () => {
     const { SshConnectionManager } = await import('./ssh-connection-manager');
-    const manager = new SshConnectionManager();
+    const manager = new SshConnectionManager({ hostKeys: acceptAnyHostKey });
     const sockets: Socket[] = [];
     const server: Server = createServer((socket) => {
       sockets.push(socket);
@@ -62,6 +63,7 @@ describe('SshConnectionManager', () => {
       };
     });
     const manager = new SshConnectionManager({
+      hostKeys: acceptAnyHostKey,
       createClient: () =>
         new (class extends PassThrough {
           connect() {}
@@ -114,6 +116,7 @@ describe('SshConnectionManager', () => {
       };
     };
     const manager = new SshConnectionManager({
+      hostKeys: acceptAnyHostKey,
       createClient: () => {
         createClientCalls.push('client');
         return new (class extends PassThrough {
@@ -148,6 +151,7 @@ describe('SshConnectionManager', () => {
     const { SshConnectionManager } = await import('./ssh-connection-manager');
     const cleanupCalls: string[] = [];
     const manager = new SshConnectionManager({
+      hostKeys: acceptAnyHostKey,
       createClient: () =>
         new (class extends PassThrough {
           connect() {
@@ -187,6 +191,7 @@ describe('SshConnectionManager', () => {
       }
       const client = new StuckCloseClient();
       const manager = new SshConnectionManager({
+        hostKeys: acceptAnyHostKey,
         createClient: () => client as unknown as Client,
       });
 
@@ -222,6 +227,7 @@ describe('SshConnectionManager', () => {
     const client = new StuckHandshakeClient();
     const cleanupCalls: string[] = [];
     const manager = new SshConnectionManager({
+      hostKeys: acceptAnyHostKey,
       createClient: () => client as unknown as Client,
     });
 
@@ -250,6 +256,7 @@ describe('SshConnectionManager', () => {
       releaseResolver = resolve;
     });
     const manager = new SshConnectionManager({
+      hostKeys: acceptAnyHostKey,
       createClient: () => {
         createClientCalls.push('client');
         return new PassThrough() as unknown as Client;
@@ -307,6 +314,7 @@ describe('SshConnectionManager', () => {
         };
       };
       const manager = new SshConnectionManager({
+        hostKeys: acceptAnyHostKey,
         createClient: () => {
           const client = new FakeReadyClient();
           clients.push(client);
@@ -377,6 +385,7 @@ describe('SshConnectionManager', () => {
         };
       };
       const manager = new SshConnectionManager({
+        hostKeys: acceptAnyHostKey,
         createClient: () => client as unknown as Client,
       });
       manager.on('connection-event', (event) => events.push(event.type));
@@ -414,6 +423,7 @@ describe('SshConnectionManager', () => {
     }
     const clients: ManualReadyClient[] = [];
     const manager = new SshConnectionManager({
+      hostKeys: acceptAnyHostKey,
       createClient: () => {
         const client = new ManualReadyClient();
         clients.push(client);
@@ -464,12 +474,14 @@ describe('SshConnectionManager', () => {
 
     await expect(
       new SshConnectionManager({
+        hostKeys: acceptAnyHostKey,
         createClient: () => new ErrorClient(new Error('permission denied')) as unknown as Client,
       }).createConnection('auth-failure', resolve)
     ).rejects.toBeInstanceOf(SshAuthError);
 
     await expect(
       new SshConnectionManager({
+        hostKeys: acceptAnyHostKey,
         createClient: () => new ErrorClient(new Error('ready timeout')) as unknown as Client,
       }).createConnection('timeout-failure', resolve)
     ).rejects.toBeInstanceOf(SshTimeoutError);
@@ -501,6 +513,7 @@ describe('SshConnectionManager', () => {
         };
       };
       const manager = new SshConnectionManager({
+        hostKeys: acceptAnyHostKey,
         createClient: () => client as unknown as Client,
       });
       manager.on('connection-event', (event) => events.push(event.type));
@@ -542,6 +555,7 @@ describe('SshConnectionManager', () => {
         debugLogs: [],
       }));
       const manager = new SshConnectionManager({
+        hostKeys: acceptAnyHostKey,
         createClient: () => {
           const client = new FakeReadyClient();
           clients.push(client);

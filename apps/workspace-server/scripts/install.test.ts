@@ -114,7 +114,7 @@ fi`
       const args = [installScript, '--base-url', baseUrl, '--version', version];
       const first = spawnSync('sh', args, { env });
       expect(first.status, first.stderr.toString()).toBe(0);
-      expect(await readlink(resolve(home, '.emdash/workspace-server/current'))).toBe(
+      expect(await readlink(resolve(home, '.ninebrains/workspace-server/current'))).toBe(
         `versions/${version}`
       );
 

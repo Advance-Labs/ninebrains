@@ -4,6 +4,7 @@ import type { Client, ClientChannel } from 'ssh2';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SshClientProxy } from './lifecycle/ssh-client-proxy';
 import { SshConnectionManager } from './lifecycle/ssh-connection-manager';
+import { acceptAnyHostKey } from './testing/accept-any-host-key';
 
 // Faults enter at the ssh2 boundary. The actual manager, stable proxy, and
 // stream-local operation run unchanged; no sockets or credentials are used.
@@ -58,6 +59,7 @@ describe('Host supervisor SSH adapter acceptance (ADR 0008)', () => {
     clients = [];
     nextHandshakeError = undefined;
     manager = new SshConnectionManager({
+      hostKeys: acceptAnyHostKey,
       createClient: () => {
         const client = new FaultSshClient();
         client.handshakeError = nextHandshakeError;

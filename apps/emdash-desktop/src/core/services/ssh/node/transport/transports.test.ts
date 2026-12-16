@@ -104,18 +104,25 @@ describe('buildProxyJumpArgs', () => {
 
 describe('spawnProxyJump', () => {
   it('spawns system ssh with built jump args and returns a cleanup handle', () => {
-    const calls: Array<{ command: string; args: string[] }> = [];
+    const calls: Array<{ command: string; args: string[]; cwd?: string }> = [];
     const child = fakeChild();
 
-    const transport = spawnProxyJump('bastion', 'dest.internal', 22, (command, args) => {
-      calls.push({ command, args });
-      return child;
-    });
+    const transport = spawnProxyJump(
+      'bastion',
+      'dest.internal',
+      22,
+      { cwd: '/state', file: 'ssh_config-1' },
+      (command, args, options) => {
+        calls.push({ command, args, cwd: options.cwd });
+        return child;
+      }
+    );
 
     expect(calls).toEqual([
       {
         command: 'ssh',
-        args: buildProxyJumpArgs('bastion', 'dest.internal', 22),
+        args: ['-F', 'ssh_config-1', ...buildProxyJumpArgs('bastion', 'dest.internal', 22)],
+        cwd: '/state',
       },
     ]);
     transport.cleanup();

@@ -28,6 +28,10 @@ export interface ResolvedSshConfig {
   connectTimeout?: number;
   serverAliveInterval?: number;
   serverAliveCountMax?: number;
+  /** True only for an explicit `yes`. */
+  strictHostKeyChecking?: boolean;
+  hostKeyAlias?: string;
+  userKnownHostsFiles?: string[];
 }
 
 export interface ResolveSshConfigOptions {
@@ -104,6 +108,21 @@ export function parseSshGOutput(output: string): ResolvedSshConfig {
     connectTimeout: latestInt('connecttimeout'),
     serverAliveInterval: latestInt('serveraliveinterval'),
     serverAliveCountMax: latestInt('serveralivecountmax'),
+    ...hostKeyOptions(latestOptional),
+  };
+}
+
+function hostKeyOptions(
+  latest: (key: string) => string | undefined
+): Pick<ResolvedSshConfig, 'strictHostKeyChecking' | 'hostKeyAlias' | 'userKnownHostsFiles'> {
+  // `ssh -G` prints `yes` as `true`.
+  const strict = ['yes', 'true'].includes(latest('stricthostkeychecking')?.toLowerCase() ?? '');
+  const hostKeyAlias = latest('hostkeyalias');
+  const knownHosts = latest('userknownhostsfile');
+  return {
+    ...(strict ? { strictHostKeyChecking: true } : {}),
+    ...(hostKeyAlias ? { hostKeyAlias } : {}),
+    ...(knownHosts ? { userKnownHostsFiles: knownHosts.split(/\s+/) } : {}),
   };
 }
 

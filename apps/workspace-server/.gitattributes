@@ -1,0 +1,2 @@
+# These run on Linux, often straight from a Windows checkout under /mnt/c. CRLF breaks them.
+*.sh text eol=lf

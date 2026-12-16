@@ -115,7 +115,7 @@ The daemon log is stored beside its socket. Follow it without opening an SSH ses
 
 ```bash
 docker exec --user devuser emdash-workspace-remote \
-  tail -f /home/devuser/.emdash/workspace-server/run/workspace.sock.log
+  tail -f /home/devuser/.ninebrains/workspace-server/run/workspace.sock.log
 ```
 
 To inspect streamlocal forwarding manually, first start the daemon, then run:
@@ -123,7 +123,7 @@ To inspect streamlocal forwarding manually, first start the daemon, then run:
 ```bash
 rm -f /tmp/emdash-workspace-server.sock
 ssh -p 2223 -N \
-  -L /tmp/emdash-workspace-server.sock:/home/devuser/.emdash/workspace-server/run/workspace.sock \
+  -L /tmp/emdash-workspace-server.sock:/home/devuser/.ninebrains/workspace-server/run/workspace.sock \
   devuser@localhost
 ```
 

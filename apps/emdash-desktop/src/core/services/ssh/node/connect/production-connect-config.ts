@@ -3,6 +3,7 @@ import ssh2 from 'ssh2';
 import { resolveSshConfig } from '../config/resolve-ssh-config';
 import { findSshConfigHostByHostName, parseSshConfigFile } from '../config/sshConfigParser';
 import type { SshCredentialService } from '../credentials/ssh-credential-service';
+import type { JumpHostTrust } from '../host-keys/jump-host-trust';
 import { spawnProxyCommand, spawnProxyJump } from '../transport/transports';
 import {
   createSshConnectConfigResolver,
@@ -20,7 +21,10 @@ async function findSshConfigByHostName(hostname: string) {
   return match ? await resolveSshConfig(match.host).catch(() => undefined) : undefined;
 }
 
-export function createProductionSshConnectConfigResolver(credentials: ConnectCredentials) {
+export function createProductionSshConnectConfigResolver(
+  credentials: ConnectCredentials,
+  jumpHosts: Pick<JumpHostTrust, 'prepare'>
+) {
   return createSshConnectConfigResolver({
     readFile,
     getPassword: (connectionId) => credentials.getPassword(connectionId),
@@ -29,6 +33,7 @@ export function createProductionSshConnectConfigResolver(credentials: ConnectCre
     findSshConfigByHostName,
     spawnProxyCommand,
     spawnProxyJump,
+    prepareJumpHosts: (jumpSpec) => jumpHosts.prepare(jumpSpec),
     createAgent,
     env: process.env,
   });
@@ -36,9 +41,10 @@ export function createProductionSshConnectConfigResolver(credentials: ConnectCre
 
 export async function resolveProductionSshConnectConfig(
   input: SshConnectInput,
-  credentials: ConnectCredentials
+  credentials: ConnectCredentials,
+  jumpHosts: Pick<JumpHostTrust, 'prepare'>
 ): Promise<SshConnectResult> {
-  return await createProductionSshConnectConfigResolver(credentials)(input);
+  return await createProductionSshConnectConfigResolver(credentials, jumpHosts)(input);
 }
 
 export type { SshConnectInput, SshConnectResult };

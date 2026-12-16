@@ -45,6 +45,11 @@ const wakeInputSchema = z.object({
   cause: z.enum(['online', 'focus']),
 });
 
+const connectedClientsSchema = z.object({
+  /** Connections other than this desktop's. Null when the server cannot say. */
+  others: z.number().int().nonnegative().nullable(),
+});
+
 export type HostServerStatus = z.infer<typeof hostServerStatusSchema>;
 export type HostServerState = z.infer<typeof hostServerStateSchema>;
 export type HostServerRuntime = z.infer<typeof hostServerRuntimeSchema>;
@@ -72,6 +77,10 @@ export const hostsContract = defineContract({
     },
   }),
   refreshServerState: procedure({ input: refreshServerStateInputSchema, output: z.void() }),
+  getConnectedClients: procedure({
+    input: connectionInputSchema,
+    output: connectedClientsSchema,
+  }),
   installServer: procedure({ input: connectionInputSchema, output: z.void() }),
   startServer: procedure({ input: connectionInputSchema, output: z.void() }),
   stopServer: procedure({ input: connectionInputSchema, output: z.void() }),
