@@ -1672,3 +1672,24 @@ that decision. Paths are under `apps/emdash-desktop/`.
 | `src/main/bootstrap/boot/{wiring,phases/services}.ts`, `src/core/manifests/node/controllers.ts` | Build and pass `catalogs` and `hostCatalog` | Wiring |
 | `src/core/primitives/{projects/api/projects,tasks/api/tasks}.ts` | `SharedHostWriteError` in the create and rename errors | Typed refusals |
 | `src/core/features/automations/node/{run-adoption,run-adoption.db}.test.ts`, `src/core/features/conversations/node/{createConversation,link-conversation-to-task.db,wire-controller}.test.ts`, `src/core/features/projects/browser/stores/project-manager.test.ts`, `src/core/features/projects/node/operations/{create-project-from-remote,create-project,deleteProject.db,initialize-repository.db,renameProject.db}.test.ts`, `src/core/features/tasks/api/node/task-service.test.ts`, `src/core/features/tasks/browser/stores/task-manager.test.ts`, `src/core/features/tasks/node/operations/{archiveTask,createTask,deleteTask.db,getDeletePreflight.db,renameTask,restoreTask}.test.ts`, `src/core/features/tasks/node/task-session-manager.test.ts`, `src/core/features/terminals/node/wire-controller.test.ts` | New dependency; shared-host cases | Tests |
+
+## 115. Shared sessions on the host (`shared-host/d`)
+
+One terminal or agent, used from several computers (`agents/plans/shared-host/briefs/D-sessions-host.md`).
+Session control, image uploads, the saved hook endpoint and shells that survive a restart are on only
+when a worker gets the `shared` config, which the workspace server passes and the desktop does not.
+New files are `packages/core/src/services/session-images/`,
+`packages/core/src/runtimes/tui-agents/node/hooks/{hook-endpoint-store,hook-server.test}.ts` and
+`packages/core/src/runtimes/terminals/node/runtime/shared-host.test.ts`.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/services/pty/api/{tmux,tmux-identity,index,tmux.test}.ts` | tmux identity is `terminal:<id>` or `conversation:<id>`; older identities and names are still found, by kind and id; kill takes every match | The old identities held the desktop's own host, project and task ids, so a second desktop started a second process |
+| `packages/core/src/services/pty/api/tmux-commands.ts` | Sessions are listed with `tmux -u` | Without a UTF-8 locale, as in a service, tmux replaced the tabs with `_` and every session looked gone |
+| `packages/core/src/services/pty/api/pty-session.ts` | `size`, the current size | Both runtimes republished the spawn size on every chunk of output |
+| `packages/core/src/runtimes/terminals/node/{runtime/runtime,runtime/runtime.test,api/controller,component,worker-spec,worker-spec.test}.ts` | Keys from `terminalSessionKey`; start and kill serialized per terminal; output source kept for viewers across a restart; control, uploads and `restore()` | Two desktops must share one shell, see its output and agree on its size |
+| `packages/core/src/runtimes/tui-agents/node/{runtime/runtime,runtime/runtime.test,runtime/types,api/controller,api/procedures,component,worker-spec,worker-spec.test}.ts` | The same for agents; an automatic respawn keeps size and control | A crash must not resize the agent under the person using it |
+| `packages/core/src/runtimes/tui-agents/node/hooks/hook-server.ts` | Optional saved port and token, replaced together when the port is taken | Agents in tmux outlive the server and keep reporting to the address they were given |
+| `packages/core/src/runtimes/acp/node/runtime/{conversation-handle,conversation-handle.test,session-manager.test}.ts` | Attaching keeps the host's model, mode, effort and collaboration mode | A second desktop's older values replaced them |
+| `apps/workspace-server/src/gateway/workspace-workers.ts`, `apps/workspace-server/src/runtime/{paths,paths.test}.ts` | Terminals no longer end 5 minutes after the last viewer leaves; `shared` config and its state paths | Work continues on another computer |
+| `agents/risky-areas/pty.md` | "Shared Sessions" section | The identity and cleanup rules are easy to break |

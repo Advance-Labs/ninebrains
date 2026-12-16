@@ -555,6 +555,46 @@ describe('AcpRuntime session manager', () => {
     });
   });
 
+  it.each(['suspended', 'restored after a host restart'])(
+    'keeps its configuration when a second client attaches to a session that is %s',
+    async (state) => {
+      const intents = createMemorySessionIntentStore();
+      const h = makeAcpHarness({ intents, lifecycle: { connectionIdleTtlMs: 0 } });
+      h.agent.newSession.mockResolvedValueOnce({
+        sessionId: 'session-1',
+        configOptions: [modeConfigOption('agent'), effortConfigOption('low')],
+      });
+      let rt = new AcpRuntime(h.deps);
+      const input = makeStartInput({ conversationId: 'conv-second-client' });
+      await rt.launchSession(input);
+      await rt.setOption(input.conversationId, 'mode', 'agent-full-access');
+      await rt.setOption(input.conversationId, 'effort', 'high');
+      await rt.stopSession(input.conversationId);
+      if (state !== 'suspended') {
+        await vi.waitFor(() => expect(intents.snapshot()[0]?.status).toBe('suspended'));
+        await rt.dispose();
+        rt = new AcpRuntime(makeAcpHarness({ intents }).deps);
+        await rt.reconcile();
+      }
+
+      await rt.attachSession({
+        ...input,
+        sessionId: 'session-1',
+        model: 'haiku',
+        modeId: 'plan',
+        effort: 'low',
+        env: { API_TOKEN: 'fresh' },
+      });
+
+      await vi.waitFor(() =>
+        expect(intents.snapshot()[0]?.payload).toMatchObject({
+          configured: { model: null, modeId: 'agent-full-access', effort: 'high' },
+        })
+      );
+      await rt.dispose();
+    }
+  );
+
   it('retains mode changes across rematerialization despite stale bootstrap input', async () => {
     const h = makeAcpHarness({ lifecycle: { connectionIdleTtlMs: 0 } });
     h.agent.newSession.mockResolvedValueOnce({

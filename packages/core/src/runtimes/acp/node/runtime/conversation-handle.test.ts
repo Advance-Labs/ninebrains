@@ -158,10 +158,10 @@ describe('ConversationHandle', () => {
     setup.handle.refreshDescriptor({
       ...setup.handle.descriptor,
       env: { API_TOKEN: 'must-not-be-persisted' },
-      model: 'sonnet',
-      modeId: 'agent',
-      effort: 'high',
     });
+    setup.handle.updateConfig('model', 'sonnet');
+    setup.handle.updateMode('agent');
+    setup.handle.updateConfig('effort', 'high');
 
     const intent = setup.handle.intentPayload();
 

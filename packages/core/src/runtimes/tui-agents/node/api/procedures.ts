@@ -1,4 +1,5 @@
 import type { Result } from '@emdash/shared';
+import type { SessionViewer } from '#primitives/session-control/api';
 import type {
   TuiAgentStartInput,
   TuiInputError,
@@ -40,8 +41,9 @@ export function createTuiAgentsProcedures(runtime: TuiAgentsRuntime) {
       conversationId: string;
       cols: number;
       rows: number;
+      viewer?: SessionViewer;
     }): Result<void, TuiInputError> {
-      return runtime.resize(input.conversationId, input.cols, input.rows);
+      return runtime.resize(input.conversationId, input.cols, input.rows, input.viewer);
     },
   };
 }

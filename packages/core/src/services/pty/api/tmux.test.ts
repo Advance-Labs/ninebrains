@@ -9,7 +9,10 @@ import { createBoundExec } from '#services/exec/api/bound-exec';
 // oxlint-disable-next-line emdash/core-module-boundaries -- tests distinguish wrapped execution errors from raw execFile errors at the same primitive boundary
 import { ExecError } from '#services/exec/api/types';
 import {
+  findTmuxSessionNames,
+  findTmuxSessionNamesByIdentity,
   listTmuxSessionActivity,
+  matchTmuxSessions,
   parseTmuxSessionActivity,
   resolveTmuxSession,
   tmuxIdentityActivityKey,
@@ -17,12 +20,17 @@ import {
 import {
   buildTmuxShellLine,
   DEFAULT_TMUX_HISTORY_LIMIT,
+  killTmuxSession,
   tmuxForwardedEnvKeys,
 } from './tmux-commands';
 import {
   decodeLegacyTmuxSessionName,
+  isTmuxSessionOf,
   makeLegacyTmuxSessionName,
   makeTmuxSessionName,
+  parseTmuxSessionIdentity,
+  requestedTmuxIdentities,
+  tmuxSessionIdentity,
 } from './tmux-identity';
 import { tmuxArgs } from './tmux-socket';
 
@@ -56,6 +64,108 @@ describe('tmux session naming', () => {
     expect(makeTmuxSessionName('identity', 'Über café.日本: ready')).toMatch(
       /^über-café-日本-ready-[a-f0-9]{10}$/u
     );
+  });
+});
+
+const LEGACY_TERMINAL = 'v1\0local:local\0posix:/home/me/repo:project-a:task-a:leaf-1';
+const LEGACY_CONVERSATION = 'project-a:task-a:leaf-1';
+
+describe('tmux session identity', () => {
+  it.each([
+    ['terminal:leaf-1', { kind: 'terminal', id: 'leaf-1' }],
+    ['conversation:leaf-1', { kind: 'conversation', id: 'leaf-1' }],
+    [LEGACY_TERMINAL, { kind: 'terminal', id: 'leaf-1' }],
+    ['v1\0remote:box\0win32:c:/repo:p:t:leaf-1', { kind: 'terminal', id: 'leaf-1' }],
+    [LEGACY_CONVERSATION, { kind: 'conversation', id: 'leaf-1' }],
+    ['leaf-1', null],
+    ['project:leaf-1', null],
+    ['a:b:c:leaf-1', null],
+    ['project:task:', null],
+    ['::leaf-1', null],
+    ['terminal:', null],
+  ])('reads %j', (identity, expected) => {
+    expect(parseTmuxSessionIdentity(identity)).toEqual(expected);
+  });
+
+  it('takes a task-scoped kill request to mean a terminal or a conversation', () => {
+    expect(requestedTmuxIdentities(LEGACY_CONVERSATION)).toEqual([
+      { kind: 'terminal', id: 'leaf-1' },
+      { kind: 'conversation', id: 'leaf-1' },
+    ]);
+    expect(requestedTmuxIdentities(LEGACY_TERMINAL)).toEqual([{ kind: 'terminal', id: 'leaf-1' }]);
+    expect(requestedTmuxIdentities('leaf-1')).toEqual([]);
+  });
+
+  it('never treats a terminal and a conversation with one id as the same', () => {
+    const terminal = { kind: 'terminal', id: 'leaf-1' } as const;
+    expect(isTmuxSessionOf('conversation:leaf-1', terminal)).toBe(false);
+    expect(isTmuxSessionOf(LEGACY_CONVERSATION, terminal)).toBe(false);
+    expect(isTmuxSessionOf(LEGACY_TERMINAL, terminal)).toBe(true);
+  });
+});
+
+describe('matchTmuxSessions', () => {
+  const session = (name: string, identity: string | null, activity = 1) => ({
+    name,
+    identity,
+    activity,
+    serverPid: 1,
+  });
+  const query = {
+    identity: tmuxSessionIdentity('terminal', 'leaf-1'),
+    aliases: [LEGACY_TERMINAL],
+    label: 'repo',
+  };
+  const names = (sessions: ReturnType<typeof session>[], q: typeof query = query) =>
+    matchTmuxSessions(sessions, q).map((match) => match.session.name);
+
+  it('finds a shell from before the upgrade, also one another desktop started', () => {
+    const other = 'v1\0remote:box\0posix:/home/me/repo:project-b:task-b:leaf-1';
+    expect(names([session('own', LEGACY_TERMINAL)])).toEqual(['own']);
+    expect(names([session('other', other)])).toEqual(['other']);
+  });
+
+  it('finds a shell named in base64, without adding metadata to it', () => {
+    const name = makeLegacyTmuxSessionName(LEGACY_TERMINAL);
+    expect(matchTmuxSessions([session(name, null)], query)).toEqual([
+      { session: session(name, null), writeIdentity: false },
+    ]);
+  });
+
+  it('prefers the current identity, then its own old one, then the most recent', () => {
+    const other = (project: string) => `v1\0remote:x\0posix:/repo:${project}:t:leaf-1`;
+    expect(
+      names([
+        session('older', other('b'), 5),
+        session('newer', other('c'), 9),
+        session('own', LEGACY_TERMINAL, 2),
+        session('current', query.identity, 1),
+      ])
+    ).toEqual(['current', 'own', 'newer', 'older']);
+  });
+
+  it('ignores sessions that only end in the same id', () => {
+    expect(
+      names([
+        session('conversation', 'conversation:leaf-1'),
+        session('older-conversation', LEGACY_CONVERSATION),
+        session('bare', 'leaf-1'),
+        session('foreign', 'some:other:tool:leaf-1'),
+        session('suffix', 'terminal:xleaf-1'),
+        session('leaf-1', null),
+      ])
+    ).toEqual([]);
+  });
+
+  it('finds an agent from before the upgrade by conversation id', () => {
+    const agent = {
+      identity: tmuxSessionIdentity('conversation', 'leaf-1'),
+      aliases: ['project-b:task-b:leaf-1'],
+      label: 'repo',
+    };
+    expect(
+      names([session('agent', LEGACY_CONVERSATION), session('shell', LEGACY_TERMINAL)], agent)
+    ).toEqual(['agent']);
   });
 });
 
@@ -306,6 +416,7 @@ describe('listTmuxSessionActivity', () => {
     expect(exec).toHaveBeenCalledWith('tmux', [
       '-L',
       'ninebrains',
+      '-u',
       'list-sessions',
       '-F',
       '#{session_name}\t#{session_activity}\t#{@emdash_identity}\t#{pid}',
@@ -406,6 +517,56 @@ function stubExecContext(exec: IExecutionContext['exec']): IExecutionContext {
 }
 
 describe('end-to-end against a real tmux server', () => {
+  it.skipIf(!TMUX_AVAILABLE)('attaches to and kills sessions from before the upgrade', async () => {
+    const cwd = await mkdtemp('/tmp/nb-e2e-identity-');
+    const { TMUX: _tmux, TMUX_PANE: _tmuxPane, ...inherited } = process.env;
+    // No UTF-8 locale, as in a service: tmux must still report its sessions in full.
+    const { LANG: _lang, LC_ALL: _lcAll, LC_CTYPE: _lcCtype, ...withoutLocale } = inherited;
+    const env = { ...withoutLocale, TMUX_TMPDIR: cwd };
+    const shell = createBoundExec({ file: '/bin/sh', cwd, env });
+    const tmux = createBoundExec({ file: 'tmux', cwd, env });
+    const ctx = stubExecContext((_file, args) => tmux.exec(args ?? []));
+    // Attaching fails without a terminal, after the session is created and configured.
+    const spawn = (name: string, identity?: string) =>
+      shell.exec(['-c', buildTmuxShellLine(name, 'sleep 60', identity)]).catch(() => {});
+    const query = {
+      identity: tmuxSessionIdentity('terminal', 'leaf-1'),
+      aliases: [LEGACY_TERMINAL],
+      label: 'repo',
+    };
+    try {
+      await spawn(makeTmuxSessionName(LEGACY_TERMINAL, 'repo'), LEGACY_TERMINAL);
+      await spawn('agent-with-same-id', LEGACY_CONVERSATION);
+      await spawn('unrelated', 'terminal:leaf-2');
+
+      const before = await resolveTmuxSession(ctx, query);
+      expect(before).toMatchObject({
+        name: makeTmuxSessionName(LEGACY_TERMINAL, 'repo'),
+        exists: true,
+        writeIdentity: true,
+      });
+
+      // Attaching moves the session to the shared identity instead of starting another one.
+      await spawn(before.name, query.identity);
+      expect(await findTmuxSessionNamesByIdentity(ctx, [query.identity])).toEqual(
+        new Set([before.name])
+      );
+      // What a desktop sends when it deletes a task, whichever desktop's project id it has.
+      expect(await findTmuxSessionNamesByIdentity(ctx, ['other:task:leaf-1'])).toEqual(
+        new Set([before.name, 'agent-with-same-id'])
+      );
+      const shellNames = await findTmuxSessionNames(ctx, query);
+      expect(shellNames).toEqual([before.name]);
+
+      for (const name of shellNames) await killTmuxSession(ctx, name);
+      const left = await tmux.exec(tmuxArgs(['list-sessions', '-F', '#{session_name}']));
+      expect(left.stdout.trim().split('\n').sort()).toEqual(['agent-with-same-id', 'unrelated']);
+    } finally {
+      await tmux.exec(tmuxArgs(['kill-server'])).catch(() => {});
+      await rm(cwd, { recursive: true, force: true });
+    }
+  });
+
   it.skipIf(!TMUX_AVAILABLE)('applies the history limit on the app socket', async () => {
     const cwd = await mkdtemp('/tmp/nb-e2e-');
     // Inside a tmux pane (every Ninebrains agent session), $TMUX points a bare

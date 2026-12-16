@@ -80,8 +80,6 @@ export type CreateWorkspaceServerRuntimeHostOptions = {
   logger?: Logger;
 };
 
-const DETACHED_TERMINAL_GRACE_MS = 5 * 60_000;
-
 export async function createWorkspaceServerRuntimeHost(
   options: CreateWorkspaceServerRuntimeHostOptions
 ): Promise<WorkspaceServerRuntimeHost> {
@@ -135,8 +133,12 @@ export async function createWorkspaceServerRuntimeHost(
       executable: workspaceWorkerPath('terminals'),
       env,
       userEnv: userShellEnv,
-      lifecycle: {
-        terminal: { kind: 'while-attached', graceMs: DETACHED_TERMINAL_GRACE_MS },
+      // A shell outlives its last viewer, so another computer can pick it up. It ends when
+      // somebody kills it or tears down its workspace.
+      lifecycle: { terminal: { kind: 'always' } },
+      shared: {
+        imagesDirectory: paths.terminalsImagesDirectory,
+        survivorsPath: paths.terminalsSurvivorsFile,
       },
     })
   );
@@ -199,6 +201,10 @@ export async function createWorkspaceServerRuntimeHost(
           userEnv: userShellEnv,
         },
         intentsFilePath: paths.tuiAgentsIntentsFile,
+        shared: {
+          imagesDirectory: paths.tuiAgentsImagesDirectory,
+          hookEndpointPath: paths.tuiAgentsHookEndpointFile,
+        },
       })
     )
   );

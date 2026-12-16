@@ -13,6 +13,9 @@ import { tmuxArgs, tmuxShellCommand } from './tmux-socket';
  */
 export const DEFAULT_TMUX_HISTORY_LIMIT = 10_000;
 const TMUX_LIST_FORMAT = `#{session_name}\t#{session_activity}\t#{${TMUX_IDENTITY_OPTION}}\t#{pid}`;
+// Without `-u`, and without a UTF-8 locale in the environment (a service often has none), tmux
+// prints `_` for each tab. No line would parse, and every running session would look gone.
+const LIST_SESSIONS = ['-u', 'list-sessions', '-F', TMUX_LIST_FORMAT];
 
 export type TmuxSessionInventoryEntry = {
   name: string;
@@ -128,7 +131,7 @@ export function buildTmuxShellLine(
  */
 export async function inspectTmuxSessions(ctx: IExecutionContext): Promise<TmuxInventory> {
   try {
-    const result = await ctx.exec('tmux', tmuxArgs(['list-sessions', '-F', TMUX_LIST_FORMAT]));
+    const result = await ctx.exec('tmux', tmuxArgs(LIST_SESSIONS));
     const sessions = parseTmuxSessionInventory(result.stdout);
     // A server with no sessions has already exited, so a parsed session always
     // carries the live server's pid.
@@ -168,7 +171,7 @@ export async function findLegacyDefaultSocketSessions(
   try {
     // No `tmuxArgs` here on purpose: this is the one call that must address the
     // default server, because that is where the sessions we are looking for live.
-    const result = await ctx.exec('tmux', ['list-sessions', '-F', TMUX_LIST_FORMAT]);
+    const result = await ctx.exec('tmux', LIST_SESSIONS);
     return parseTmuxSessionInventory(result.stdout).filter((session) => session.identity !== null);
   } catch {
     return [];
