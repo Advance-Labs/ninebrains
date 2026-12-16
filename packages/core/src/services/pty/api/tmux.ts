@@ -3,8 +3,16 @@ import {
   inspectTmuxSessions,
   parseTmuxSessionInventory,
   type TmuxServerState,
+  type TmuxSessionInventoryEntry,
 } from './tmux-commands';
-import { makeLegacyTmuxSessionName, makeTmuxSessionName } from './tmux-identity';
+import {
+  decodeLegacyTmuxSessionName,
+  isTmuxSessionOf,
+  makeLegacyTmuxSessionName,
+  makeTmuxSessionName,
+  parseTmuxSessionIdentity,
+  requestedTmuxIdentities,
+} from './tmux-identity';
 
 export type ResolvedTmuxSession = {
   name: string;
@@ -19,36 +27,108 @@ export type ResolvedTmuxSession = {
   serverPid: number | null;
 };
 
+export type TmuxSessionQuery = {
+  /** The identity new sessions get; see `tmuxSessionIdentity`. */
+  identity: string;
+  /** Identities the same session may carry from before the upgrade. Matched exactly. */
+  aliases?: readonly string[];
+  label: string;
+};
+
+export type TmuxSessionMatch = {
+  session: TmuxSessionInventoryEntry;
+  /** False for a base64-named session, which is recognized by its name alone. */
+  writeIdentity: boolean;
+};
+
+/**
+ * Every tmux session that is the queried terminal or conversation, best match first.
+ *
+ * More than one is possible right after an upgrade: two desktops could each have started the
+ * same conversation under their own project id. Attaching takes the first, and killing must
+ * take them all, or the next start would attach to the leftover.
+ */
+export function matchTmuxSessions(
+  sessions: readonly TmuxSessionInventoryEntry[],
+  query: TmuxSessionQuery
+): TmuxSessionMatch[] {
+  const exact = [query.identity, ...(query.aliases ?? [])];
+  const wanted = parseTmuxSessionIdentity(query.identity);
+  const byRecency = [...sessions].sort((a, b) => b.activity - a.activity);
+  const matches = new Map<string, TmuxSessionMatch>();
+  const add = (session: TmuxSessionInventoryEntry | undefined, writeIdentity: boolean) => {
+    if (session && !matches.has(session.name)) {
+      matches.set(session.name, { session, writeIdentity });
+    }
+  };
+
+  for (const identity of exact) {
+    for (const session of byRecency) if (session.identity === identity) add(session, true);
+  }
+  for (const identity of exact) {
+    const legacyName = makeLegacyTmuxSessionName(identity);
+    add(
+      sessions.find((session) => session.name === legacyName),
+      false
+    );
+  }
+  for (const session of byRecency) {
+    const identity = session.identity ?? decodeLegacyTmuxSessionName(session.name);
+    if (identity && wanted && isTmuxSessionOf(identity, wanted)) {
+      add(session, session.identity !== null);
+    }
+  }
+  for (const identity of exact) {
+    const name = makeTmuxSessionName(identity, query.label);
+    add(
+      sessions.find((session) => session.name === name),
+      true
+    );
+  }
+  return [...matches.values()];
+}
+
 export async function resolveTmuxSession(
   ctx: IExecutionContext,
-  input: { identity: string; label: string }
+  query: TmuxSessionQuery
 ): Promise<ResolvedTmuxSession> {
   const { server: serverState, serverPid, sessions } = await inspectTmuxSessions(ctx);
   const generation = { serverState, serverPid };
-  const metadataMatch = sessions.find((session) => session.identity === input.identity);
-  if (metadataMatch) {
-    return { name: metadataMatch.name, exists: true, writeIdentity: true, ...generation };
+  const match = matchTmuxSessions(sessions, query)[0];
+  if (match) {
+    const { session, writeIdentity } = match;
+    return { name: session.name, exists: true, writeIdentity, ...generation };
   }
-
-  const legacyName = makeLegacyTmuxSessionName(input.identity);
-  if (sessions.some((session) => session.name === legacyName)) {
-    return { name: legacyName, exists: true, writeIdentity: false, ...generation };
-  }
-
-  const name = makeTmuxSessionName(input.identity, input.label);
-  const namedSession = sessions.find((session) => session.name === name);
-  return { name, exists: namedSession !== undefined, writeIdentity: true, ...generation };
+  const name = makeTmuxSessionName(query.identity, query.label);
+  return { name, exists: false, writeIdentity: true, ...generation };
 }
 
+/** Names of all sessions that are the queried terminal or conversation. */
+export async function findTmuxSessionNames(
+  ctx: IExecutionContext,
+  query: TmuxSessionQuery
+): Promise<string[]> {
+  const { sessions } = await inspectTmuxSessions(ctx);
+  return matchTmuxSessions(sessions, query).map(({ session }) => session.name);
+}
+
+/**
+ * Names of the sessions that any of `identities` refers to. The identities may use either the
+ * current or an older form, and may come from another desktop's project and task ids.
+ */
 export async function findTmuxSessionNamesByIdentity(
   ctx: IExecutionContext,
   identities: readonly string[]
-): Promise<Map<string, string>> {
-  const requested = new Set(identities);
-  const found = new Map<string, string>();
+): Promise<Set<string>> {
+  const exact = new Set(identities);
+  const wanted = identities.flatMap(requestedTmuxIdentities);
+  const found = new Set<string>();
   for (const session of (await inspectTmuxSessions(ctx)).sessions) {
-    if (!session.identity || !requested.has(session.identity)) continue;
-    if (!found.has(session.identity)) found.set(session.identity, session.name);
+    const identity = session.identity ?? decodeLegacyTmuxSessionName(session.name);
+    if (!identity) continue;
+    if (exact.has(identity) || wanted.some((ref) => isTmuxSessionOf(identity, ref))) {
+      found.add(session.name);
+    }
   }
   return found;
 }

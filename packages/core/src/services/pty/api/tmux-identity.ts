@@ -62,6 +62,64 @@ export function decodeTmuxIdentity(value: string): string | null {
   }
 }
 
+export type TmuxSessionKind = 'terminal' | 'conversation';
+
+/**
+ * The identity written to new tmux sessions. It holds only the terminal or conversation id, so
+ * every desktop sharing this host names the same session.
+ */
+export function tmuxSessionIdentity(kind: TmuxSessionKind, id: string): string {
+  return `${kind}:${id}`;
+}
+
+export type TmuxIdentityRef = { kind: TmuxSessionKind; id: string };
+
+/**
+ * Reads the identity of a tmux session, in the current form or one from before desktops shared
+ * sessions:
+ *
+ * - `terminal:<id>` and `conversation:<id>`;
+ * - `<resource key>:<project>:<task>:<id>`, an older shell; a resource key starts with `v1\0`;
+ * - `<project>:<task>:<id>`, an older agent.
+ *
+ * Anything else returns null and may only ever be matched exactly: guessing an id out of an
+ * unknown format could attach to, or kill, somebody else's session.
+ */
+export function parseTmuxSessionIdentity(identity: string): TmuxIdentityRef | null {
+  const parts = identity.split(':');
+  const id = parts.at(-1);
+  if (!id) return null;
+  if (identity.startsWith('v1\0')) return { kind: 'terminal', id };
+  if (parts.length === 2 && (parts[0] === 'terminal' || parts[0] === 'conversation')) {
+    return { kind: parts[0], id };
+  }
+  return isTaskScopedIdentity(identity) ? { kind: 'conversation', id } : null;
+}
+
+/**
+ * The terminals and conversations a kill request may mean. Desktops name both kinds
+ * `<project>:<task>:<id>` when they delete a task, so that form stands for either.
+ */
+export function requestedTmuxIdentities(identity: string): TmuxIdentityRef[] {
+  const ref = parseTmuxSessionIdentity(identity);
+  if (!ref) return [];
+  if (!isTaskScopedIdentity(identity)) return [ref];
+  return [
+    { kind: 'terminal', id: ref.id },
+    { kind: 'conversation', id: ref.id },
+  ];
+}
+
+/** True when the session with identity `identity` is the terminal or conversation `wanted`. */
+export function isTmuxSessionOf(identity: string, wanted: TmuxIdentityRef): boolean {
+  const ref = parseTmuxSessionIdentity(identity);
+  return ref?.kind === wanted.kind && ref.id === wanted.id;
+}
+
+function isTaskScopedIdentity(identity: string): boolean {
+  return !identity.startsWith('v1\0') && /^[^:]+:[^:]+:[^:]+$/u.test(identity);
+}
+
 function sanitizeTmuxSessionLabel(label: string): string {
   const sanitized = label
     .normalize('NFKC')
