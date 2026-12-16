@@ -8,15 +8,19 @@ import type {
 import type { ProjectRemovalMode } from '@core/features/projects/api/wire-contract';
 import type { Project } from '@core/primitives/projects/api';
 
+const FIRST_RETRY_MS = 1_000;
+const MAX_RETRY_MS = 30_000;
+
 /**
  * Whether other computers see this project too, which decides who a delete, a rename or a closed
  * terminal is for. The main process knows; this keeps its answer at hand for the screen, and asks
- * again whenever the connection to the host changes.
+ * again whenever the connection to the host changes or no answer came.
  */
 export class ProjectSharingStore {
   private mode: ProjectRemovalMode | undefined;
   private latest: Promise<void> = Promise.resolve();
   private requests = 0;
+  private retry: ReturnType<typeof setTimeout> | undefined;
   private readonly stop: () => void;
 
   constructor(
@@ -27,6 +31,7 @@ export class ProjectSharingStore {
       mode: observable,
       setMode: action,
       isShared: computed,
+      mayBeShared: computed,
       isOffline: computed,
     });
     // Local projects never leave this computer, so they cost nothing.
@@ -42,9 +47,14 @@ export class ProjectSharingStore {
           );
   }
 
-  /** False until the first answer. */
+  /** Known to be shared; false until the first answer. */
   get isShared(): boolean {
     return this.mode === 'shared' || this.mode === 'unreachable';
+  }
+
+  /** Also true while it is unknown. Enough for a warning, never a reason to disable anything. */
+  get mayBeShared(): boolean {
+    return this.isShared || (this.mode === undefined && this.project.type !== 'local');
   }
 
   /** Other computers may be changing the project while we cannot. The host refuses our changes. */
@@ -62,9 +72,12 @@ export class ProjectSharingStore {
 
   dispose(): void {
     this.stop();
+    this.requests += 1;
+    clearTimeout(this.retry);
   }
 
-  private async refresh(): Promise<void> {
+  private async refresh(retryMs = FIRST_RETRY_MS): Promise<void> {
+    clearTimeout(this.retry);
     this.requests += 1;
     const request = this.requests;
     try {
@@ -73,6 +86,10 @@ export class ProjectSharingStore {
       if (request === this.requests) this.setMode(mode);
     } catch (error) {
       log.warn('ProjectSharingStore: could not tell whether the project is shared', { error });
+      if (request !== this.requests) return;
+      this.retry = setTimeout(() => {
+        this.latest = this.refresh(Math.min(retryMs * 2, MAX_RETRY_MS));
+      }, retryMs);
     }
   }
 

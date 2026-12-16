@@ -93,6 +93,7 @@ vi.mock('@core/features/projects/api/browser/stores/project-selectors', () => ({
 
 vi.mock('@core/features/projects/contributions/browser/shared-host-edits', () => ({
   isOnSharedHost: () => mocks.sharing.isShared,
+  mayBeOnSharedHost: () => mocks.sharing.isShared,
   otherConnectionsNote: async () => 'There is 1 other connection right now.',
 }));
 

@@ -9,11 +9,13 @@ const mocks = vi.hoisted(() => ({
   complete: vi.fn(),
   connected: true,
   shared: false,
+  unknown: false,
   offline: 'Live actions are unavailable while Zephyr is offline.',
 }));
 
 vi.mock('@core/features/projects/contributions/browser/shared-host-edits', () => ({
   isOnSharedHost: () => mocks.shared,
+  mayBeOnSharedHost: () => mocks.shared || mocks.unknown,
   sharedHostEditDisabledReason: () =>
     mocks.shared && !mocks.connected ? mocks.offline : undefined,
   otherConnectionsNote: async () => 'There is 1 other connection right now.',
@@ -51,6 +53,7 @@ describe('DeleteTaskModal', () => {
     mocks.complete.mockReset();
     mocks.connected = true;
     mocks.shared = false;
+    mocks.unknown = false;
     host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);
@@ -102,6 +105,13 @@ describe('DeleteTaskModal', () => {
         'applies to every computer. There is 1 other connection right now.'
       )
     );
+  });
+
+  it('warns, and still deletes, while it is unknown whether the host is shared', async () => {
+    mocks.unknown = true;
+    const button = await open();
+    expect(button.disabled).toBe(false);
+    expect(host.textContent).toContain('may be on a shared host');
   });
 
   it('cannot delete while the shared host is offline, and says why', async () => {
