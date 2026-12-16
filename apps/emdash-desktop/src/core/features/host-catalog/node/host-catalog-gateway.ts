@@ -15,7 +15,13 @@ import {
   type CatalogGatewayResult,
   type CatalogMode,
 } from '../api/node/catalog-gateway';
-import { CREATE_HOLD_MS, REMOVE_HOLD_MS, type Hold, type LocalWrites } from './local-writes';
+import {
+  CREATE_HOLD_MS,
+  REMOVE_HOLD_MS,
+  type Hold,
+  type HoldReason,
+  type LocalWrites,
+} from './local-writes';
 
 export type CatalogClient = ContractClient<CatalogContract>;
 
@@ -84,15 +90,15 @@ export function createHostCatalogGateway(options: HostCatalogGatewayOptions): Ca
   const runHeld = async <T>(
     host: HostRef,
     [kind, id]: [CatalogKind, string],
-    holdMs: number,
+    reason: HoldReason,
     call: (catalog: CatalogClient) => Promise<Result<T, CatalogError>>
   ): Promise<Awaited<CatalogGatewayResult<T>>> => {
     const connectionId = sshConnectionIdOf(host);
     const hold: Hold | undefined = connectionId
-      ? options.writesFor(connectionId).hold(kind, id)
+      ? options.writesFor(connectionId).hold(kind, id, reason)
       : undefined;
     const result = await run(host, call);
-    if (result.success) hold?.expireAfter(holdMs);
+    if (result.success) hold?.expireAfter(reason === 'create' ? CREATE_HOLD_MS : REMOVE_HOLD_MS);
     else hold?.release();
     return result;
   };
@@ -103,27 +109,25 @@ export function createHostCatalogGateway(options: HostCatalogGatewayOptions): Ca
       const result = await runHeld<CatalogProject>(
         host,
         ['project', input.id],
-        CREATE_HOLD_MS,
+        'create',
         (catalog) => catalog.createProject(input)
       );
       const id = sshConnectionIdOf(host);
       // The caller inserts the host's id, not the one it proposed.
       if (result.success && id && result.data.id !== input.id) {
-        options.writesFor(id).hold('project', result.data.id).expireAfter(CREATE_HOLD_MS);
+        options.writesFor(id).hold('project', result.data.id, 'create').expireAfter(CREATE_HOLD_MS);
       }
       return result;
     },
     updateProject: (host, input) => run(host, (catalog) => catalog.updateProject(input)),
     createTask: (host, input) =>
-      runHeld(host, ['task', input.id], CREATE_HOLD_MS, (catalog) => catalog.createTask(input)),
+      runHeld(host, ['task', input.id], 'create', (catalog) => catalog.createTask(input)),
     updateTask: (host, input) => run(host, (catalog) => catalog.updateTask(input)),
     createTerminal: (host, input) =>
-      runHeld(host, ['terminal', input.id], CREATE_HOLD_MS, (catalog) =>
-        catalog.createTerminal(input)
-      ),
+      runHeld(host, ['terminal', input.id], 'create', (catalog) => catalog.createTerminal(input)),
     updateTerminal: (host, input) => run(host, (catalog) => catalog.updateTerminal(input)),
     linkConversation: (host, input) => run(host, (catalog) => catalog.linkConversation(input)),
     remove: (host, input) =>
-      runHeld(host, [input.kind, input.id], REMOVE_HOLD_MS, (catalog) => catalog.remove(input)),
+      runHeld(host, [input.kind, input.id], 'remove', (catalog) => catalog.remove(input)),
   };
 }

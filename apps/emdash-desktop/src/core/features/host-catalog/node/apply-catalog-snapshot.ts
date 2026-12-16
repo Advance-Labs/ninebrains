@@ -32,6 +32,7 @@ import {
   snapshotRefs,
 } from './catalog-state';
 import { millisToText, textToMillis } from './catalog-time';
+import type { HoldReason } from './local-writes';
 import { mergeProject } from './merge-project';
 import { indexTasks } from './search-mirror';
 
@@ -41,7 +42,7 @@ export type ApplyCatalogSnapshotInput = {
   /** Only a snapshot from a host this computer has finished importing into. */
   snapshot: CatalogSnapshot;
   /** Records a local operation is still writing or deleting; see `LocalWrites`. */
-  isHeld?: (kind: CatalogKind, id: string) => boolean;
+  isHeld?: (kind: CatalogKind, id: string, reason: HoldReason) => boolean;
   now?: () => number;
 };
 
@@ -89,7 +90,7 @@ class SnapshotApplier {
     projectsWithoutRepository: [],
   };
   private readonly snapshot: CatalogSnapshot;
-  private readonly isHeld: (kind: CatalogKind, id: string) => boolean;
+  private readonly heldFor: NonNullable<ApplyCatalogSnapshotInput['isHeld']>;
   private readonly now: number;
 
   constructor(
@@ -97,7 +98,7 @@ class SnapshotApplier {
     private readonly tx: DrizzleTx
   ) {
     this.snapshot = input.snapshot;
-    this.isHeld = input.isHeld ?? (() => false);
+    this.heldFor = input.isHeld ?? (() => false);
     this.now = (input.now ?? Date.now)();
   }
 
@@ -116,7 +117,7 @@ class SnapshotApplier {
     const missing: CatalogRecordRef[] = [];
     const sweep = (kind: CatalogKind, present: object, remove: (id: string) => boolean) => {
       for (const id of seen[kind]) {
-        if (Object.hasOwn(present, id) || this.isHeld(kind, id)) continue;
+        if (Object.hasOwn(present, id) || this.heldFor(kind, id, 'remove')) continue;
         if (remove(id)) missing.push({ kind, id });
       }
     };
@@ -195,6 +196,10 @@ class SnapshotApplier {
     if (hidden) return;
     if (revived) changes.createdProjects.push(project.id);
     else changes.renamedProjects.push({ id: project.id, name: project.name });
+  }
+
+  private isHeld(kind: CatalogKind, id: string): boolean {
+    return this.heldFor(kind, id, 'create') || this.heldFor(kind, id, 'remove');
   }
 
   private applyTask(task: CatalogTask): void {
@@ -298,7 +303,7 @@ class SnapshotApplier {
       .where(eq(conversations.id, conversationId))
       .get();
     // A local delete of the task still needs to find its conversations.
-    if (row?.taskId && this.isHeld('task', row.taskId)) return false;
+    if (row?.taskId && this.heldFor('task', row.taskId, 'remove')) return false;
     if (row && (row.taskId !== null || row.projectId !== null)) this.detachMirror(conversationId);
     return true;
   }
@@ -315,8 +320,8 @@ class SnapshotApplier {
 
   private removeTerminal(id: string): boolean {
     const row = this.tx.select().from(terminals).where(eq(terminals.id, id)).get();
-    if (!row) return true;
-    if (this.isHeld('task', row.taskId)) return false;
+    if (!row) return !this.heldFor('terminal', id, 'create');
+    if (this.heldFor('task', row.taskId, 'remove')) return false;
     this.tx.delete(terminals).where(eq(terminals.id, id)).run();
     this.changes.changedTerminals.push({ projectId: row.projectId, taskId: row.taskId });
     return true;
@@ -324,8 +329,8 @@ class SnapshotApplier {
 
   private removeTask(id: string): boolean {
     const row = this.tx.select().from(tasks).where(eq(tasks.id, id)).get();
-    if (!row) return true;
-    if (this.isHeld('project', row.projectId)) return false;
+    if (!row) return !this.heldFor('task', id, 'create');
+    if (this.heldFor('project', row.projectId, 'remove')) return false;
     for (const conversation of this.tx
       .select({ id: conversations.id })
       .from(conversations)
@@ -340,6 +345,8 @@ class SnapshotApplier {
 
   private removeProject(id: string): boolean {
     const row = this.tx.select().from(projects).where(eq(projects.id, id)).get();
+    // Its row is about to be inserted; look again when the hold ends.
+    if (!row && this.heldFor('project', id, 'create')) return false;
     if (row) {
       // `conversations.project_id` cascades. Those rows mirror the host and hold pending
       // deletions, so they must outlive the project.

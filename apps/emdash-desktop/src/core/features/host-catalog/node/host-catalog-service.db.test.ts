@@ -499,6 +499,20 @@ describe('HostCatalogService', () => {
       expect(h.errors).toEqual([]);
     });
 
+    it('removes a record created here as soon as another computer deletes it', async () => {
+      h.addProject('p1');
+      await h.service.attachHost(HOST);
+      await h.service.gateway.createTask(HOST, catalogTask('t1', 'p1'));
+      h.addTask('t1', 'p1');
+      h.runtime.createTask(catalogTask('t2', 'p1'));
+      await eventually(() => expect(h.ids('tasks')).toEqual(['t1', 't2']));
+
+      h.runtime.remove({ kind: 'task', id: 't1' });
+
+      await eventually(() => expect(h.ids('tasks')).toEqual(['t2']));
+      expect(h.calls).toEqual(['release-task:t1']);
+    });
+
     it('mirrors a create whose caller never wrote its row', async () => {
       h.addProject('p1');
       await h.service.attachHost(HOST);

@@ -1,0 +1,191 @@
+import { execFile, execFileSync, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import ssh2, { type ConnectConfig } from 'ssh2';
+import { workspaceServerLayout } from '@core/services/hosts/node/workspace-server/layout';
+
+const exec = promisify(execFile);
+const REPOSITORY = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../../../../../../..'
+);
+const BUILT_SERVER = path.join(REPOSITORY, 'apps/workspace-server/dist/index.mjs');
+const VERSION = '9.9.9';
+
+/** Why the shared-host scenarios cannot run here, or null when they can. */
+export function sharedHostUnavailable(): string | null {
+  if (process.platform === 'win32') {
+    return 'Windows has no Unix sockets for the workspace server. Run this in WSL or on Linux.';
+  }
+  if (!commandWorks('tmux', ['-V'])) return 'tmux is not installed.';
+  if (!existsSync(BUILT_SERVER)) {
+    return 'The workspace server is not built. Run `pnpm exec nx run @emdash/workspace-server:build`.';
+  }
+  const nativeModules = `const r = require('node:module').createRequire(${JSON.stringify(BUILT_SERVER)});
+    new (r('better-sqlite3'))(':memory:').close(); r('node-pty');`;
+  if (!commandWorks(process.execPath, ['-e', nativeModules])) {
+    return 'better-sqlite3 or node-pty has no build for this Node version.';
+  }
+  return null;
+}
+
+function commandWorks(command: string, args: string[]): boolean {
+  try {
+    execFileSync(command, args, { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export type TestHost = Awaited<ReturnType<typeof createTestHost>>;
+
+/**
+ * One real workspace server under a temporary home directory, reached over real SSH. The SSH
+ * server runs in this process: it runs commands with that home and forwards Unix sockets, which is
+ * all a desktop needs from sshd.
+ */
+export async function createTestHost(options: { serverEntry?: string } = {}) {
+  // Unix socket paths are limited to 107 bytes, so the directory name stays short.
+  const home = await mkdtemp(path.join(os.tmpdir(), 'sh-'));
+  const layout = workspaceServerLayout(home);
+  const binDirectory = path.join(home, 'bin');
+  const env: NodeJS.ProcessEnv = {
+    HOME: home,
+    USER: 'tester',
+    LOGNAME: 'tester',
+    SHELL: '/bin/bash',
+    LANG: 'C.UTF-8',
+    TERM: 'xterm-256color',
+    PATH: `${binDirectory}:${path.dirname(process.execPath)}:/usr/local/bin:/usr/bin:/bin`,
+    TMPDIR: path.join(home, 'tmp'),
+    TMUX_TMPDIR: path.join(home, 'tmux'),
+    GIT_CONFIG_NOSYSTEM: '1',
+  };
+  for (const directory of [binDirectory, env['TMPDIR'], env['TMUX_TMPDIR'], layout.runDirectory]) {
+    if (directory) await mkdir(directory, { recursive: true });
+  }
+  await writeFile(
+    path.join(home, '.gitconfig'),
+    '[user]\n\tname = Tester\n\temail = tester@example.invalid\n[init]\n\tdefaultBranch = main\n'
+  );
+
+  const sh = async (script: string) =>
+    (await exec('/bin/sh', ['-c', script], { env, cwd: home })).stdout.trim();
+
+  /** Installs the launcher a desktop would find after installing this version. */
+  const install = async (entry = BUILT_SERVER) => {
+    const launcher = layout.versionLauncher(VERSION);
+    await mkdir(path.dirname(launcher), { recursive: true });
+    await writeFile(
+      launcher,
+      `#!/bin/sh\nexport npm_package_version=${VERSION}\nexec '${process.execPath}' '${entry}' "$@"\n`
+    );
+    await chmod(launcher, 0o755);
+    await rm(layout.currentLink, { force: true });
+    await symlink(`versions/${VERSION}`, layout.currentLink);
+  };
+  await install(options.serverEntry);
+
+  const server = (action: 'start' | 'stop' | 'status') =>
+    sh(`'${layout.currentLauncher}' ${action} --socket '${layout.socketPath}'`);
+
+  const ssh = await startSshServer(env);
+  await server('start');
+
+  return {
+    home,
+    env,
+    sh,
+    server,
+    install,
+    binDirectory,
+    connectConfig: ssh.connectConfig,
+    dropConnections: ssh.dropConnections,
+    log: () => readFile(`${layout.socketPath}.log`, 'utf8').catch(() => ''),
+    /** A repository with one commit on `main`. Returns its path. */
+    async addRepository(name: string): Promise<string> {
+      const directory = path.join(home, name);
+      await sh(
+        `git init -q '${directory}' && cd '${directory}' && echo hi > README.md && git add . && git commit -qm init`
+      );
+      return directory;
+    },
+    /** Puts an executable on the host's PATH. */
+    async addCommand(name: string, script: string): Promise<void> {
+      await writeFile(path.join(binDirectory, name), script);
+      await chmod(path.join(binDirectory, name), 0o755);
+    },
+    async dispose(): Promise<void> {
+      await ssh.close();
+      await server('stop').catch(() => {});
+      await sh('tmux kill-server').catch(() => {});
+      await sh(`for s in "$TMUX_TMPDIR"/tmux-*/*; do tmux -S "$s" kill-server; done`).catch(
+        () => {}
+      );
+      await rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    },
+  };
+}
+
+async function startSshServer(env: NodeJS.ProcessEnv) {
+  const hostKey = ssh2.utils.generateKeyPairSync('ed25519').private;
+  const clients = new Set<ssh2.Connection>();
+  const server = new ssh2.Server({ hostKeys: [hostKey] }, (client) => {
+    clients.add(client);
+    client.on('close', () => clients.delete(client));
+    client.on('error', () => {});
+    client.on('authentication', (context) => context.accept());
+    client.on('session', (accept) => {
+      accept().on('exec', (acceptExec, _reject, { command }) => {
+        const channel = acceptExec();
+        const child = spawn('/bin/sh', ['-c', command], { env, cwd: env['HOME'] });
+        channel.pipe(child.stdin);
+        child.stdin.on('error', () => {});
+        child.stdout.pipe(channel, { end: false });
+        child.stderr.pipe(channel.stderr, { end: false });
+        child.on('close', (code) => {
+          channel.exit(code ?? 1);
+          channel.end();
+        });
+      });
+    });
+    client.on('openssh.streamlocal', (accept, reject, { socketPath }) => {
+      const socket = net.connect(socketPath);
+      socket.once('error', () => reject());
+      socket.once('connect', () => {
+        const channel = accept();
+        socket.on('error', () => channel.destroy());
+        channel.on('error', () => socket.destroy());
+        socket.on('close', () => channel.end());
+        channel.on('close', () => socket.destroy());
+        channel.pipe(socket).pipe(channel);
+      });
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as net.AddressInfo;
+  const connectConfig: ConnectConfig = {
+    host: '127.0.0.1',
+    port,
+    username: 'tester',
+    password: 'unused',
+    readyTimeout: 10_000,
+  };
+  const dropConnections = () => {
+    for (const client of clients) client.end();
+  };
+  return {
+    connectConfig,
+    dropConnections,
+    close: () => {
+      dropConnections();
+      return new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
