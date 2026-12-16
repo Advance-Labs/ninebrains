@@ -7,6 +7,10 @@ import { linkConversationToTask } from './link-conversation-to-task';
  * "Link into a task" (spec §8) is a client registry annotation: it rewrites the row's
  * link columns and never touches host state.
  */
+const localCatalogs = {
+  forProject: async () => ({ success: true as const, data: null }),
+};
+
 describe('linkConversationToTask', () => {
   let fixture: Awaited<ReturnType<typeof openFixture>>;
 
@@ -47,7 +51,11 @@ describe('linkConversationToTask', () => {
     const { projectId, taskId } = seedProjectAndTask('a');
     seedOrphan('conv-1');
 
-    await linkConversationToTask(fixture.db, { conversationId: 'conv-1', projectId, taskId });
+    await linkConversationToTask(fixture.db, localCatalogs, {
+      conversationId: 'conv-1',
+      projectId,
+      taskId,
+    });
 
     expect(createConversationRegistry(fixture.db).getLive('conv-1')).toMatchObject({
       projectId,
@@ -59,9 +67,12 @@ describe('linkConversationToTask', () => {
     const first = seedProjectAndTask('a');
     const second = seedProjectAndTask('b');
     seedOrphan('conv-1');
-    await linkConversationToTask(fixture.db, { conversationId: 'conv-1', ...first });
+    await linkConversationToTask(fixture.db, localCatalogs, { conversationId: 'conv-1', ...first });
 
-    await linkConversationToTask(fixture.db, { conversationId: 'conv-1', ...second });
+    await linkConversationToTask(fixture.db, localCatalogs, {
+      conversationId: 'conv-1',
+      ...second,
+    });
 
     expect(createConversationRegistry(fixture.db).getLive('conv-1')).toMatchObject({
       projectId: second.projectId,
@@ -75,10 +86,14 @@ describe('linkConversationToTask', () => {
     seedOrphan('conv-1');
 
     await expect(
-      linkConversationToTask(fixture.db, { conversationId: 'conv-absent', projectId, taskId })
+      linkConversationToTask(fixture.db, localCatalogs, {
+        conversationId: 'conv-absent',
+        projectId,
+        taskId,
+      })
     ).rejects.toThrow('was not found');
     await expect(
-      linkConversationToTask(fixture.db, {
+      linkConversationToTask(fixture.db, localCatalogs, {
         conversationId: 'conv-1',
         projectId,
         taskId: other.taskId,

@@ -10,7 +10,11 @@ import {
 import { remote, type RemoteModel } from '@emdash/wire/state';
 import { makeObservable, observable, runInAction } from 'mobx';
 import { getGithubClient } from '@core/features/github/api/browser/client';
-import { projectsWireContract, type ProjectCreationProgress } from '@core/features/projects/api';
+import {
+  projectsWireContract,
+  type ProjectCreationProgress,
+  type ProjectRemovalScope,
+} from '@core/features/projects/api';
 import { getProjectsWireClient } from '@core/features/projects/api/browser/client';
 import {
   createRegisteredProject,
@@ -340,8 +344,23 @@ export class ProjectManagerStore {
     return this._hostAvailabilityRemotePromise;
   }
 
-  private _applyRegisteredProjectSnapshot(project: LocalProject | SshProject): void {
+  private _finishProjectCreation(
+    proposedId: string,
+    project: LocalProject | SshProject
+  ): { projectId: string } {
     this._applyProjectSnapshot(project);
+    if (project.id !== proposedId) {
+      // A shared host already had this project; show that one instead of the placeholder.
+      const current = getNavigation().currentRef;
+      this.removeUnregisteredProject(proposedId);
+      if (
+        current.viewId === 'project' &&
+        (current.params as { projectId?: string }).projectId === proposedId
+      ) {
+        getNavigation().navigate(projectViewDef({ projectId: project.id }));
+      }
+    }
+    return { projectId: project.id };
   }
 
   async createProject(
@@ -353,7 +372,7 @@ export class ProjectManagerStore {
     if (result.kind === 'existing') return result.projectId;
 
     const completion = await result.completion;
-    return completion.success ? result.projectId : undefined;
+    return completion.success ? completion.data.projectId : undefined;
   }
 
   async startProjectCreation(
@@ -468,8 +487,7 @@ export class ProjectManagerStore {
           if (data.initGitRepository) {
             await this._saveInitialGitHubAccountSetting(project.id, data.githubAccountId);
           }
-          this._applyRegisteredProjectSnapshot(project);
-          result = ok();
+          result = ok(this._finishProjectCreation(projectId, project));
           break;
         }
 
@@ -490,8 +508,7 @@ export class ProjectManagerStore {
             break;
           }
 
-          this._applyRegisteredProjectSnapshot(projectResult.data);
-          result = ok();
+          result = ok(this._finishProjectCreation(projectId, projectResult.data));
           break;
         }
 
@@ -535,8 +552,7 @@ export class ProjectManagerStore {
 
           const project = projectResult.data;
           await this._saveInitialGitHubAccountSetting(project.id, data.githubAccountId);
-          this._applyRegisteredProjectSnapshot(project);
-          result = ok();
+          result = ok(this._finishProjectCreation(projectId, project));
           break;
         }
       }
@@ -573,7 +589,7 @@ export class ProjectManagerStore {
     await context.get(taskManagerStoreToken).loadTasks();
   }
 
-  async deleteProject(projectId: string): Promise<void> {
+  async deleteProject(projectId: string, scope: ProjectRemovalScope = 'everyone'): Promise<void> {
     const snapshot = this.projects.get(projectId);
     const contextWasHydrating = snapshot?.context?.kind === 'hydrating';
     const taskIds = [
@@ -601,7 +617,7 @@ export class ProjectManagerStore {
       this._projectContextHydrations.delete(projectId);
     });
     try {
-      const result = await (await getProjectsWireClient()).delete({ projectId });
+      const result = await (await getProjectsWireClient()).delete({ projectId, scope });
       if (!result.success) throw new Error(result.error.message);
       for (const taskId of taskIds) {
         getNavigation().invalidateSubject(taskSubject({ taskId }));
@@ -615,6 +631,8 @@ export class ProjectManagerStore {
       if (snapshot?.context?.kind === 'available') {
         await snapshot.context.context.dispose();
       }
+      // Adding a hidden project again brings its view state back.
+      if (scope === 'this-computer') return;
       const mementos = getMementoClient();
       const subjects = [
         projectSubject({ projectId }),

@@ -93,6 +93,7 @@ const runtimes = {
 function dependencies(overrides: Partial<Parameters<typeof createConversation>[1]> = {}) {
   return {
     db: fakeDatabase() as never,
+    catalogs: { forProject: async () => ({ success: true as const, data: null }) },
     telemetry: { capture: vi.fn() },
     taskSessions: { getTask: vi.fn() },
     withCompensation: (async ({ action, compensate }) => {

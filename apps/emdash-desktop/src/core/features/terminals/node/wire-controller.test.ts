@@ -18,6 +18,7 @@ const identity = {
 const viewer = { viewerId: 'desktop-1', label: 'Windows PC' };
 const controllerDeps = {
   db: {} as never,
+  catalogs: { forProject: async () => ok(null) },
   logger: { warn: vi.fn() } as never,
   projects: { requireAttached: vi.fn(() => ok({} as never)) },
   settings: { get: vi.fn(async () => ({ defaultShell: 'default' })) } as never,

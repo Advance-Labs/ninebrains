@@ -247,7 +247,7 @@ export const AddProjectModal = observer(function AddProjectModal({
       void result.completion
         .then((completion) => {
           if (completion.success) {
-            void maybeShowProjectConfigImportPrompt(result.projectId);
+            void maybeShowProjectConfigImportPrompt(completion.data.projectId);
             return;
           }
           log.error(completion.error);

@@ -55,6 +55,7 @@ function makeService() {
   };
   const service = new TaskService({
     db,
+    catalogs: { modeForProject: async () => 'local' },
     projects,
     sessions,
     deletion: {},
@@ -66,7 +67,7 @@ describe('TaskService offline desktop mutations', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     operationMocks.deleteTask.mockResolvedValue(ok<void>());
-    operationMocks.archiveTask.mockResolvedValue(undefined);
+    operationMocks.archiveTask.mockResolvedValue(ok<void>());
   });
 
   it('deletes through the desktop operation when a retained session Host is unavailable', async () => {
@@ -96,6 +97,7 @@ describe('TaskService offline desktop mutations', () => {
 
     expect(operationMocks.archiveTask).toHaveBeenCalledWith(
       db,
+      expect.anything(),
       sessions,
       'project-1',
       'task-1',

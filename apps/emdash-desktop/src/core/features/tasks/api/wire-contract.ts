@@ -9,6 +9,7 @@ import {
 } from '@emdash/wire/rpc';
 import z from 'zod';
 import type { LinkedIssue } from '@core/primitives/linked-issues/api';
+import { sharedHostWriteErrorSchema } from '@core/primitives/shared-host/api';
 import {
   taskLifecycleStatuses,
   type ArchivedTaskCleanupResult,
@@ -89,32 +90,32 @@ export const tasksWireContract = defineContract({
       setStatus: mutation({
         input: z.object({ taskId: z.string(), status: taskLifecycleStatuses }),
         data: z.void(),
-        error: z.never(),
+        error: sharedHostWriteErrorSchema,
       }),
       setPinned: mutation({
         input: z.object({ taskId: z.string(), isPinned: z.boolean() }),
         data: z.void(),
-        error: z.never(),
+        error: sharedHostWriteErrorSchema,
       }),
       setLinkedIssue: mutation({
         input: z.object({ taskId: z.string(), issue: z.custom<LinkedIssue>().optional() }),
         data: z.void(),
-        error: z.never(),
+        error: sharedHostWriteErrorSchema,
       }),
       convertAutomation: mutation({
         input: taskIdInputSchema,
         data: z.custom<Task | null>(),
-        error: z.never(),
+        error: sharedHostWriteErrorSchema,
       }),
       archive: mutation({
         input: taskIdInputSchema,
         data: z.void(),
-        error: z.never(),
+        error: sharedHostWriteErrorSchema,
       }),
       restore: mutation({
         input: taskIdInputSchema,
         data: z.void(),
-        error: z.never(),
+        error: sharedHostWriteErrorSchema,
       }),
     },
   }),

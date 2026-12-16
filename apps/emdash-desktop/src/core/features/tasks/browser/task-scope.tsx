@@ -11,6 +11,7 @@ import {
 } from '@core/features/source-control/api/browser/git-action-handlers';
 import { getGitRepositoryStore } from '@core/features/source-control/api/browser/stores/source-control-selectors';
 import { getTaskGitCheckoutStore } from '@core/features/source-control/api/browser/stores/task-source-control-selectors';
+import { ReportedTaskError } from '@core/features/tasks/api/browser/stores/task-manager';
 import {
   getRegisteredTaskData,
   getTaskManagerStore,
@@ -407,7 +408,9 @@ const taskScopeImplementation = {
     execute: () => {
       void getTaskManagerStore(params.projectId)
         ?.archiveTask(params.taskId)
-        .catch(() => toast.error('Could not archive task'));
+        .catch((error: unknown) => {
+          if (!(error instanceof ReportedTaskError)) toast.error('Could not archive task');
+        });
     },
   }),
   'task.convertAutomation': (params) => ({

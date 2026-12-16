@@ -20,6 +20,7 @@ import {
 } from '@core/features/conversations/api/node/registry';
 import { mapConversationRowToConversation } from '@core/features/conversations/api/node/utils';
 import type { ConversationsRuntimeBroker } from '@core/features/conversations/api/runtime-adapter';
+import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import type { TaskSessionManager } from '@core/features/tasks/api/node/task-session-manager';
 import { type ConversationConfig } from '@core/primitives/conversations/api';
 import {
@@ -48,6 +49,7 @@ export async function createConversation(
   params: CreateConversationParams,
   dependencies: {
     db: ConversationCreateDb;
+    catalogs: Pick<SharedCatalogResolver, 'forProject'>;
     telemetry: Pick<TelemetryService, 'capture'>;
     taskSessions: Pick<TaskSessionManager, 'getTask'>;
     withCompensation: CompensationRunner;
@@ -86,6 +88,9 @@ export async function createConversation(
       'The workspace host is offline. Reconnect the machine to create new conversations.'
     );
   }
+
+  const catalog = await dependencies.catalogs.forProject(params.projectId);
+  if (!catalog.success) throw new Error(catalog.error.message);
 
   const conversationType = params.type ?? 'pty';
 
@@ -130,7 +135,23 @@ export async function createConversation(
   if (!registered.success) {
     throw new Error(`createConversation: host index registration failed: ${registered.message}`);
   }
-  const compensateHostRecord = () => compensateHostConversationRecord(runtimes, identity.host, id);
+  const removeHostRecord = () => compensateHostConversationRecord(runtimes, identity.host, id);
+  if (catalog.data) {
+    const linked = await catalog.data.linkConversation({
+      conversationId: id,
+      projectId: params.projectId,
+      taskId: params.taskId,
+      isInitialConversation: params.isInitialConversation ?? false,
+    });
+    if (!linked.success) {
+      await removeHostRecord();
+      throw new Error(linked.error.message);
+    }
+  }
+  const compensateHostRecord = async () => {
+    await catalog.data?.remove('conversation-link', id);
+    await removeHostRecord();
+  };
 
   // The registry only touches the query-builder subset that ConversationCreateDb carries.
   const registry = createConversationRegistry(database as unknown as AppDb);

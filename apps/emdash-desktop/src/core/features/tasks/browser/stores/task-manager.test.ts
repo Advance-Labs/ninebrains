@@ -1,4 +1,4 @@
-import { ok } from '@emdash/shared';
+import { err, ok } from '@emdash/shared';
 import { LiveJobFailedError } from '@emdash/wire/live';
 import { cell } from '@emdash/wire/state';
 import { expose } from '@emdash/wire/state';
@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   invalidateSubject: vi.fn(),
   navigate: vi.fn(),
   teardownTask: vi.fn(),
+  toastError: vi.fn(),
 }));
 
 let taskListState: ReturnType<typeof cell<TaskListData>>;
@@ -89,7 +90,7 @@ vi.mock('@core/features/projects/api/browser/stores/project-selectors', () => ({
 }));
 
 vi.mock('@emdash/ui/react/primitives', () => ({
-  toast: Object.assign(vi.fn(), { error: vi.fn() }),
+  toast: Object.assign(vi.fn(), { error: mocks.toastError }),
 }));
 
 function makeTask(overrides: Partial<Task> = {}): Task {
@@ -157,7 +158,8 @@ function createTaskWire() {
     {
       mutations: {
         async archive(context) {
-          mocks.archiveMutation(context.input);
+          const refused = mocks.archiveMutation(context.input);
+          if (refused) return refused;
           const revision = taskListState.update(
             (previous) => ({
               tasks: previous.tasks.map((task) =>
@@ -221,6 +223,26 @@ describe('TaskManagerStore lifecycle', () => {
     expect(store.state).toBe('unprovisioned');
     expect(store.workspaceId).toBeNull();
     expect(mocks.navigate).toHaveBeenCalledWith(projectViewDef({ projectId: 'project-1' }));
+    manager.dispose();
+  });
+
+  it('puts the task back and says why when its shared host is offline', async () => {
+    mocks.archiveMutation.mockReturnValueOnce(
+      err({ type: 'shared-host-unreachable', message: 'Zephyr is offline.' })
+    );
+    const manager = makeTaskManager();
+    const task = makeTask();
+    taskListState.set({ tasks: [task] });
+    await manager.loadTasks();
+
+    await expect(manager.archiveTask(task.id)).rejects.toThrow('Zephyr is offline.');
+
+    const data = manager.tasks.get(task.id)?.data as Task | undefined;
+    expect(data?.archivedAt).toBeUndefined();
+    expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith('The task was not changed', {
+      description: 'Zephyr is offline.',
+    });
+    expect(mocks.navigate).not.toHaveBeenCalled();
     manager.dispose();
   });
 

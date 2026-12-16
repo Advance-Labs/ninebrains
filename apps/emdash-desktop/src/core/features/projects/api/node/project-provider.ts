@@ -79,6 +79,8 @@ export type ProjectProviderTransport = {
   readonly workspaceRegistry: WorkspaceRegistryRuntimeClient;
   /** Per-project repo-facts cache (spec: github-git-settings §2). */
   readonly repoFacts: RepoFactsSource;
+  /** True when closing the project must leave its sessions running whatever its tmux setting. */
+  readonly keepsSessionsOnClose: () => Promise<boolean>;
 };
 
 export class ProjectProvider implements Disposable {
@@ -101,6 +103,7 @@ export class ProjectProvider implements Disposable {
 
   private readonly _resolveProjectPath: (relativePath: string) => string;
   private readonly _configPathForDirectory: (directoryPath: string) => string;
+  private readonly keepsSessionsOnClose: () => Promise<boolean>;
   private releasePromise: Promise<void> | undefined;
   private disposePromise: Promise<void> | undefined;
 
@@ -123,6 +126,7 @@ export class ProjectProvider implements Disposable {
     this.settings = transport.settings;
     this.workspaceRegistry = transport.workspaceRegistry;
     this.repoFacts = transport.repoFacts;
+    this.keepsSessionsOnClose = transport.keepsSessionsOnClose;
     this.files = transport.files;
     this.projectConfigPath = transport.projectConfigPath;
     this._resolveProjectPath = transport.resolveProjectPath;
@@ -185,8 +189,9 @@ export class ProjectProvider implements Disposable {
     this.disposePromise ??= (async () => {
       try {
         this.gitRepositoryFetchService.stop();
-        const tmux = await this.settings.resolveTmux();
-        const mode = tmux.value ? 'detach' : 'terminate';
+        const keep =
+          (await this.keepsSessionsOnClose()) || (await this.settings.resolveTmux()).value;
+        const mode = keep ? 'detach' : 'terminate';
         await this.taskSessions.teardownAllForProject(this.projectId, mode);
         await previewServerService.stopForProject(this.projectId);
       } finally {

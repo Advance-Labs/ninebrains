@@ -23,6 +23,10 @@ import {
 } from '@core/features/projects/api';
 import type { ProjectAttachmentManager } from '@core/features/projects/api/node/project-attachment-manager';
 import type { ProjectProvider } from '@core/features/projects/api/node/project-provider';
+import type {
+  SharedCatalogResolver,
+  SharedHostCatalog,
+} from '@core/features/projects/api/node/shared-catalog';
 import { mapTaskRowToTask } from '@core/features/tasks/api/node/utils/utils';
 import type { WorkspacePlacementResolver } from '@core/features/workspaces/api/node/placement/workspace-placement-resolver';
 import { resolveProjectWorkspaceTarget } from '@core/features/workspaces/api/node/project-workspace-target';
@@ -57,6 +61,7 @@ import type {
   TaskRow,
   WorkspaceInsert,
 } from '@core/services/app-db/node/schema';
+import { rememberUnpublishedWorkspace } from '../workspace-link-publisher';
 
 type ConvInsert = ConversationInsert;
 
@@ -341,29 +346,39 @@ export function commitCreateTask(
   prepared: PreparedCreateTask,
   tx: DrizzleTx,
   registry: WorkspaceRegistry,
-  conversationRegistry: ConversationRegistry
+  conversationRegistry: ConversationRegistry,
+  options: { shared: boolean } = { shared: false }
 ): { taskRow: TaskRow; convRow: ConversationRow | undefined } {
   const { params, initialStatus, workspaceId, newWorkspaceValues, convInsert } = prepared;
 
-  const [taskRow] = tx
-    .insert(tasks)
-    .values({
-      id: params.id,
-      projectId: params.projectId,
-      name: params.taskConfig.name,
-      status: initialStatus,
-      workspaceId,
-      linkedIssue: params.taskConfig.linkedIssue ?? null,
-      type: 'task',
-      updatedAt: sql`CURRENT_TIMESTAMP`,
-      statusChangedAt: sql`CURRENT_TIMESTAMP`,
-      lastInteractedAt: sql`CURRENT_TIMESTAMP`,
-    })
+  const insert = tx.insert(tasks).values({
+    id: params.id,
+    projectId: params.projectId,
+    name: params.taskConfig.name,
+    status: initialStatus,
+    workspaceId,
+    linkedIssue: params.taskConfig.linkedIssue ?? null,
+    type: 'task',
+    updatedAt: sql`CURRENT_TIMESTAMP`,
+    statusChangedAt: sql`CURRENT_TIMESTAMP`,
+    lastInteractedAt: sql`CURRENT_TIMESTAMP`,
+  });
+  // The host's copy of a shared task can be mirrored here before this insert runs. It does not
+  // know the worktree yet, so add that.
+  const [taskRow] = (
+    options.shared
+      ? insert.onConflictDoUpdate({
+          target: tasks.id,
+          set: { workspaceId, lastInteractedAt: sql`CURRENT_TIMESTAMP` },
+        })
+      : insert
+  )
     .returning()
     .all();
 
   if (newWorkspaceValues) {
     registry.recordCreationIntent(newWorkspaceValues, tx);
+    if (options.shared) rememberUnpublishedWorkspace(tx, params.id);
   }
 
   let convRow: ConversationRow | undefined;
@@ -417,8 +432,11 @@ export async function createTask(
   placement: Pick<WorkspacePlacementResolver, 'resolveWorktreeRoot'>,
   runtimes: ConversationsRuntimeBroker,
   creations: WorkspaceCreations,
+  catalogs: Pick<SharedCatalogResolver, 'forProject'>,
   params: CreateTaskParams
 ): Promise<Result<CreateTaskSuccess, CreateTaskError>> {
+  const catalog = await catalogs.forProject(params.projectId);
+  if (!catalog.success) return catalog;
   const prepared = await prepareCreateTask(db, projects, placement, params);
   if (!prepared.success) return prepared;
 
@@ -434,15 +452,32 @@ export async function createTask(
     }
   }
 
+  if (catalog.data) {
+    const shared = await catalog.data.createTask(catalogTask(prepared.data));
+    if (!shared.success) {
+      if (hostInput) {
+        await compensateHostConversationRecord(
+          runtimes,
+          prepared.data.host,
+          hostInput.conversationId
+        );
+      }
+      return shared;
+    }
+  }
+
   let taskRow!: TaskRow;
   let convRow: ConversationRow | undefined;
   const registry = createWorkspaceRegistry(db);
   const conversationRegistry = createConversationRegistry(db);
   try {
     db.transaction((tx) => {
-      ({ taskRow, convRow } = commitCreateTask(prepared.data, tx, registry, conversationRegistry));
+      ({ taskRow, convRow } = commitCreateTask(prepared.data, tx, registry, conversationRegistry, {
+        shared: catalog.data !== null,
+      }));
     });
   } catch (error) {
+    if (catalog.data) await catalog.data.remove('task', params.id);
     if (hostInput) {
       await compensateHostConversationRecord(
         runtimes,
@@ -465,6 +500,36 @@ export async function createTask(
   }
 
   return ok(finalizeCreateTask(prepared.data, taskRow, convRow));
+}
+
+function catalogTask(prepared: PreparedCreateTask): Parameters<SharedHostCatalog['createTask']>[0] {
+  const { params, initialStatus, workspaceId, newWorkspaceValues, convInsert } = prepared;
+  const now = Date.now();
+  return {
+    id: params.id,
+    createdAt: now,
+    projectId: params.projectId,
+    name: params.taskConfig.name,
+    status: initialStatus,
+    statusChangedAt: now,
+    isPinned: false,
+    archivedAt: null,
+    linkedIssue: params.taskConfig.linkedIssue ?? null,
+    // A new worktree does not exist yet; WorkspaceLinkPublisher sends its id once it does.
+    workspaceId: newWorkspaceValues ? null : workspaceId,
+    type: 'task',
+    automationRunId: null,
+    conversationLinks: convInsert
+      ? [
+          {
+            conversationId: convInsert.id,
+            projectId: params.projectId,
+            taskId: params.id,
+            isInitialConversation: true,
+          },
+        ]
+      : [],
+  };
 }
 
 function projectUnavailable(

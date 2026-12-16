@@ -26,6 +26,7 @@ import {
 } from '@emdash/wire/rpc';
 import { z } from 'zod';
 import { projectAttachmentErrorSchema } from '@core/features/projects/api/attachments';
+import { sharedHostWriteErrorSchema } from '@core/primitives/shared-host/api';
 
 export const terminalRecordSchema = z.object({
   id: z.string(),
@@ -114,6 +115,7 @@ export const terminalSliceErrorSchema = z.union([
   runtimeResolveErrorSchema,
   terminalErrorSchema,
   terminalSliceContextErrorSchema,
+  sharedHostWriteErrorSchema,
 ]);
 
 export const terminalsDomain = 'terminals' as const;

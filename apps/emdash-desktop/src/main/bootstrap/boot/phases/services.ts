@@ -4,6 +4,7 @@ import {
   LOCAL_HOST_REF,
   type HostRef,
 } from '@emdash/core/primitives/host/api';
+import { runtimeResolveErrorAsError } from '@emdash/core/services/runtime-broker/api';
 import { integrationPluginRegistry } from '@emdash/plugins/integrations';
 import { err, ok, secret } from '@emdash/shared';
 import { runWithTimeout } from '@emdash/shared/scheduling';
@@ -68,6 +69,10 @@ import type { ProjectAttachmentManager } from '@core/features/projects/api/node/
 import { projectEvents } from '@core/features/projects/api/node/project-events';
 import { loadStoredGitSettings } from '@core/features/projects/api/node/settings/effective-settings';
 import { ProjectSettingsService } from '@core/features/projects/api/node/settings/project-settings-service';
+import {
+  createSharedCatalogResolver,
+  type SharedCatalogResolver,
+} from '@core/features/projects/api/node/shared-catalog';
 import type { ProjectDeletionDependencies } from '@core/features/projects/node/operations/deleteProject';
 import {
   getProjectById,
@@ -81,6 +86,7 @@ import { TaskService } from '@core/features/tasks/api/node/task-service';
 import type { TaskSessionCleanup } from '@core/features/tasks/api/node/task-session-cleanup';
 import { TaskSessionLaunchContextResolver } from '@core/features/tasks/api/node/task-session-launch-context';
 import { TaskSessionManager } from '@core/features/tasks/api/node/task-session-manager';
+import { WorkspaceLinkPublisher } from '@core/features/tasks/node/workspace-link-publisher';
 import { installAutomationTelemetry } from '@core/features/telemetry/node/automation-telemetry';
 import { installTaskTelemetry } from '@core/features/telemetry/node/task-telemetry';
 import { desktopHostEvents } from '@core/features/workbench/node/event-host';
@@ -179,6 +185,7 @@ export type ServicesBundle = {
   readonly issueProviders: ReturnType<typeof createIssueProviderRegistry>;
   readonly ninebrains: NinebrainsServices;
   readonly hostIsReachable: HostReachabilityProbe;
+  readonly catalogs: SharedCatalogResolver;
   readonly hostAttachments: HostAttachmentRegistry;
   readonly hostCatalog: HostCatalog;
   readonly notifications: ReturnType<typeof createNotificationService>;
@@ -207,8 +214,6 @@ export async function bootServices(
   const { clients, broker: runtimes } = desktopRuntimes;
   const getMementosRuntimeClient = async () => clients.mementos;
   const getPullRequestsRuntimeClient = async () => clients.pullRequests;
-  const getTerminalsRuntimeClient = async () => clients.terminals;
-  const getTuiAgentsRuntimeClient = async () => clients.tuiAgents;
   previewServerService.attachSshRuntime({
     getConnectionState: (connectionId) =>
       infrastructure.ssh.manager.getConnectionState(connectionId),
@@ -272,8 +277,25 @@ export async function bootServices(
     stopPreviewServers: (projectId, workspaceId) =>
       previewServerService.stopForWorkspace(projectId, workspaceId),
   });
+  // Mirrors shared hosts' catalogs. Shared records change through `catalogs`.
+  const hostCatalog = new HostCatalogService({
+    db,
+    hosts: infrastructure.hosts,
+    scope: appScope,
+    sessions: {
+      releaseTask: (taskId) => taskSessionManager.teardownTask(taskId, 'detach'),
+      releaseProject: (projectId) => taskSessionManager.teardownAllForProject(projectId, 'detach'),
+    },
+    getProject: (projectId) => getProjectById(db, projectId),
+    getViewStateClient: getMementosRuntimeClient,
+    onError: (context, error) => log.warn(context, { error: String(error) }),
+  });
+  const catalogs = createSharedCatalogResolver({ db, gateway: hostCatalog.gateway });
+  const workspaceLinks = new WorkspaceLinkPublisher({ db, catalogs });
+  appScope.add(workspaceLinks.start());
   const taskSessionManager = new TaskSessionManager({
     db,
+    catalogs,
     runtimes,
     workspaceIdentity,
     deactivateWorkspaceParticipants: (identity) =>
@@ -294,6 +316,7 @@ export async function bootServices(
   };
   const projectAttachmentAdapter = createProjectAttachmentAdapter({
     db,
+    catalogs,
     taskSessions: taskSessionManager,
     createGitRepository: (client, repository, resolveEffectiveSettings) =>
       new GitRepositoryService(client, repository, resolveEffectiveSettings),
@@ -371,28 +394,22 @@ export async function bootServices(
       },
       tuiConversationDependencies
     );
-  // Mirrors shared hosts' catalogs. Inject `hostCatalog.gateway` where shared records change.
-  const hostCatalog = new HostCatalogService({
-    db,
-    hosts: infrastructure.hosts,
-    scope: appScope,
-    sessions: {
-      releaseTask: (taskId) => taskSessionManager.teardownTask(taskId, 'detach'),
-      releaseProject: (projectId) => taskSessionManager.teardownAllForProject(projectId, 'detach'),
-    },
-    getProject: (projectId) => getProjectById(db, projectId),
-    getViewStateClient: getMementosRuntimeClient,
-    onError: (context, error) => log.warn(context, { error: String(error) }),
-  });
   const workspaceCreations = new WorkspaceCreations();
+  // A shared host runs its own sessions; every other task's run in this app's workers.
+  const sessionClientsFor = async (host: HostRef) => {
+    if ((await catalogs.modeForHost(host)) !== 'shared') return clients;
+    const runtime = await runtimes.client(host);
+    if (!runtime.success) throw runtimeResolveErrorAsError(runtime.error);
+    return runtime.data;
+  };
   const sessionCleanupDependencies: SessionCleanupDependencies = {
-    getAcpRuntimeClient: async () => clients.acp,
+    getAcpRuntimeClient: async (host) => (await sessionClientsFor(host)).acp,
     getProjectTerminals: (projectId: string) => {
       const attached = projectManager.requireAttached(projectId);
       return attached.success ? attached.data.terminals : undefined;
     },
-    getTerminalsRuntimeClient,
-    getTuiAgentsRuntimeClient,
+    getTerminalsRuntimeClient: async (host) => (await sessionClientsFor(host)).terminals,
+    getTuiAgentsRuntimeClient: async (host) => (await sessionClientsFor(host)).tuiAgents,
   };
   const lifecycleSessions: TaskSessionCleanup = {
     resolve: (database, scope, context) =>
@@ -407,6 +424,8 @@ export async function bootServices(
   const hostIsReachable = createHostReachabilityProbe(infrastructure.ssh.manager);
   const taskService = new TaskService({
     db,
+    catalogs,
+    workspaceLinks,
     projects: projectManager,
     sessions: taskSessionManager,
     workspacePlacement,
@@ -420,6 +439,7 @@ export async function bootServices(
     // the workspace removal verbs and the reconcile-sweep tombstones.
     deletion: {
       db,
+      catalogs,
       runtimes,
       sessionCleanup: lifecycleSessions,
       getMementosRuntimeClient,
@@ -445,6 +465,7 @@ export async function bootServices(
       create: (params) =>
         createConversation(params, {
           db,
+          catalogs,
           telemetry: telemetryService,
           taskSessions: taskSessionManager,
           withCompensation,
@@ -747,6 +768,7 @@ export async function bootServices(
   // the workspace removal verbs; nothing submits to the operations kernel.
   const projectDeletion: ProjectDeletionDependencies = {
     db,
+    catalogs,
     runtimes,
     automations: automationsService,
     getMementosRuntimeClient,
@@ -916,6 +938,7 @@ export async function bootServices(
     hostIsReachable,
     hostAttachments,
     hostCatalog,
+    catalogs,
     issueProviders,
     ninebrains,
     notifications: notificationService,

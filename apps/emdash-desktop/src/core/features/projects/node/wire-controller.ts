@@ -28,7 +28,6 @@ import {
   createProjectFromRemote,
   unknownToProjectCreationError,
 } from './operations/create-project-from-remote';
-import { deleteProject } from './operations/deleteProject';
 
 type CreationKey = { projectId: string };
 type ContractDefinitionsOf<TContract> = TContract extends Contract<infer Defs> ? Defs : never;
@@ -66,6 +65,7 @@ export function createProjectsWireController(
       ensureDefaultRepositoriesRoot: (host) =>
         projectOperations.ensureDefaultRepositoriesRoot(hostRefForProjectHost(host)),
       deleteProject: ({ projectId }) => projectOperations.deleteProject(projectId),
+      getProjectRemovalMode: ({ projectId }) => projectOperations.getProjectRemovalMode(projectId),
       getProjectSettingsPage: ({ projectId }) =>
         projectOperations.getProjectSettingsPage(projectId),
       updateProjectSettings: ({ projectId, patch }) =>
@@ -103,7 +103,10 @@ export function createProjectsWireController(
       // Plain deletion (no kernel submit); the contract's mutation-result shape stays
       // for wire compatibility, with no operation id to report.
       delete: async (input) => {
-        const result = await deleteProject(dependencies.projectDeletion, input.projectId);
+        const result = await projectOperations.removeProject(
+          input.projectId,
+          input.scope ?? 'everyone'
+        );
         return result.success ? ok({}) : err(result.error);
       },
     },

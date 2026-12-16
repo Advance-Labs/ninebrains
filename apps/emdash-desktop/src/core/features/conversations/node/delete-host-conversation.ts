@@ -1,6 +1,7 @@
 import { conversationEvents } from '@core/features/conversations/api/node/conversation-events';
 import type { ConversationRemovalBroker } from '@core/features/conversations/api/node/operations/conversation-removal';
 import { createConversationRegistry } from '@core/features/conversations/api/node/registry';
+import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import type { TelemetryService } from '@core/primitives/telemetry/api/telemetry';
 import type { AppDb } from '@core/services/app-db/node/db';
 import { appDbPokes } from '@core/services/app-db/node/pokes';
@@ -15,6 +16,7 @@ import { removeConversationOrTombstone } from './remove-conversation';
 export async function deleteHostConversation(
   db: AppDb,
   runtimes: ConversationRemovalBroker,
+  catalogs: Pick<SharedCatalogResolver, 'forProject'>,
   conversationId: string,
   telemetry: Pick<TelemetryService, 'capture'>
 ): Promise<void> {
@@ -22,7 +24,7 @@ export async function deleteHostConversation(
   // Idempotent toward the caller: an absent row is a no-op.
   if (!row) return;
 
-  await removeConversationOrTombstone(db, runtimes, row);
+  await removeConversationOrTombstone(db, runtimes, catalogs, row);
 
   conversationEvents._emit('conversation:deleted', conversationId);
   appDbPokes.conversations.poke({

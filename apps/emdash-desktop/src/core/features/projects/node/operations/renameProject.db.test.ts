@@ -6,6 +6,8 @@ import { appDbPokes } from '@core/services/app-db/node/pokes';
 import { projects } from '@core/services/app-db/node/schema';
 import { renameProject } from './renameProject';
 
+const catalogs = { forProject: async () => ({ success: true as const, data: null }) };
+
 describe('renameProject', () => {
   let fixture: Awaited<ReturnType<typeof openFixture>>;
 
@@ -26,7 +28,7 @@ describe('renameProject', () => {
     const poke = vi.spyOn(appDbPokes.projects, 'poke');
     const emit = vi.spyOn(projectEvents, '_emit');
 
-    await renameProject(fixture.db, 'project', '  New name  ');
+    await renameProject(fixture.db, catalogs, 'project', '  New name  ');
 
     const [row] = await fixture.db.select().from(projects).where(eq(projects.id, 'project'));
     expect(row?.name).toBe('New name');
@@ -42,7 +44,7 @@ describe('renameProject', () => {
     const poke = vi.spyOn(appDbPokes.projects, 'poke');
     const emit = vi.spyOn(projectEvents, '_emit');
 
-    await expect(renameProject(fixture.db, 'project', '   ')).rejects.toThrow(
+    await expect(renameProject(fixture.db, catalogs, 'project', '   ')).rejects.toThrow(
       'Project name cannot be empty'
     );
 
@@ -58,10 +60,10 @@ describe('renameProject', () => {
       .set({ deletedAt: '2026-01-02T00:00:00.000Z' })
       .where(eq(projects.id, 'other'));
 
-    await expect(renameProject(fixture.db, 'missing', 'Name')).rejects.toThrow(
+    await expect(renameProject(fixture.db, catalogs, 'missing', 'Name')).rejects.toThrow(
       'Project missing not found'
     );
-    await expect(renameProject(fixture.db, 'other', 'Name')).rejects.toThrow(
+    await expect(renameProject(fixture.db, catalogs, 'other', 'Name')).rejects.toThrow(
       'Project other not found'
     );
   });

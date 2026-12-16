@@ -9,6 +9,7 @@ import {
   liveConversations,
 } from '@core/features/conversations/api/node/registry';
 import { projectIsBeingDeleted } from '@core/features/projects/api/node/project-deletion';
+import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import {
   killTaskSessions,
   type TaskSessionCleanup,
@@ -17,6 +18,7 @@ import { taskSubject } from '@core/features/tasks/contributions/subject';
 import { operationHostRef } from '@core/features/workspaces/api/node/operation-host-ref';
 import {
   deleteWorkspaceThroughRegistry,
+  isOwnedWorktree,
   type WorkspaceRemovalBroker,
 } from '@core/features/workspaces/api/node/operations/workspace-removal';
 import {
@@ -63,6 +65,7 @@ export type TaskDeletionResult = Result<void, MutationError>;
 
 export type TaskDeletionDependencies = {
   db: AppDb;
+  catalogs: Pick<SharedCatalogResolver, 'forProject'>;
   runtimes: WorkspaceRemovalBroker;
   sessionCleanup: TaskSessionCleanup;
   getMementosRuntimeClient(): Promise<MementosRuntimeClient>;
@@ -89,6 +92,10 @@ export async function deleteTask(
   if (projectIsBeingDeleted(db, task.projectId)) {
     return err({ type: 'project-deleting', message: 'Project is being deleted.' });
   }
+  // Ownership first: an offline shared host refuses before any session or file is touched.
+  const catalog = await dependencies.catalogs.forProject(task.projectId);
+  if (!catalog.success) return catalog;
+  const shared = catalog.data !== null;
   const workspace = task.workspaceId
     ? createWorkspaceRegistry(db).getLive(task.workspaceId)
     : undefined;
@@ -129,7 +136,36 @@ export async function deleteTask(
     },
   });
 
+  // Artifact destruction is a capability derived from durable provenance, never from
+  // the caller's boolean alone. Directory/repository workspaces and scanner-adopted
+  // worktrees detach with the task; Emdash did not create an artifact it may destroy.
+  const removeWorktree = async () => {
+    if (
+      !workspace ||
+      workspaceShared ||
+      !isOwnedWorktree(workspace, shared) ||
+      input.deleteWorktree === false
+    ) {
+      return;
+    }
+    await deleteWorkspaceThroughRegistry(db, dependencies.runtimes, workspace.id, {
+      deleteBranch: input.deleteBranch ?? false,
+      ...(shared && { exceptTaskId: task.id }),
+    });
+    if (workspace.path && workspaceIsUntracked(db, workspace.id)) {
+      const removed = hostFileRefFromNativePath(workspace.path, sshConnectionIdOf(host));
+      await dependencies.evictFileSearchRoot(removed.path, removed.host);
+    }
+  };
+
   await killTaskSessions(dependencies, task, host, workspace?.path ?? undefined);
+  if (catalog.data) {
+    // Other computers drop the task once its catalog record goes, so do the host work before
+    // that. If the record cannot be removed, the local task stays and deleting can be retried.
+    await removeWorktree();
+    const removed = await catalog.data.remove('task', task.id);
+    if (!removed.success) return removed;
+  }
   const tombstonedConversations = purgeTaskDesktopRows(db, task, taskConversations, {
     deleteConversations,
     createdAt,
@@ -140,27 +176,10 @@ export async function deleteTask(
   // tombstones converge now when the host is up; otherwise the reconnect sweep owns them.
   if (tombstonedConversations > 0) reconcileSweepTriggers.poke(host);
 
-  // Artifact destruction is a capability derived from durable provenance, never from
-  // the caller's boolean alone. Directory/repository workspaces and scanner-adopted
-  // worktrees detach with the task; Emdash did not create an artifact it may destroy.
-  const canDeleteOwnedWorktree = workspace?.kind === 'worktree' && workspace.config !== null;
   // The host-artifact half, after the desktop rows committed: the verb call is
   // fail-fast and best-effort here — a failure leaves the workspace row live for a
   // later explicit removal from the workspaces surface.
-  if (
-    task.workspaceId &&
-    !workspaceShared &&
-    canDeleteOwnedWorktree &&
-    input.deleteWorktree !== false
-  ) {
-    await deleteWorkspaceThroughRegistry(db, dependencies.runtimes, task.workspaceId, {
-      deleteBranch: input.deleteBranch ?? false,
-    });
-    if (workspace?.path && workspaceIsUntracked(db, workspace.id)) {
-      const removed = hostFileRefFromNativePath(workspace.path, sshConnectionIdOf(host));
-      await dependencies.evictFileSearchRoot(removed.path, removed.host);
-    }
-  }
+  if (!shared) await removeWorktree();
 
   await purgeTaskLocalState(dependencies, task);
   return ok(undefined);
