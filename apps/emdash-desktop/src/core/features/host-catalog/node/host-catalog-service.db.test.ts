@@ -386,6 +386,50 @@ describe('HostCatalogService', () => {
       expect(h.ids('tasks')).toEqual([]);
     });
 
+    it('applies other deletions when a project here has lost its repository', async () => {
+      for (const id of ['broken', 'p1']) {
+        h.addProject(id);
+        h.addTask(`${id}-task`, id);
+        h.addTerminal(`${id}-shell`, `${id}-task`, id);
+        h.addConversation(`${id}-chat`, `${id}-task`, id);
+      }
+      await h.service.attachHost(HOST);
+      const batches = countBatches();
+      const children = () => [
+        h.row('tasks', 'broken-task')?.project_id,
+        h.row('terminals', 'broken-shell')?.task_id,
+        h.row('conversations', 'broken-chat')?.task_id,
+      ];
+      const before = children();
+
+      // The host lost `broken` without deleting it, and we cannot offer it without a repository.
+      h.service.detachHost(HOST);
+      h.run(`UPDATE projects SET repository_workspace_id = NULL WHERE id = 'broken'`);
+      h.runtime.forget('broken');
+      h.runtime.remove({ kind: 'task', id: 'p1-task' });
+      await h.service.attachHost(HOST);
+
+      expect(h.ids('tasks')).toEqual(['broken-task']);
+      expect(h.ids('projects')).toEqual(['broken', 'p1']);
+      expect(children()).toEqual(before);
+      expect(batches).toEqual([{ projects: ['p1'], tasks: ['p1-task'], terminals: ['p1-shell'] }]);
+      expect(h.errors).toEqual([]);
+    });
+
+    it('asks about children of a project the host still has, without offering the project', async () => {
+      h.addProject('p1');
+      h.addTask('t1', 'p1');
+      await h.service.attachHost(HOST);
+      h.service.detachHost(HOST);
+      h.run(`UPDATE projects SET repository_workspace_id = NULL WHERE id = 'p1'`);
+      h.runtime.remove({ kind: 'task', id: 't1' });
+      await h.service.attachHost(HOST);
+
+      await eventually(() => expect(h.ids('tasks')).toEqual([]));
+      expect(h.ids('projects')).toEqual(['p1']);
+      expect(h.errors).toEqual([]);
+    });
+
     it('shows a shared project again when the app stopped before the host deleted it', async () => {
       h.addProject('crashed');
       h.addTask('t1', 'crashed');

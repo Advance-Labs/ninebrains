@@ -31,7 +31,8 @@ rejection of spec/status convergence and ADR 0002's single-writer rule both stan
   `hostId` matches, the first import has finished, and the host confirms the deletion. This extends
   ADR 0001's positive-assertion rule. The confirmation is an `importBatch` of the missing rows: the
   host lists those it has a tombstone for and takes back the rest, so a catalog restored from an
-  older backup regains what it lost instead of deleting it everywhere.
+  older backup regains what it lost instead of deleting it everywhere. Deletions made after that
+  backup come back, on every desktop, because their tombstones are lost with the rest.
 - Applying a remote deletion never performs a host action. Only the desktop where the user
   confirmed the deletion does.
 - Hosts without the catalog keep today's behavior, gated on `agreedMinor`.

@@ -420,7 +420,7 @@ export class HostCatalogService implements HostCatalog {
       (kind, id) => answered.has(`${kind}:${id}`) || writes.isHeld(kind, id, 'remove')
     );
     if (Object.values(missing).every((ids) => ids.size === 0)) return nothing;
-    const batch = buildMissingBatch(db, connectionId, missing, seen.project);
+    const batch = buildMissingBatch(db, connectionId, missing, seen.project, snapshot.projects);
     // Nothing we still have: the next apply only forgets them.
     if (Object.values(batch).every((records) => records.length === 0)) return nothing;
     return this.offer(attachment, batch, (tx, { merged }) => {

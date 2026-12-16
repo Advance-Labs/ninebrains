@@ -1,4 +1,4 @@
-import type { ImportBatchInput } from '@emdash/core/runtimes/catalog/api';
+import type { CatalogSnapshot, ImportBatchInput } from '@emdash/core/runtimes/catalog/api';
 import { and, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import {
   conversationRegistryTable as conversations,
@@ -17,14 +17,16 @@ const UNNAMED = 'Untitled';
 
 /**
  * Everything this computer knows about one host's projects, in catalog form. Every child names a
- * parent in the same batch, because the host refuses a batch with an unknown parent. Hidden
+ * parent that is in the same batch or in `onHost`, because one unknown parent makes the host refuse
+ * the whole batch. Hidden
  * projects are included; rows already being deleted are not. A project whose repository is not
  * tracked here is only included when it is in `alsoProjects`.
  */
 export function buildImportBatch(
   db: AppDb,
   connectionId: string,
-  alsoProjects: ReadonlySet<string> = new Set()
+  alsoProjects: ReadonlySet<string> = new Set(),
+  onHost: CatalogSnapshot['projects'] = {}
 ): ImportBatchInput {
   const hidden = readHiddenProjectIds(db);
   const projectRows = db
@@ -43,7 +45,9 @@ export function buildImportBatch(
     )
     .all()
     .map((row) => row.project)
-    .filter((project) => project.deletedAt === null || hidden.has(project.id));
+    .filter((project) => project.deletedAt === null || hidden.has(project.id))
+    // Without a repository the project itself cannot be sent, so its children need the host's copy.
+    .filter((project) => project.repositoryWorkspaceId || Object.hasOwn(onHost, project.id));
   const projectIds = projectRows.map((project) => project.id);
   const taskRows = db
     .select()
@@ -133,14 +137,16 @@ export function buildImportBatch(
 /**
  * The rows we have for these records, with the parents the host needs to accept them. Sent to a
  * host that no longer shows them: it names the ones it deleted and takes back the ones it lost.
+ * Rows that cannot be sent are left out, so nothing confirms their deletion and they stay here.
  */
 export function buildMissingBatch(
   db: AppDb,
   connectionId: string,
   missing: SeenRecords,
-  seenProjects: ReadonlySet<string>
+  seenProjects: ReadonlySet<string>,
+  onHost: CatalogSnapshot['projects']
 ): ImportBatchInput {
-  const all = buildImportBatch(db, connectionId, seenProjects);
+  const all = buildImportBatch(db, connectionId, seenProjects, onHost);
   const terminals = all.terminals.filter(({ id }) => missing.terminal.has(id));
   const conversationLinks = all.conversationLinks.filter(({ conversationId }) =>
     missing['conversation-link'].has(conversationId)
