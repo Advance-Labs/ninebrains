@@ -35,6 +35,8 @@
     "out",
     "**/_*/**",
     // `api/**` is isomorphic except its browser-only subtree.
-    "src/core/**/api/browser/**"
+    "src/core/**/api/browser/**",
+    // Runs browser code too; see tsconfig.shared-host-e2e.json.
+    "src/main/bootstrap/boot/shared-host-e2e/**"
   ]
 }

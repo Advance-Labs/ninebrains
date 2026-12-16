@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { conversationWireEvents } from '@core/features/conversations/api/node';
 import { createConversationRegistry } from '@core/features/conversations/api/node/registry';
 import { terminalWireEvents } from '@core/features/terminals/api/node';
+import { createWorkspaceRegistry } from '@core/features/workspaces/api/node/registry';
 import { appDbPokes } from '@core/services/app-db/node/pokes';
 import { CREATE_HOLD_MS, REMOVE_HOLD_MS } from './local-writes';
 import {
@@ -273,6 +274,25 @@ describe('HostCatalogService', () => {
       expect(h.row('conversations', 'c1')?.deletion_tombstone).toContain('"tombstonedAt":1');
       expect(h.row('conversations', 'c2')).toMatchObject({ untracked_at: null });
       expect(h.row('workspaces', 'ws-p1')).toMatchObject({ untracked_at: null });
+    });
+
+    it('tracks a worktree again once a task uses it, and not after it is untracked later', async () => {
+      const registry = createWorkspaceRegistry(h.db);
+      h.runtime.createProject(catalogProject('p1'));
+      h.runtime.createTask(catalogTask('t1', 'p1'));
+      await h.service.attachHost(HOST);
+      // Its host record was gone for a moment while nothing here used it.
+      h.addWorkspace('ws-1');
+      registry.untrack(['ws-1'], '2026-01-01T00:00:00.000Z');
+
+      h.runtime.updateTask({ id: 't1', patch: { workspaceId: 'ws-1' } });
+      await eventually(() => expect(h.row('tasks', 't1')).toMatchObject({ workspace_id: 'ws-1' }));
+      expect(h.row('workspaces', 'ws-1')).toMatchObject({ untracked_at: null });
+
+      registry.untrack(['ws-1'], '2026-01-02T00:00:00.000Z');
+      h.runtime.updateTask({ id: 't1', patch: { name: 'New' } });
+      await eventually(() => expect(h.row('tasks', 't1')).toMatchObject({ name: 'New' }));
+      expect(h.row('workspaces', 'ws-1')?.untracked_at).not.toBeNull();
     });
 
     it('tells open windows about terminals and conversations, and stops no session', async () => {

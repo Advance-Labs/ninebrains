@@ -159,7 +159,7 @@ class SnapshotApplier {
       changes.mergedProjects.push({ from: twin.id, to: project.id });
     }
 
-    if (!this.isHidden(project.id)) this.trackRepository(project.repositoryWorkspaceId);
+    if (!this.isHidden(project.id)) this.trackWorkspace(project.repositoryWorkspaceId);
     const row = tx.select().from(projects).where(eq(projects.id, project.id)).get();
     if (!row) {
       if (this.isHeld('project', project.id)) return;
@@ -229,6 +229,9 @@ class SnapshotApplier {
         .set({ ...values, updatedAt: millisToText(task.updatedAt) })
         .where(eq(tasks.id, task.id))
         .run();
+    }
+    if (task.workspaceId && task.workspaceId !== row?.workspaceId) {
+      this.trackWorkspace(task.workspaceId);
     }
     this.changes.changedTasks.push({ id: task.id, projectId: task.projectId });
   }
@@ -375,10 +378,12 @@ class SnapshotApplier {
   }
 
   /**
-   * Deleting our own project for this repository stops tracking it, and the workspace sync never
-   * starts again by itself. Another computer's project needs it back.
+   * The workspace sync stops tracking a workspace that nothing here uses when its host record goes
+   * away, and never starts again by itself. That happens after we delete our own project for a
+   * repository, and while another computer recreates a worktree. A project or task that uses it now
+   * needs it back.
    */
-  private trackRepository(workspaceId: string): void {
+  private trackWorkspace(workspaceId: string): void {
     createWorkspaceRegistry(this.input.db).trackAgain(
       workspaceId,
       { location: 'remote', sshConnectionId: this.input.connectionId },
