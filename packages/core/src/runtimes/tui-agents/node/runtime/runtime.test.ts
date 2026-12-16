@@ -2,11 +2,12 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ok } from '@emdash/shared';
+import { createScope } from '@emdash/shared/concurrency';
 import { noopLogger } from '@emdash/shared/logger';
 import { createManualClock, type ManualClock } from '@emdash/shared/testing';
 import { ReplicaLog } from '@emdash/wire/live';
 import { defineContract } from '@emdash/wire/rpc';
-import { peek } from '@emdash/wire/state';
+import { flushStateTurn, observe, peek } from '@emdash/wire/state';
 import { createTestWire } from '@emdash/wire/testing';
 import { describe, expect, it, vi } from 'vitest';
 import type { TuiAgentStartInput } from '#runtimes/tui-agents/api';
@@ -142,6 +143,42 @@ describe('TuiAgentsRuntime session control', () => {
 
     expect(published(runtime)).toMatchObject({ cols: 90, rows: 25 });
     expect(published(runtime)).not.toHaveProperty('controller');
+    await runtime.dispose();
+  });
+
+  it('publishes that nobody has control until a viewer takes it', async () => {
+    const { runtime } = createRuntime({ sessionControl: true });
+    await runtime.startSession(startInput());
+    expect(published(runtime)?.controller).toBeNull();
+    runtime.resize('conversation-1', 70, 20);
+    expect(published(runtime)).toMatchObject({ cols: 70, rows: 20, controller: null });
+    await runtime.dispose();
+  });
+
+  it('publishes a takeover as one update with a newer since, even if the clock goes back', async () => {
+    const clock = createManualClock();
+    const now = vi.spyOn(clock, 'now').mockReturnValue(5_000);
+    const { runtime } = createRuntime({ sessionControl: true, clock });
+    await runtime.startSession(startInput({ viewer: WINDOWS_PC }));
+    const updates: unknown[] = [];
+    const list = runtime.sessionsLiveModel.get(undefined)!.states.list;
+    const scope = createScope({ label: 'test' });
+    observe(list, () => void updates.push(published(runtime)), { scope });
+    flushStateTurn();
+    updates.length = 0;
+    const take = (viewer: typeof MACBOOK, cols: number) => {
+      runtime.takeControl({ conversationId: 'conversation-1', viewer, cols, rows: 20 });
+      flushStateTurn();
+    };
+    take(MACBOOK, 60);
+    now.mockReturnValue(10);
+    take(WINDOWS_PC, 80);
+    await scope.dispose();
+
+    expect(updates).toEqual([
+      expect.objectContaining({ cols: 60, rows: 20, controller: { ...MACBOOK, since: 5_001 } }),
+      expect.objectContaining({ cols: 80, rows: 20, controller: { ...WINDOWS_PC, since: 5_002 } }),
+    ]);
     await runtime.dispose();
   });
 

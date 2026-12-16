@@ -535,9 +535,14 @@ export class TerminalsRuntime {
     });
   }
 
+  /**
+   * Viewers tell takeovers apart by `since`, so each one is newer than the last, even within one
+   * millisecond or after the clock was set back.
+   */
   private claim(sessionKey: string, viewer: SessionViewer): void {
     const current = this.controllers.get(sessionKey) ?? null;
-    this.controllers.set(sessionKey, claimControl(current, viewer, this.clock.now()));
+    const now = current ? Math.max(this.clock.now(), current.since + 1) : this.clock.now();
+    this.controllers.set(sessionKey, claimControl(current, viewer, now));
   }
 
   private async rememberSurvivor(sessionKey: string, input: StartTerminalInput): Promise<void> {

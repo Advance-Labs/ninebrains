@@ -514,8 +514,7 @@ export class TuiAgentsRuntime {
     }
     const active = this.sessions.get(conversationId);
     if (!active?.pty) return err({ type: 'not-found', conversationId });
-    const current = this.controllers.get(conversationId) ?? null;
-    this.controllers.set(conversationId, claimControl(current, viewer, this.clock.now()));
+    this.claim(conversationId, viewer);
     this.applySize(conversationId, active.pty, cols, rows);
     return ok(undefined);
   }
@@ -641,6 +640,16 @@ export class TuiAgentsRuntime {
   }
 
   /**
+   * Viewers tell takeovers apart by `since`, so each one is newer than the last, even within one
+   * millisecond or after the clock was set back.
+   */
+  private claim(conversationId: string, viewer: SessionViewer): void {
+    const current = this.controllers.get(conversationId) ?? null;
+    const now = current ? Math.max(this.clock.now(), current.since + 1) : this.clock.now();
+    this.controllers.set(conversationId, claimControl(current, viewer, now));
+  }
+
+  /**
    * Spawns for an explicit start or resume. The viewer who asked takes control, and an automatic
    * respawn, which comes through `launchCurrentConfig` instead, leaves control where it is.
    */
@@ -651,7 +660,7 @@ export class TuiAgentsRuntime {
     const { conversationId, viewer } = config.input;
     const previous = this.controllers.get(conversationId) ?? null;
     if (this.deps.sessionControl && viewer) {
-      this.controllers.set(conversationId, claimControl(previous, viewer, this.clock.now()));
+      this.claim(conversationId, viewer);
     }
     const result = await this.spawnInto(this.sessionFor(conversationId), config, generation);
     if (!result.success && viewer) {

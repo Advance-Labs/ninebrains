@@ -148,8 +148,45 @@ describe('TerminalsRuntime on a shared host', () => {
     expect(await published(runtime)).toMatchObject({
       cols: 60,
       rows: 20,
-      controller: { ...MACBOOK, since: 1_000 },
+      controller: { ...MACBOOK, since: 1_001 },
     });
+  });
+
+  it('publishes a takeover as one update with a newer since, even if the clock goes back', async () => {
+    const clock = createManualClock();
+    const now = vi.spyOn(clock, 'now').mockReturnValue(5_000);
+    const { runtime } = setup({ clock });
+    await runtime.start({ key, spec, viewer: WINDOWS_PC });
+    const lease = runtime.sessionsHost.acquireState(undefined, 'list');
+    const source = await lease.ready();
+    const snapshots: Promise<unknown>[] = [];
+    const unsubscribe = await source.subscribe(() => snapshots.push(published(runtime)));
+    const update = (viewer: typeof MACBOOK, cols: number, since: number) =>
+      expect.objectContaining({ cols, rows: 20, controller: { ...viewer, since } });
+
+    runtime.takeControl({ key, viewer: MACBOOK, cols: 60, rows: 20 });
+    await vi.waitFor(() => expect(snapshots).toHaveLength(1));
+    now.mockReturnValue(10);
+    runtime.takeControl({ key, viewer: WINDOWS_PC, cols: 80, rows: 20 });
+    await vi.waitFor(() => expect(snapshots).toHaveLength(2));
+
+    expect(await Promise.all(snapshots)).toEqual([
+      update(MACBOOK, 60, 5_001),
+      update(WINDOWS_PC, 80, 5_002),
+    ]);
+    unsubscribe();
+    await lease.release();
+  });
+
+  it('publishes the size of the restarted shell, not the size of the one before', async () => {
+    const { runtime, spawner } = setup();
+    await runtime.start({ key, spec, viewer: WINDOWS_PC });
+    runtime.resize(key, 100, 50, WINDOWS_PC);
+    spawner.processes[0]!.emitExit();
+    await runtime.start({ key, spec: { ...spec, cols: 60, rows: 20 }, viewer: MACBOOK });
+
+    expect(spawner.specs[1]).toMatchObject({ cols: 60, rows: 20 });
+    expect(await published(runtime)).toMatchObject({ cols: 60, rows: 20, controller: MACBOOK });
   });
 
   it('keeps control across a restart of the shell, and drops it when the shell is killed', async () => {
