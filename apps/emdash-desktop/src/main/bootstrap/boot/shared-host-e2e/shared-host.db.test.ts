@@ -807,6 +807,58 @@ setTimeout(() => {
       await until(() => expect(m.ids('tasks')).not.toContain(id));
     }, 180_000);
 
+    it('opens a task with a new worktree on both desktops after the reply to creating it is lost', async () => {
+      const { w, agent, openM } = await startSessions();
+      const { projectId } = agent;
+      const m = await openM();
+      const id = randomUUID();
+      w.stopHearingAt('catalog.createTask');
+      const failed = expect(createTask(w, projectId, { id, worktree: true })).rejects.toThrow(
+        /shared-host-unreachable/
+      );
+      await until(() => expect(m.ids('tasks')).toContain(id));
+      await w.disconnect();
+      await failed;
+      // Only the desktop that planned the worktree can make it.
+      expect(await m.tasks.provisionWorkspace(id)).toMatchObject({
+        success: false,
+        error: { type: 'missing-workspace' },
+      });
+
+      w.reconnect();
+      await vi.waitFor(() => {
+        expect(w.ready()).toBe(true);
+        expect(w.row('tasks', id)?.['workspace_id']).toBeTruthy();
+      }, CONNECT);
+      const workspaceId = w.row('tasks', id)?.['workspace_id'] as string;
+      const shell = { projectId, taskId: id, terminalId: randomUUID() };
+      const shellOnW = await show(w, { ...shell, create: { name: 'Build' } });
+      const pid = await shellPid(shellOnW, 'w');
+      const worktree = w.row('workspaces', workspaceId)?.['path'] as string;
+      expect(existsSync(path.join(worktree, 'README.md'))).toBe(true);
+      expect(await host.sh(`git -C '${worktree}' branch --show-current`)).toBe(`work/${id}`);
+      expect(await host.sh(`readlink /proc/${pid}/cwd`)).toBe(worktree);
+
+      await until(() => {
+        expect(m.row('tasks', id)?.['workspace_id']).toBe(workspaceId);
+        expect(m.row('workspaces', workspaceId)?.['path']).toBe(worktree);
+        expect(m.ids('terminals')).toContain(shell.terminalId);
+      });
+      const shellOnM = await show(m, shell);
+      expect(await shellPid(shellOnM, 'm')).toBe(pid);
+      expect(w.hostCalls).not.toContain('catalog.remove');
+
+      shellOnM.close();
+      shellOnW.close();
+      expect(await m.tasks.delete({ taskId: id, deleteWorktree: true })).toMatchObject({
+        success: true,
+      });
+      await until(() => {
+        expect(w.ids('tasks')).not.toContain(id);
+        expect(existsSync(worktree)).toBe(false);
+      });
+    }, 180_000);
+
     it('X11: keeps sessions and agent status through a restart of the server', async () => {
       const { w, agent, shell, openM } = await startSessions();
       const agentOnW = await show(w, agent);
