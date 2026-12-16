@@ -22,7 +22,7 @@ import {
 } from '@emdash/core/runtimes/catalog/api';
 import { ok, type Result } from '@emdash/shared';
 import { createScope } from '@emdash/shared/concurrency';
-import { createController } from '@emdash/wire/rpc';
+import { createController, type Controller } from '@emdash/wire/rpc';
 import { cell, expose } from '@emdash/wire/state';
 import { createTestWire, type TestWire } from '@emdash/wire/testing';
 import { openFixture } from '@tooling/utils/db';
@@ -109,8 +109,11 @@ type FakeCatalogHost = ReturnType<typeof createFakeCatalogHost>;
 type Row = Record<string, unknown>;
 type MementoEntry = { key: MementoModelKey; row: MementoRow };
 
-/** One desktop with a real database, connected to a catalog host over a test wire. */
-export async function createCatalogHarness() {
+/**
+ * One desktop with a real database, connected to a catalog host over a test wire. `external` is a
+ * host that other desktops share; without it the desktop gets a fake one of its own.
+ */
+export async function createCatalogHarness(external?: Controller) {
   const fixture = await openFixture('empty');
   const { db, sqlite } = fixture;
   sqlite.pragma('foreign_keys = ON');
@@ -128,43 +131,52 @@ export async function createCatalogHarness() {
   const row = (table: string, id: string) =>
     sqlite.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id) as Row | undefined;
 
-  function startHost(): void {
+  function startHost(controller?: Controller): void {
     runtime = createFakeCatalogHost();
-    wire = createTestWire(catalogContract, runtime.controller);
+    wire = createTestWire(catalogContract, controller ?? runtime.controller);
   }
-  startHost();
+  startHost(external);
   run(
     `INSERT INTO ssh_connections (id, name, host, username) VALUES (?, 'h', 'h', 'u')`,
     CONNECTION_ID
   );
 
-  const service = new HostCatalogService({
-    db,
-    scope,
-    hosts: {
-      get: () => ({
-        runtime: {
-          agreedMinor: () => host.agreedMinor,
-          client: async () => ({ client: { catalog: wire.client } }),
-        },
-      }),
-    } as unknown as Pick<Hosts, 'get'>,
-    sessions: {
-      releaseTask: async (id) => calls.push(`release-task:${id}`),
-      releaseProject: async (id) => calls.push(`release-project:${id}`),
-    },
-    getProject: async () => undefined,
-    getViewStateClient: async () => {
-      if (host.viewStateFails) throw new Error('worker down');
-      return fakeViewStateClient(mementos);
-    },
-    onError: (context, error) => errors.push(`${context}: ${String(error)}`),
-  });
+  const createService = () =>
+    new HostCatalogService({
+      db,
+      scope,
+      hosts: {
+        get: () => ({
+          runtime: {
+            agreedMinor: () => host.agreedMinor,
+            client: async () => ({ client: { catalog: wire.client } }),
+          },
+        }),
+      } as unknown as Pick<Hosts, 'get'>,
+      sessions: {
+        releaseTask: async (id) => calls.push(`release-task:${id}`),
+        releaseProject: async (id) => calls.push(`release-project:${id}`),
+      },
+      getProject: async () => undefined,
+      getViewStateClient: async () => {
+        if (host.viewStateFails) throw new Error('worker down');
+        return fakeViewStateClient(mementos);
+      },
+      onError: (context, error) => errors.push(`${context}: ${String(error)}`),
+    });
+  let service = createService();
 
   return {
     db,
     sqlite,
-    service,
+    get service(): HostCatalogService {
+      return service;
+    },
+    /** What is left after the app stopped without finishing, and started again. */
+    restartApp(): void {
+      service.dispose();
+      service = createService();
+    },
     calls,
     errors,
     mementos,
@@ -186,6 +198,12 @@ export async function createCatalogHarness() {
       service.detachHost(HOST);
       await wire.dispose();
       startHost();
+    },
+    /** The host process went away; `controller` serves from now on. */
+    async moveToHost(controller: Controller): Promise<void> {
+      service.detachHost(HOST);
+      await wire.dispose();
+      startHost(controller);
     },
     async dispose(): Promise<void> {
       await scope.dispose();

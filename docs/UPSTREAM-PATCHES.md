@@ -1630,6 +1630,14 @@ old local behavior, and the first import uploads the result.
 | `apps/emdash-desktop/src/core/features/workspaces/api/node/registry/workspace-registry.ts` | New `trackAgain` | Deleting our project untracks its repository for good; another computer's project for it would stay unusable here |
 | `apps/emdash-desktop/vitest.config.ts` | `main-db` includes `src/main/bootstrap/**/*.db.test.ts` | `shared-host-operations.db.test.ts` was in no Vitest project, so it never ran |
 
+The hourly archived-task cleanup must not delete for everyone.
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/src/core/features/tasks/node/archived-worktree-cleanup.ts`, `apps/emdash-desktop/src/core/features/tasks/api/node/task-service.ts` | The cleanup skips projects on shared and unreachable hosts | One computer's retention setting deleted other computers' tasks unattended |
+| `apps/emdash-desktop/src/core/features/settings/browser/components/TaskSettingsRows.tsx` | The setting and the "clean up now" count say so | The text promised to delete them |
+| `apps/emdash-desktop/src/core/features/tasks/node/archived-worktree-cleanup.db.test.ts` | Cases for each kind of host | Tests |
+
 ## 113. Shared sessions in the app (`shared-host/e`)
 
 Two computers can now open the same remote terminal or agent session. One controls its size and

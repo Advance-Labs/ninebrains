@@ -28,9 +28,20 @@ rejection of spec/status convergence and ADR 0002's single-writer rule both stan
 
 - Creating, editing and deleting shared entities fails fast while the host is unreachable.
 - Deleted ids keep a host tombstone. Absence from a snapshot deletes mirror rows only when the
-  `hostId` matches and the first import has finished. This extends ADR 0001's positive-assertion
-  rule.
+  `hostId` matches, the first import has finished, and the host confirms the deletion. This extends
+  ADR 0001's positive-assertion rule. The confirmation is an `importBatch` of the missing rows: the
+  host lists those it has a tombstone for and takes back the rest, so a catalog restored from an
+  older backup regains what it lost instead of deleting it everywhere.
 - Applying a remote deletion never performs a host action. Only the desktop where the user
   confirmed the deletion does.
 - Hosts without the catalog keep today's behavior, gated on `agreedMinor`.
+- **Accepted limitation: edits made during a server downgrade can be lost.** While a host that was
+  shared runs a server without the catalog, desktops write their own rows only. After the upgrade,
+  rows the host has never seen are uploaded, but for a row it already has, the host's copy wins:
+  renames, statuses, pins and archive marks made meanwhile go back to their earlier values, and rows
+  deleted meanwhile return. Merging them would need per-field change times on every desktop, which a
+  rare, operator-initiated downgrade does not justify. Avoid editing shared tasks until the host is
+  upgraded again.
+- Unattended cleanup never deletes shared tasks. A desktop's retention setting covers only tasks on
+  hosts that are not shared.
 - The host now holds user-authored names and linked issues, so backups of it matter more.
