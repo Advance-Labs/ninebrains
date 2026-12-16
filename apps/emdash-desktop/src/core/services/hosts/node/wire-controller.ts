@@ -10,11 +10,12 @@ export function createHostsWireController(
   availability: HostAvailabilityService,
   ssh: Pick<SshService, 'disconnect'>
 ): Controller {
-  const server = (id: string) => {
+  const managed = (id: string) => {
     const host = service.get(hostRef('remote', id));
     if (!host) throw new Error(`Host '${id}' is not managed`);
-    return host.server;
+    return host;
   };
+  const server = (id: string) => managed(id).server;
   return createController(hostsContract, {
     availability: availability.host,
     disconnect: async ({ host }) => {
@@ -34,6 +35,9 @@ export function createHostsWireController(
     wake: ({ cause }) => availability.wakeDemanded(cause),
     serverStates: service.stateModel.host,
     refreshServerState: ({ connectionId, force }) => server(connectionId).refresh({ force }),
+    getConnectedClients: async ({ connectionId }) => ({
+      others: await managed(connectionId).otherClients(),
+    }),
     installServer: ({ connectionId }) => server(connectionId).install(),
     startServer: ({ connectionId }) => server(connectionId).start(),
     stopServer: ({ connectionId }) => server(connectionId).stop(),

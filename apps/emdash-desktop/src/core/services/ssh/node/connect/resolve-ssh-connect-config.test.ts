@@ -52,6 +52,7 @@ function deps(overrides: Partial<SshConnectDeps> = {}): SshConnectDeps {
       cleanup: () => {},
       debugLogs: ['proxy-jump'],
     }),
+    prepareJumpHosts: async () => ({ cwd: '/state', file: 'ssh_config-test' }),
     createAgent: () =>
       ({
         getIdentities: (callback) => callback(undefined, []),

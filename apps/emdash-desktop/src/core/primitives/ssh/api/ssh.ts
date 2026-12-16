@@ -1,3 +1,5 @@
+import type { SshHostKeyChange, SshHostKeyEntry } from './host-keys';
+
 /**
  * SSH Connection Configuration
  * Used for storing SSH connection settings
@@ -63,6 +65,10 @@ export interface ExecResult {
  * Returned when testing an SSH connection
  */
 export interface ConnectionTestResult {
+  /** The destination key this test verified. */
+  hostKey?: SshHostKeyEntry;
+  /** Set when the test stopped because a trusted key no longer matches. */
+  hostKeyChange?: SshHostKeyChange;
   success: boolean;
   error?: string;
   latency?: number;

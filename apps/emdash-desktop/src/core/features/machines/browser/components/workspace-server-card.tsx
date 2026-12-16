@@ -2,7 +2,10 @@ import { Pill, UpdateCard, type UpdateStatus } from '@emdash/ui/react/components
 import { SettingsRow } from '@emdash/ui/react/patterns';
 import { Button, SplitButton } from '@emdash/ui/react/primitives';
 import { DownloadIcon, LoaderCircleIcon, PlayIcon } from 'lucide-react';
+import { openExternal } from '@core/primitives/desktop-host/browser/host-client';
+import { HOST_SETUP_GUIDE_URL } from '@core/primitives/urls/api/urls';
 import type { HostAvailabilityState, HostServerState } from '@core/services/hosts/api';
+import { describeOtherClients, type OtherClients } from '../server-action-warning';
 import { WorkspaceServerBadge } from './workspace-server-badge';
 
 type WorkspaceServerActions = {
@@ -20,12 +23,15 @@ export function WorkspaceRuntimeRow({
   state,
   actions,
   availability,
+  otherClients,
 }: {
   connected: boolean;
   loading: boolean;
   state: HostServerState | undefined;
   actions: WorkspaceServerActions;
   availability?: HostAvailabilityState;
+  /** Undefined until asked; null when the server cannot say. */
+  otherClients?: OtherClients;
 }) {
   const reconnecting =
     availability?.kind === 'preparing'
@@ -55,7 +61,12 @@ export function WorkspaceRuntimeRow({
           reconnecting ? (
             'Restoring workspace access. Last observed runtime details remain available.'
           ) : (
-            <WorkspaceRuntimeDetails connected={connected} loading={loading} state={state} />
+            <WorkspaceRuntimeDetails
+              connected={connected}
+              loading={loading}
+              state={state}
+              otherClients={otherClients}
+            />
           )
         }
         control={
@@ -100,10 +111,12 @@ function WorkspaceRuntimeDetails({
   connected,
   loading,
   state,
+  otherClients,
 }: {
   connected: boolean;
   loading: boolean;
   state: HostServerState | undefined;
+  otherClients: OtherClients | undefined;
 }) {
   if (!connected) return 'Connect to this machine to inspect its workspace runtime.';
 
@@ -131,9 +144,30 @@ function WorkspaceRuntimeDetails({
           {state.detail && <span>{state.detail}</span>}
         </span>
       )}
+      {state.status === 'healthy' && otherClients !== undefined && (
+        <span>{otherClientsLabel(otherClients)}</span>
+      )}
       {state.error && <span className="text-destructive">{state.error.message}</span>}
+      {state.error?.code === 'unsupported-platform' && (
+        <span>
+          To use a Windows machine, connect to Linux inside WSL on it instead of Windows itself.{' '}
+          <button
+            type="button"
+            className="underline hover:text-foreground"
+            onClick={() => void openExternal(HOST_SETUP_GUIDE_URL)}
+          >
+            Open the setup guide
+          </button>
+        </span>
+      )}
     </span>
   );
+}
+
+function otherClientsLabel(others: OtherClients): string {
+  if (others === null) return 'Other connected computers: unknown';
+  if (others === 0) return 'No other computers connected';
+  return describeOtherClients(others);
 }
 
 function WorkspaceServerAction({

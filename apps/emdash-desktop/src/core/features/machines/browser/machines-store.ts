@@ -14,6 +14,8 @@ import type {
   SshConfig,
   SshConfigHost,
   SshHealthState,
+  SshHostKeyEntry,
+  SshHostKeyTarget,
 } from '@core/primitives/ssh/api';
 import { runDesktopLiveJob } from '@core/primitives/wire/browser/run-live-job';
 import { getHostsClient, type HostsClient } from '@core/services/hosts/api/client';
@@ -202,6 +204,14 @@ export class MachinesStore {
     config: SshConfig & { password?: string; passphrase?: string }
   ): Promise<ConnectionTestResult> {
     return await (await this.getSshClient()).testConnection(config);
+  }
+
+  async getHostKeys(connectionId: string): Promise<SshHostKeyEntry[]> {
+    return await (await this.getSshClient()).getHostKeys({ connectionId });
+  }
+
+  async forgetHostKey(target: SshHostKeyTarget): Promise<void> {
+    await (await this.getSshClient()).forgetHostKey(target);
   }
 
   async installSystemDependencies(

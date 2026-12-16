@@ -32,6 +32,7 @@ describe('createSshService', () => {
       credentials,
       logger,
       telemetry: { capture: vi.fn() },
+      sshStateDir: '/unused',
     });
 
     expect(handle.ssh).toBeDefined();

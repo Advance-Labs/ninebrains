@@ -27,7 +27,8 @@ export function MachineConnectionRow({
     state === 'connected' || state === 'connecting' || state === 'reconnecting';
   const preparing = availability?.kind === 'preparing';
   const ready = availability?.kind === 'ready';
-  const retry = availability?.kind === 'unavailable' && availability.issue !== undefined;
+  const issue = availability?.kind === 'unavailable' ? availability.issue : undefined;
+  const retry = issue !== undefined;
 
   return (
     <SettingsRow
@@ -42,6 +43,9 @@ export function MachineConnectionRow({
           <span>
             {machine.host} · {machine.username} · {authLabel(machine)}
           </span>
+          {issue ? (
+            <span className="text-destructive w-full break-words">{issue.message}</span>
+          ) : null}
         </span>
       }
       control={
