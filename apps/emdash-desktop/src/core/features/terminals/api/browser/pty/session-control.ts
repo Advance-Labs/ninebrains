@@ -5,7 +5,7 @@ import type {
 } from '@emdash/core/primitives/session-control/api';
 import type { Result } from '@emdash/shared';
 import { toast } from '@emdash/ui/react/primitives';
-import { action, computed, makeObservable, observable, runInAction } from 'mobx';
+import { action, computed, makeObservable, observable, runInAction, when } from 'mobx';
 import type { TerminalDimensions } from '@core/features/terminals/api/browser/pty/pty-dimensions';
 import { getSessionViewer } from '@core/features/terminals/api/browser/pty/session-viewer';
 import type { InputOrigin } from '@core/features/terminals/api/browser/pty/terminal-input-origin';
@@ -13,6 +13,9 @@ import { log } from '@core/primitives/logging/browser/logger';
 
 const TAKE_CONTROL_TIMEOUT_MS = 10_000;
 const MAX_HELD_REPLIES = 32;
+/** How long input may wait to learn who is in control. Later than this it would surprise. */
+const MAX_HELD_MS = 10_000;
+const MAX_HELD_CHARS = 100_000;
 
 type SessionError = { type: string; message?: string };
 
@@ -37,12 +40,33 @@ export interface SessionControlTransport {
 export type PublishedSession = TerminalDimensions & {
   startedAt: number;
   controller?: SessionController | null;
+  /** Absent means running. */
+  status?: 'starting' | 'running' | 'exited';
 };
+
+/**
+ * What is known about the session's process.
+ * - `waiting`: nothing current. It may be starting, or the host is out of reach, so whatever was
+ *   known about who controls it may no longer be true.
+ * - `running`: the latest record is current.
+ * - `ended`: the host says it is not running.
+ */
+type SessionPhase = 'waiting' | 'running' | 'ended';
+
+/**
+ * Why input was thrown away.
+ * - `unknown`: it was not known in time who controls the session.
+ * - `too-much`: more than is safe to send later in one go.
+ * - `disconnected`: the host went away before it could be sent.
+ * - `not-running`: there is no process to receive it, or not the one it was typed into.
+ */
+export type InputDropReason = 'unknown' | 'too-much' | 'disconnected' | 'not-running';
 
 /**
  * - `unsupported`: a local session or an older server. Everything behaves as if this class did
  *   not exist.
- * - `unknown`: a remote session whose record or whose viewer identity has not arrived.
+ * - `unknown`: a remote session without a current record, or whose viewer identity has not arrived.
+ *   Input is held, never sent: somebody else may be in control.
  * - `unclaimed`: the host supports control and nobody has it.
  * - `controller`: this computer owns the size and the keyboard.
  * - `viewer`: another computer does.
@@ -55,6 +79,7 @@ export interface SessionControlOptions {
   isRemote: () => boolean;
   viewer?: () => Promise<SessionViewer>;
   onTakeControlFailed?: (hadInput: boolean) => void;
+  onInputDropped?: (reason: InputDropReason) => void;
 }
 
 /**
@@ -62,11 +87,12 @@ export interface SessionControlOptions {
  * so roles keep changing correctly while the terminal is parked.
  */
 export class SessionControl {
+  private phase: SessionPhase = 'waiting';
+  /** The latest record. While `waiting` it may be out of date; only its size is still used. */
   private published: PublishedSession | null = null;
   private hostUnsupported = false;
-  private viewerUnavailable = false;
   private viewer: SessionViewer | null = null;
-  private viewerRequested = false;
+  private viewerRequest: 'idle' | 'requested' | 'failed' = 'idle';
   /** Set between a successful takeover and the host publishing it. */
   private claimedFrom: { controller: SessionController | null } | null = null;
   private readonly replays = new Set<object>();
@@ -79,11 +105,12 @@ export class SessionControl {
   takingControl = false;
 
   private pending: Promise<boolean> | null = null;
-  private queue: string[] = [];
-  /** Typed before it was known whether another computer is in control. */
-  private early: string[] = [];
-  /** The session had a record and no longer does, so nothing can receive input. */
-  private ended = false;
+  private attempt = 0;
+  /** Typed while it could not be sent: control was unknown, or being taken. In order. */
+  private held: string[] = [];
+  private heldTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Held input was dropped, so what follows it is too: half a command is worse than none. */
+  private refusing: InputDropReason | null = null;
   private deferredResize = false;
   private lastResizeKey: string | null = null;
   private disposed = false;
@@ -91,11 +118,11 @@ export class SessionControl {
   constructor(private readonly options: SessionControlOptions) {
     makeObservable<
       SessionControl,
-      'published' | 'hostUnsupported' | 'viewerUnavailable' | 'viewer' | 'claimedFrom'
+      'phase' | 'published' | 'hostUnsupported' | 'viewer' | 'claimedFrom'
     >(this, {
+      phase: observable,
       published: observable.ref,
       hostUnsupported: observable,
-      viewerUnavailable: observable,
       viewer: observable.ref,
       claimedFrom: observable.ref,
       desired: observable.ref,
@@ -107,14 +134,19 @@ export class SessionControl {
       controllerLabel: computed,
       publishedSize: computed.struct,
       update: action,
+      disconnected: action,
       setVisible: action,
     });
   }
 
   get role(): SessionRole {
-    if (!this.options.isRemote() || this.hostUnsupported || this.viewerUnavailable) {
-      return 'unsupported';
-    }
+    const role = this.lastKnownRole;
+    return role === 'unsupported' || this.phase === 'running' ? role : 'unknown';
+  }
+
+  /** May be out of date. For showing the terminal, never for deciding what to send. */
+  private get lastKnownRole(): SessionRole {
+    if (!this.options.isRemote() || this.hostUnsupported) return 'unsupported';
     if (!this.published || !this.viewer) return 'unknown';
     if (this.claimedFrom) return 'controller';
     const controller = this.published.controller;
@@ -128,7 +160,7 @@ export class SessionControl {
 
   /** Whether the xterm grid takes its size from this computer's pane or from the host. */
   get followsPane(): boolean {
-    switch (this.role) {
+    switch (this.lastKnownRole) {
       case 'unsupported':
       case 'unknown':
         return true;
@@ -160,24 +192,37 @@ export class SessionControl {
     return this.isShared && this.visible ? (this.viewer ?? undefined) : undefined;
   }
 
-  /** Apply the host's latest record. Undefined when the session is not running. */
+  /**
+   * Apply the host's latest record. Undefined when a current list does not have the session: one
+   * that never had a record may still be starting, any other is over.
+   */
   update(session: PublishedSession | undefined): void {
     if (this.disposed) return;
     if (!session) {
-      this.ended ||= this.published !== null;
-      this.published = null;
-      this.claimedFrom = null;
+      if (this.published) this.end();
       return;
     }
-    this.ended = false;
+    if (session.status === 'exited') {
+      this.end();
+      return;
+    }
+    if (session.status === 'starting') {
+      // Its controller is not settled yet, and anything held was meant for the process before it.
+      if (this.phase !== 'waiting' || this.published) this.forget('not-running');
+      this.phase = 'waiting';
+      this.published = null;
+      return;
+    }
+    const previous = this.published;
+    if (previous && previous.startedAt !== session.startedAt) this.forget('not-running');
+    this.phase = 'running';
     const supported = session.controller !== undefined;
     this.hostUnsupported = !supported;
-    if (supported) this.requestViewer();
+    if (supported && this.viewerRequest === 'idle') this.requestViewer();
     if (this.claimedFrom && !sameController(session.controller, this.claimedFrom.controller)) {
       this.claimedFrom = null;
     }
     // Records also change on every output chunk; only these fields matter here.
-    const previous = this.published;
     if (
       !previous ||
       previous.cols !== session.cols ||
@@ -193,6 +238,17 @@ export class SessionControl {
       };
     }
     this.settle();
+  }
+
+  /**
+   * The host's records are no longer current. Who controls the session can change meanwhile, so
+   * nothing is sent until a new record arrives. The size stays, to avoid redrawing the terminal.
+   */
+  disconnected(): void {
+    if (this.disposed) return;
+    this.forget('disconnected');
+    this.phase = 'waiting';
+    this.hostUnsupported = false; // the server may be another version when it returns
   }
 
   /** The host is known not to support control, without a record for this session. */
@@ -219,9 +275,10 @@ export class SessionControl {
       this.options.transport.resize(cols, rows);
       return;
     }
-    this.requestViewer();
+    if (this.viewerRequest === 'idle') this.requestViewer();
     if (this.pending) return; // compared with the size that was claimed once it settles
-    if (!this.visible || this.role === 'viewer') {
+    const outdated = this.published !== null && this.phase !== 'running';
+    if (!this.visible || this.role === 'viewer' || outdated) {
       this.deferredResize = true;
       return;
     }
@@ -230,53 +287,75 @@ export class SessionControl {
 
   /**
    * Send input if it is allowed. Deliberate input from a viewer takes control first; anything
-   * typed meanwhile waits behind it, so order is kept and nothing is sent twice. Input typed before
-   * the first record waits for it, because it may belong to a session another computer controls.
+   * typed meanwhile waits behind it, so order is kept and nothing is sent twice. Input also waits
+   * while it is unknown who is in control. It is never sent because waiting took too long.
    */
   sendInput(data: string, origin: InputOrigin = 'user'): void {
     const { transport } = this.options;
     if (!this.isShared) {
-      this.sendEarly();
+      this.sendHeld();
       transport.sendInput(data);
       return;
     }
-    if (origin === 'reply') {
-      this.sendReply(data);
+    switch (origin) {
+      case 'reply':
+        this.sendReply(data);
+        return;
+      case 'pointer':
+      case 'scroll-keys':
+        if (this.role === 'controller') transport.sendInput(data);
+        return;
+      case 'scroll':
+        if (this.role !== 'unknown') transport.sendInput(data);
+        return;
+      case 'user':
+        break;
+    }
+    if (this.phase === 'ended') {
+      this.notifyDropped('not-running');
       return;
     }
-    if (origin === 'pointer') {
-      if (this.role === 'controller') transport.sendInput(data);
-      return;
-    }
-    if (origin === 'scroll') {
+    if (this.role === 'controller' && !this.pending) {
       transport.sendInput(data);
       return;
     }
-    if (this.pending) {
-      this.queue.push(data);
-      return;
+    this.hold(data);
+    if (this.role === 'unknown') {
+      if (this.viewerRequest === 'failed') this.requestViewer();
+    } else {
+      void this.takeControl();
     }
-    if (this.role === 'unknown' && !this.ended) {
-      this.early.push(data);
-      return;
-    }
-    if (this.role === 'controller' || this.role === 'unknown') {
-      transport.sendInput(data);
-      return;
-    }
-    this.queue.push(data);
-    void this.takeControl();
   }
 
-  /** Resolves true once this computer may type: immediately unless another one is in control. */
+  /**
+   * Resolves true once this computer may type. Waits a while if it is unknown who is in control,
+   * and takes it if another computer is.
+   */
   takeControl(): Promise<boolean> {
     if (this.pending) return this.pending;
-    if (this.role !== 'viewer' && this.role !== 'unclaimed') return Promise.resolve(true);
+    switch (this.role) {
+      case 'unsupported':
+      case 'controller':
+        return Promise.resolve(true);
+      case 'unknown':
+        if (this.phase === 'ended') return Promise.resolve(false);
+        if (this.viewerRequest === 'failed') this.requestViewer();
+        return when(() => this.role !== 'unknown' || this.phase === 'ended', {
+          timeout: MAX_HELD_MS,
+        }).then(
+          () => (this.disposed ? false : this.takeControl()),
+          () => false
+        );
+      case 'unclaimed':
+      case 'viewer':
+        break;
+    }
     runInAction(() => {
       this.takingControl = true;
     });
-    this.pending = this.runTakeControl();
-    return this.pending;
+    const pending = this.runTakeControl();
+    this.pending = pending;
+    return pending;
   }
 
   async uploadImage(image: SessionImage): Promise<Result<SessionImageUploadResult, SessionError>> {
@@ -303,17 +382,68 @@ export class SessionControl {
   }
 
   dispose(): void {
+    runInAction(() => this.forget(null));
     this.disposed = true;
-    this.queue = [];
-    this.early = [];
-    this.heldReplies = [];
   }
 
-  private sendEarly(): void {
-    if (this.role === 'unknown' || this.early.length === 0) return;
-    const early = this.early;
-    this.early = [];
-    for (const data of early) this.sendInput(data);
+  private hold(data: string): void {
+    if (this.refusing) {
+      this.notifyDropped(this.refusing);
+      return;
+    }
+    this.held.push(data);
+    if (this.held.reduce((total, part) => total + part.length, 0) > MAX_HELD_CHARS) {
+      this.refuse('too-much');
+      return;
+    }
+    // A takeover has its own time limit.
+    if (this.pending || this.heldTimer !== undefined) return;
+    this.heldTimer = setTimeout(() => {
+      this.heldTimer = undefined;
+      if (this.role === 'unknown') this.refuse('unknown');
+      else this.settle();
+    }, MAX_HELD_MS);
+  }
+
+  private refuse(reason: InputDropReason): void {
+    this.refusing = reason;
+    this.takeHeld();
+    this.notifyDropped(reason);
+  }
+
+  private takeHeld(): string[] {
+    clearTimeout(this.heldTimer);
+    this.heldTimer = undefined;
+    const held = this.held;
+    this.held = [];
+    return held;
+  }
+
+  private sendHeld(): void {
+    for (const data of this.takeHeld()) this.options.transport.sendInput(data);
+  }
+
+  private notifyDropped(reason: InputDropReason): void {
+    (this.options.onInputDropped ?? notifyInputDropped)(reason);
+  }
+
+  private end(): void {
+    this.forget('not-running');
+    this.phase = 'ended';
+    this.published = null;
+  }
+
+  /**
+   * Everything waiting to be sent belongs to a process or a connection that is gone, as does a
+   * takeover in flight: `runTakeControl` ignores its result once it is no longer `pending`.
+   */
+  private forget(reason: InputDropReason | null): void {
+    this.pending = null;
+    this.takingControl = false;
+    this.claimedFrom = null;
+    this.heldReplies = [];
+    this.refusing = null;
+    if (this.takeHeld().length > 0 && reason) this.notifyDropped(reason);
   }
 
   /**
@@ -331,7 +461,11 @@ export class SessionControl {
 
   /** Call after anything that can change the role. */
   private settle(): void {
-    this.sendEarly();
+    if (!this.pending && this.role !== 'unknown') {
+      this.refusing = null;
+      if (this.role === 'controller' || !this.isShared) this.sendHeld();
+      else if (this.held.length > 0) void this.takeControl();
+    }
     this.reconcileSize();
     if (this.heldReplies.length === 0 || this.role === 'unknown' || this.role === 'unclaimed') {
       return;
@@ -345,6 +479,9 @@ export class SessionControl {
   }
 
   private async runTakeControl(): Promise<boolean> {
+    clearTimeout(this.heldTimer);
+    this.heldTimer = undefined;
+    const attempt = (this.attempt += 1);
     const displaced = this.published?.controller ?? null;
     const size = this.desired ?? this.publishedSize;
     const viewer = this.viewer;
@@ -359,16 +496,19 @@ export class SessionControl {
       failure = error ?? new Error('Unknown failure');
     }
 
-    const queued = this.queue;
-    this.queue = [];
+    // Abandoned, see `forget`. Another attempt may have started since.
+    if (attempt !== this.attempt || !this.pending) return false;
+    const queued = this.takeHeld();
     this.pending = null;
-    if (this.disposed) return false;
+    this.refusing = null;
     runInAction(() => {
       this.takingControl = false;
       if (failure === undefined && sameController(this.published?.controller, displaced)) {
         this.claimedFrom = { controller: displaced };
       }
     });
+    // A third computer took over around the same time. Typing again decides it.
+    if (failure === undefined && this.role === 'viewer') failure = new Error('Control was lost');
     if (failure !== undefined) {
       log.warn('SessionControl: failed to take control', { error: failure });
       (this.options.onTakeControlFailed ?? notifyTakeControlFailed)(queued.length > 0);
@@ -376,7 +516,7 @@ export class SessionControl {
     }
     for (const data of queued) this.options.transport.sendInput(data);
     const desired = this.desired;
-    if (desired && size && !sameSize(desired, size) && this.visible && this.role !== 'viewer') {
+    if (desired && size && !sameSize(desired, size) && this.visible) {
       this.sendResize(desired);
     }
     return true;
@@ -420,8 +560,8 @@ export class SessionControl {
   }
 
   private requestViewer(): void {
-    if (this.viewerRequested) return;
-    this.viewerRequested = true;
+    if (this.viewerRequest === 'requested') return;
+    this.viewerRequest = 'requested';
     (this.options.viewer ?? getSessionViewer)().then(
       (viewer) => {
         runInAction(() => {
@@ -430,11 +570,9 @@ export class SessionControl {
         this.settle();
       },
       (error: unknown) => {
-        log.warn('SessionControl: viewer identity unavailable, session control is off', { error });
-        runInAction(() => {
-          this.viewerUnavailable = true;
-        });
-        this.settle();
+        // Without it this computer cannot tell whether it is in control. The next key asks again.
+        log.warn('SessionControl: viewer identity unavailable', { error });
+        this.viewerRequest = 'failed';
       }
     );
   }
@@ -466,5 +604,18 @@ function notifyTakeControlFailed(hadInput: boolean): void {
   toast.error('Could not take control of this terminal', {
     id: 'terminal-take-control-failed',
     description: hadInput ? 'Your input was not sent. Type again to retry.' : 'Try again.',
+  });
+}
+
+function notifyInputDropped(reason: InputDropReason): void {
+  toast.error('Your input was not sent', {
+    id: 'terminal-input-dropped',
+    description: {
+      unknown: 'Could not find out which computer controls this terminal. Try again in a moment.',
+      'too-much':
+        'It is too much to keep until this computer is in control. Take over first, then try again.',
+      disconnected: 'The connection to the host was lost. Type again when it is back.',
+      'not-running': 'Nothing is running in this terminal.',
+    }[reason],
   });
 }

@@ -3,7 +3,7 @@ import {
   findTerminalSession,
   type TerminalSessionState,
 } from '@emdash/core/runtimes/terminals/api';
-import { createScope, type Disposable, type Scope } from '@emdash/shared/concurrency';
+import type { Disposable } from '@emdash/shared/concurrency';
 import { ReplicaLog } from '@emdash/wire/live';
 import { observe, remote } from '@emdash/wire/state';
 import type { Terminal as XtermTerminal } from '@xterm/xterm';
@@ -26,6 +26,7 @@ import {
   SessionControl,
   type SessionControlTransport,
 } from '@core/features/terminals/api/browser/pty/session-control';
+import { SessionListWatch } from '@core/features/terminals/api/browser/pty/session-list-watch';
 import { getSessionViewer } from '@core/features/terminals/api/browser/pty/session-viewer';
 import { createXtermLogSink } from '@core/features/terminals/api/browser/pty/xterm-log-sink';
 import { Resource } from '@core/primitives/async-resource/browser/resource';
@@ -52,7 +53,7 @@ export class TerminalManagerStore implements Disposable {
   private readonly controls = new Map<string, SessionControl>();
   private readonly sessionKeys = new Map<string, string>();
   private liveSessions: Record<string, TerminalSessionState> | null = null;
-  private liveSessionsScope: Scope | null = null;
+  private liveSessionsWatch: SessionListWatch | null = null;
   private readonly stopListening: () => void;
   /** Terminals a call from this window is changing. A read cannot tell their outcome yet. */
   private readonly changing = new Map<string, number>();
@@ -131,11 +132,16 @@ export class TerminalManagerStore implements Disposable {
     this._disposeHostReaction = reaction(
       () => this.hostAccess?.state,
       (state) => {
-        if (state?.kind !== 'ready') return;
+        if (state?.kind !== 'ready') {
+          // Another computer can take over meanwhile, so what is known about control is void.
+          this.liveSessionsWatch?.stop();
+          return;
+        }
         this.list.invalidate();
         const changed = lastHostGeneration !== state.hostGeneration;
         lastHostGeneration = state.hostGeneration;
-        if (changed) this.stopWatchingSessions();
+        if (changed) this.liveSessionsWatch?.stop();
+        this.liveSessionsWatch?.start();
         for (const session of this.sessions.values()) {
           if (!changed) {
             session.resumeIfRequested();
@@ -340,7 +346,8 @@ export class TerminalManagerStore implements Disposable {
     this._disposeReaction();
     this._disposeHostReaction();
     this.stopListening();
-    this.stopWatchingSessions();
+    this.liveSessionsWatch?.stop();
+    this.liveSessionsWatch = null;
     for (const session of this.sessions.values()) {
       session.destroy();
     }
@@ -386,33 +393,39 @@ export class TerminalManagerStore implements Disposable {
     if (!this.controls.has(terminalId)) return;
     this.sessionKeys.set(terminalId, sessionKey);
     this.applyLiveSessions();
-    if (this.liveSessionsScope) return;
-    const scope = createScope({ label: `terminal-manager:sessions:${key.workspaceId}` });
-    this.liveSessionsScope = scope;
-    void getTerminalsClient()
-      .then((client) => {
+    this.liveSessionsWatch ??= this.createSessionsWatch(key.workspaceId);
+    this.liveSessionsWatch.start();
+  }
+
+  private createSessionsWatch(workspaceId: string): SessionListWatch {
+    const watch = new SessionListWatch({
+      label: `terminal-manager:sessions:${workspaceId}`,
+      subscribe: async (scope, failed) => {
+        const client = await getTerminalsClient();
         if (scope.disposed) return;
         const sessions = remote(terminalsContract.sessions, client.sessions, { scope });
         observe(
-          sessions({ workspaceId: key.workspaceId }).states.list,
+          sessions({ workspaceId }).states.list,
           (snapshot) => {
-            if (snapshot.value) {
+            if (snapshot.status === 'error') {
+              failed(snapshot.error);
+            } else if (snapshot.value) {
+              watch.succeeded();
               this.liveSessions = snapshot.value;
               this.applyLiveSessions();
-            } else if (snapshot.status === 'error') {
-              this.sessionsUnavailable(snapshot.error);
             }
           },
           { scope }
         );
-      })
-      .catch((error: unknown) => this.sessionsUnavailable(error));
-  }
-
-  private stopWatchingSessions(): void {
-    void this.liveSessionsScope?.dispose();
-    this.liveSessionsScope = null;
-    this.liveSessions = null;
+      },
+      onLost: () => {
+        this.liveSessions = null;
+        for (const control of this.controls.values()) control.disconnected();
+      },
+      onFailed: (error) =>
+        log.warn('TerminalManagerStore: live sessions unavailable, retrying', { error }),
+    });
+    return watch;
   }
 
   private applyLiveSessions(): void {
@@ -431,11 +444,6 @@ export class TerminalManagerStore implements Disposable {
       const sessionKey = this.sessionKeys.get(terminalId);
       if (sessionKey) control.update(findTerminalSession(sessions, sessionKey));
     }
-  }
-
-  private sessionsUnavailable(error: unknown): void {
-    log.warn('TerminalManagerStore: live sessions unavailable, session control is off', { error });
-    for (const control of this.controls.values()) control.markUnsupported();
   }
 
   private createSession(terminal: Terminal): PtySession {
