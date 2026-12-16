@@ -1755,3 +1755,13 @@ it. New files are that folder, `apps/workspace-server/src/api/worktree-guard.ts`
 | File | Change | Why |
 |---|---|---|
 | `apps/emdash-desktop/package.json` | `version` 0.2.12 → 0.3.0 | Written by `pnpm run release:prepare 0.3.0`; `release.yml` refuses a version that does not match |
+
+## 119. Terminal links follow paths with escaped spaces (`ninebrains/command-click-knp61`)
+
+Command-clicking a dropped macOS screenshot path did nothing. Its spaces are shell-escaped (`\ `), the
+matcher stopped at the first backslash, and agent TUIs break such a path across lines at those spaces.
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/src/core/features/terminals/browser/pty/file-link-detection.ts` | Paths may contain backslash-escaped characters, and the link text is unescaped. A line ending in an escaped space always joins the next; other hard breaks still join at most once each way | Links the whole path from any of its lines, for both Command-click and the context menu |
+| `apps/emdash-desktop/src/renderer/tests/file-link-provider.test.ts` | Escaped, hard-wrapped and line-continuation cases | Guards the above |
