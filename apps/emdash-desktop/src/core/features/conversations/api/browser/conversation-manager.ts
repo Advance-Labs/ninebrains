@@ -25,6 +25,7 @@ import {
   type PublishedSession,
   type SessionControlTransport,
 } from '@core/features/terminals/api/browser/pty/session-control';
+import { hostSupportsSessionControl } from '@core/features/terminals/api/browser/pty/session-control-support';
 import { SessionListWatch } from '@core/features/terminals/api/browser/pty/session-list-watch';
 import { getSessionViewer } from '@core/features/terminals/api/browser/pty/session-viewer';
 import { createXtermLogSink } from '@core/features/terminals/api/browser/pty/xterm-log-sink';
@@ -55,6 +56,7 @@ export class ConversationManagerStore implements Disposable {
   private readonly tuiConnectors = new Map<string, TuiAgentsConnector>();
   /** The latest live list, for conversations added after it arrived. Null when not current. */
   private tuiSessions: TuiSessionList | null = null;
+  private tuiSessionsWatch: SessionListWatch | null = null;
   private offAgentStatusChanged: (() => void) | null = null;
   private offTuiSessionState: (() => void) | null = null;
   private offAcpSessionState: (() => void) | null = null;
@@ -251,27 +253,29 @@ export class ConversationManagerStore implements Disposable {
 
   private listenToTuiSessionState(): () => void {
     if (typeof window === 'undefined') return () => {};
-    let watch: SessionListWatch | undefined;
     const disposeReaction = reaction(
       () => ({ host: this.sessionHost(), accessKind: this.hostAccess?.state.kind }),
       ({ host, accessKind }) => {
-        watch?.stop();
-        watch = undefined;
+        this.tuiSessionsWatch?.stop();
+        this.tuiSessionsWatch = null;
         if (accessKind !== undefined && accessKind !== 'ready') return;
-        watch = this.createTuiSessionsWatch(host);
-        watch.start();
+        this.tuiSessionsWatch = this.createTuiSessionsWatch(host);
+        this.tuiSessionsWatch.start();
       },
       { fireImmediately: true }
     );
     return () => {
       disposeReaction();
-      watch?.stop();
+      this.tuiSessionsWatch?.stop();
+      this.tuiSessionsWatch = null;
     };
   }
 
   private createTuiSessionsWatch(host: SerializedHostRef): SessionListWatch {
     const watch = new SessionListWatch({
       label: `conversation-manager:tui-sessions:${host}`,
+      controls: () => this.tuiControls(),
+      supportsControl: () => hostSupportsSessionControl(parseHostRef(host)),
       subscribe: async (scope, failed) => {
         const client = await getConversationsClient();
         if (scope.disposed) return;
@@ -292,7 +296,9 @@ export class ConversationManagerStore implements Disposable {
           { scope }
         );
       },
-      onLost: () => this.tuiSessionsDisconnected(),
+      onLost: () => {
+        this.tuiSessions = null;
+      },
       onFailed: (error) => {
         log.warn('ConversationManagerStore: live sessions unavailable, retrying', { error });
         // A local host has nothing to lose track of; a failed list has always read as empty.
@@ -302,10 +308,8 @@ export class ConversationManagerStore implements Disposable {
     return watch;
   }
 
-  /** Who controls a session can change while its host is away. */
-  private tuiSessionsDisconnected(): void {
-    this.tuiSessions = null;
-    for (const { control } of this.tuiConnectors.values()) control.disconnected();
+  private *tuiControls(): Iterable<SessionControl> {
+    for (const { control } of this.tuiConnectors.values()) yield control;
   }
 
   /** Undefined while the list has not arrived, which says nothing about what is running. */
@@ -503,6 +507,13 @@ export class ConversationManagerStore implements Disposable {
   }
 
   async hydrateConversation(conversationId: string): Promise<void> {
+    const hydrated = this.hydrate(conversationId);
+    // It restarts an agent that exited.
+    this.tuiConnectors.get(conversationId)?.control.expectStart(hydrated);
+    return hydrated;
+  }
+
+  private async hydrate(conversationId: string): Promise<void> {
     if (this.hostAccess?.liveAction.kind === 'disabled') {
       throw new Error('Live actions are unavailable for this Project.');
     }
@@ -662,9 +673,11 @@ export class ConversationManagerStore implements Disposable {
           const state = this.hostAccess?.state;
           return !state ? 0 : state.kind === 'ready' ? state.hostGeneration : undefined;
         },
-        () => this.isRemote()
+        () => this.isRemote(),
+        () => this.tuiSessionsWatch?.retry()
       );
       this.tuiConnectors.set(conversation.id, tuiConnector);
+      this.tuiSessionsWatch?.adopt(tuiConnector.control);
       if (this.tuiSessions) tuiConnector.sessionChanged(this.tuiSessions[conversation.id]);
       connector = tuiConnector;
     }
@@ -711,7 +724,8 @@ type TuiAgentsConnector = FrontendPtyConnector & {
 function createTuiAgentsConnector(
   conversationId: string,
   generation: () => number | undefined,
-  isRemote: () => boolean
+  isRemote: () => boolean,
+  retry: () => void
 ): TuiAgentsConnector {
   let logBinding: ReplicaLog | null = null;
   let requestedSize: { cols: number; rows: number } | null = null;
@@ -758,7 +772,7 @@ function createTuiAgentsConnector(
       return (await client()).tui.uploadImage({ conversationId }, image);
     },
   };
-  const control = new SessionControl({ transport, isRemote });
+  const control = new SessionControl({ transport, isRemote, retry });
   return {
     control,
     async connect(terminal: Terminal) {

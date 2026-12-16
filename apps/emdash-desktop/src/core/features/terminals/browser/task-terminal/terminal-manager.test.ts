@@ -60,6 +60,12 @@ vi.mock('@core/features/conversations/browser/acp/acp-chat-panel', () => ({
   AcpChatPanel: () => null,
 }));
 
+const sessionControlSupport = vi.hoisted(() => vi.fn());
+
+vi.mock('@core/services/hosts/api/client', () => ({
+  getHostsClient: async () => ({ getSessionControlSupport: sessionControlSupport }),
+}));
+
 const viewer = { viewerId: 'me', label: 'Windows PC' };
 const takeControl = vi.hoisted(() => vi.fn());
 const sendInput = vi.hoisted(() => vi.fn());
@@ -85,6 +91,7 @@ describe('TerminalManagerStore shared sessions', () => {
     for (const mock of [createTerminal, hydrateTerminal, takeControl, sendInput, resize])
       mock.mockReset();
     observeSessions.mockReset();
+    sessionControlSupport.mockResolvedValue('supported');
     listTerminals.mockResolvedValue({ success: true, data: [record] });
     hydrateTerminal.mockResolvedValue({ success: true, data: { key, sessionKey: 'sk' } });
     for (const mock of [takeControl, sendInput, resize])
@@ -92,7 +99,7 @@ describe('TerminalManagerStore shared sessions', () => {
   });
 
   async function open(sessions: Record<string, unknown>) {
-    const store = new TerminalManagerStore('p', 'task', undefined, true);
+    const store = new TerminalManagerStore('p', 'task', undefined, 'ssh-1');
     store.list.setValue([record as never]);
     await store.hydrateTerminal('t1');
     await vi.waitFor(() => expect(observeSessions).toHaveBeenCalledOnce());
@@ -138,7 +145,7 @@ describe('TerminalManagerStore shared sessions', () => {
       },
       liveAction: { kind: 'enabled' },
     } as ProjectHostAccess;
-    const store = new TerminalManagerStore('p', 'task', hostAccess, true);
+    const store = new TerminalManagerStore('p', 'task', hostAccess, 'ssh-1');
     store.list.setValue([record as never]);
     await store.hydrateTerminal('t1');
     await vi.waitFor(() => expect(observeSessions).toHaveBeenCalledOnce());
@@ -163,7 +170,7 @@ describe('TerminalManagerStore shared sessions', () => {
   it('retries a failed session subscription, holding keys until then', async () => {
     vi.useFakeTimers();
     try {
-      const store = new TerminalManagerStore('p', 'task', undefined, true);
+      const store = new TerminalManagerStore('p', 'task', undefined, 'ssh-1');
       store.list.setValue([record as never]);
       await store.hydrateTerminal('t1');
       await vi.advanceTimersByTimeAsync(0);
@@ -182,6 +189,40 @@ describe('TerminalManagerStore shared sessions', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('passes keys through to an older server whose session list keeps failing', async () => {
+    sessionControlSupport.mockResolvedValue('unsupported');
+    const store = new TerminalManagerStore('p', 'task', undefined, 'ssh-1');
+    store.list.setValue([record as never]);
+    await store.hydrateTerminal('t1');
+    await vi.waitFor(() => expect(observeSessions).toHaveBeenCalledOnce());
+    observeSessions.mock.calls[0]?.[1]({ status: 'error', error: new Error('lost') });
+    await vi.waitFor(() => expect(controlOf(store).role).toBe('unsupported'));
+    expect(sessionControlSupport).toHaveBeenCalledWith({
+      host: expect.objectContaining({ id: 'ssh-1' }),
+    });
+    controlOf(store).sendInput('a');
+    await vi.waitFor(() => expect(sendInput).toHaveBeenCalledWith({ ...key, data: 'a' }));
+    store.dispose();
+  });
+
+  it('holds keys typed right after it restarts an exited shell', async () => {
+    const at = (startedAt: number, status: string) => ({
+      status: 'live',
+      value: { sk: { cols: 80, rows: 24, startedAt, status, controller: mine } },
+    });
+    const store = await open(at(1, 'running').value);
+    const publish = observeSessions.mock.calls[0]?.[1];
+    publish(at(1, 'exited'));
+    await store.hydrateTerminal('t1');
+    controlOf(store).sendInput('a');
+    expect(sendInput).not.toHaveBeenCalled();
+    publish(at(2, 'running'));
+    await vi.waitFor(() =>
+      expect(sendInput).toHaveBeenCalledExactlyOnceWith({ ...key, data: 'a' })
+    );
+    store.dispose();
   });
 
   it('passes the viewer when creating, but not when hydrating a hidden terminal', async () => {

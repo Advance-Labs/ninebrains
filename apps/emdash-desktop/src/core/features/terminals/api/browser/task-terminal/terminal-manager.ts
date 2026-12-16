@@ -1,3 +1,4 @@
+import { hostRef } from '@emdash/core/primitives/host/api';
 import type { TerminalShellId } from '@emdash/core/primitives/terminal-shell/api';
 import {
   findTerminalSession,
@@ -26,6 +27,7 @@ import {
   SessionControl,
   type SessionControlTransport,
 } from '@core/features/terminals/api/browser/pty/session-control';
+import { hostSupportsSessionControl } from '@core/features/terminals/api/browser/pty/session-control-support';
 import { SessionListWatch } from '@core/features/terminals/api/browser/pty/session-list-watch';
 import { getSessionViewer } from '@core/features/terminals/api/browser/pty/session-viewer';
 import { createXtermLogSink } from '@core/features/terminals/api/browser/pty/xterm-log-sink';
@@ -65,7 +67,8 @@ export class TerminalManagerStore implements Disposable {
     projectId: string,
     taskId: string,
     readonly hostAccess?: ProjectHostAccess,
-    private readonly isRemote = false
+    /** Set when the project is on a remote host. */
+    private readonly connectionId?: string
   ) {
     this.projectId = projectId;
     this.taskId = taskId;
@@ -320,6 +323,12 @@ export class TerminalManagerStore implements Disposable {
   }
 
   async hydrateTerminal(terminalId: string): Promise<void> {
+    const hydrated = this.hydrate(terminalId);
+    this.controls.get(terminalId)?.expectStart(hydrated); // it restarts a shell that exited
+    return hydrated;
+  }
+
+  private async hydrate(terminalId: string): Promise<void> {
     const store = this.terminals.get(terminalId);
     if (!store) return;
     if (this.hostAccess?.liveAction.kind === 'disabled') {
@@ -380,7 +389,7 @@ export class TerminalManagerStore implements Disposable {
   }
 
   private async withViewer(params: CreateTerminalParams) {
-    if (!this.isRemote) return params;
+    if (this.connectionId === undefined) return params;
     try {
       return { ...params, viewer: await getSessionViewer() };
     } catch (error) {
@@ -400,6 +409,11 @@ export class TerminalManagerStore implements Disposable {
   private createSessionsWatch(workspaceId: string): SessionListWatch {
     const watch = new SessionListWatch({
       label: `terminal-manager:sessions:${workspaceId}`,
+      controls: () => this.controls.values(),
+      supportsControl: async () =>
+        this.connectionId === undefined
+          ? undefined
+          : hostSupportsSessionControl(hostRef('remote', this.connectionId)),
       subscribe: async (scope, failed) => {
         const client = await getTerminalsClient();
         if (scope.disposed) return;
@@ -420,7 +434,6 @@ export class TerminalManagerStore implements Disposable {
       },
       onLost: () => {
         this.liveSessions = null;
-        for (const control of this.controls.values()) control.disconnected();
       },
       onFailed: (error) =>
         log.warn('TerminalManagerStore: live sessions unavailable, retrying', { error }),
@@ -459,7 +472,15 @@ export class TerminalManagerStore implements Disposable {
           const state = this.hostAccess?.state;
           return !state ? 0 : state.kind === 'ready' ? state.hostGeneration : undefined;
         },
-        this.isRemote ? (control) => this.controls.set(terminal.id, control) : undefined
+        this.connectionId === undefined
+          ? undefined
+          : {
+              onControl: (control) => {
+                this.controls.set(terminal.id, control);
+                this.liveSessionsWatch?.adopt(control);
+              },
+              retry: () => this.liveSessionsWatch?.retry(),
+            }
       ),
       () => this.hostAccess?.liveAction.kind !== 'disabled'
     );
@@ -491,7 +512,7 @@ function terminalErrorMessage(error: { type: string; message?: string }): string
 function createTerminalsConnector(
   key: () => Promise<TerminalRuntimeKey>,
   generation: () => number | undefined,
-  onControl?: (control: SessionControl) => void
+  shared?: { onControl: (control: SessionControl) => void; retry: () => void }
 ): FrontendPtyConnector {
   let logBinding: ReplicaLog | null = null;
   let runtimePromise: Promise<TerminalsClient> | null = null;
@@ -544,8 +565,9 @@ function createTerminalsConnector(
       return terminalsRuntime.uploadImage(terminalKey, image);
     },
   };
-  const control = onControl && new SessionControl({ transport, isRemote: () => true });
-  if (control) onControl?.(control);
+  const control =
+    shared && new SessionControl({ transport, isRemote: () => true, retry: shared.retry });
+  if (control) shared.onControl(control);
 
   return {
     control,

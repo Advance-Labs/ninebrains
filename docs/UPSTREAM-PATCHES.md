@@ -1666,6 +1666,8 @@ files are `session-list-watch.ts`, `click-to-take-control.ts` and `shared-termin
 | `src/core/features/conversations/api/browser/conversation-manager.ts` | A live list that has not arrived is ignored, not read as empty; the latest list is applied to conversations added later; a failed subscription is retried | After a reconnect, keys went to a session another computer controlled; later terminals held keys for good |
 | `src/core/features/terminals/api/browser/task-terminal/terminal-manager.ts` | Control is reset while the host is away; a failed subscription is retried | A former controller still thought it was in control; one failure turned control off for the task |
 | `src/core/features/terminals/browser/pty/use-pty.ts` | A plain click in a viewed terminal takes control; a viewer's wheel is not sent as arrow keys | Typing or clicking takes over; arrow keys moved selections in the other computer's program |
+| `src/core/services/hosts/api/contract.ts`, `src/core/services/hosts/node/wire-controller.ts`, `src/core/services/hosts/node/wire-controller.test.ts` | `getSessionControlSupport`, from the agreed protocol version; `unknown` without a connection | An older server must get its keys even if its session list fails. `getProjectRemovalMode` says `unsupported` for some hosts that are only not ready |
+| `src/core/features/{terminals/api/browser/task-terminal/terminal-manager,terminals/api/browser/stores/terminal-registry,conversations/api/browser/conversation-manager}.ts` | Ask for that support; tell `SessionControl` about starts this app asks for | Keys typed right after a restart were refused until the list showed the new process |
 
 ## 114. Operations on a shared host (`shared-host/f`)
 

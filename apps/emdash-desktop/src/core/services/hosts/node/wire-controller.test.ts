@@ -77,3 +77,29 @@ describe('Hosts Wire availability', () => {
     await scope.dispose();
   });
 });
+
+describe('Hosts Wire session control support', () => {
+  it.each([
+    [1, 'supported'],
+    [0, 'unsupported'],
+    [undefined, 'unknown'],
+  ])('reads the agreed protocol minor %s as %s', async (minor, expected) => {
+    const get = () => ({ runtime: { agreedMinor: () => minor } });
+    const controller = createHostsWireController(
+      {
+        get,
+        stateModel: { host: expose(hostsContract.serverStates, { runtime: cell({}) }) },
+      } as never,
+      {
+        host: expose(hostsContract.availability, {
+          state: cell({ kind: 'suspended' as const, reason: 'user-disconnected' as const }),
+        }),
+      } as never,
+      { disconnect: vi.fn() }
+    );
+    const wire = createTestWire(hostsContract, controller);
+    await expect(
+      wire.client.getSessionControlSupport({ host: hostRef('remote', 'ssh-1') })
+    ).resolves.toBe(expected);
+  });
+});

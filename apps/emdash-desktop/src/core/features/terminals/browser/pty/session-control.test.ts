@@ -23,12 +23,14 @@ function setup(options: { remote?: boolean; viewer?: () => Promise<typeof ME> } 
   };
   const onTakeControlFailed = vi.fn();
   const onInputDropped = vi.fn();
+  const retry = vi.fn();
   const control = new SessionControl({
     transport: transport as never,
     isRemote: () => options.remote ?? true,
     viewer: options.viewer ?? (async () => ME),
     onTakeControlFailed,
     onInputDropped,
+    retry,
   });
   const publish = async (
     controller: SessionController | null | undefined,
@@ -49,6 +51,7 @@ function setup(options: { remote?: boolean; viewer?: () => Promise<typeof ME> } 
     settleTakeover,
     onTakeControlFailed,
     onInputDropped,
+    retry,
   };
 }
 
@@ -503,5 +506,143 @@ describe('SessionControl.takeControl for programmatic input', () => {
     void t.control.takeControl().then(done);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(done).toHaveBeenCalledExactlyOnceWith(false);
+  });
+});
+
+describe('SessionControl during a start this app asked for', () => {
+  const record = (startedAt: number, status: 'running' | 'exited' = 'running') => ({
+    ...PANE,
+    startedAt,
+    status,
+    controller: MINE,
+  });
+  const request = () => {
+    let done: () => void = () => {};
+    let fail: (error: Error) => void = () => {};
+    const promise = new Promise<void>((resolve, reject) => {
+      done = resolve;
+      fail = reject;
+    });
+    return { promise, done: () => done(), fail: () => fail(new Error('no')) };
+  };
+
+  it('holds what is typed after a restart for the new process, and nothing from before', async () => {
+    const t = setup();
+    await t.publish(MINE);
+    t.control.update(record(1, 'exited'));
+    t.control.sendInput('before');
+    expect(t.onInputDropped).toHaveBeenCalledExactlyOnceWith('not-running');
+
+    const start = request();
+    t.control.expectStart(start.promise);
+    t.control.sendInput('a');
+    t.control.update(record(1, 'exited')); // the list has not caught up
+    t.control.update(undefined); // the old record was removed
+    start.done();
+    await flush();
+    t.control.sendInput('b');
+    expect(t.calls).toEqual([]);
+
+    t.control.update(record(2));
+    await flush();
+    expect(t.calls).toEqual(['a', 'b']);
+    expect(t.onInputDropped).toHaveBeenCalledOnce();
+  });
+
+  it('drops what was held for the old process when its end arrives after the request', async () => {
+    const t = setup();
+    await t.publish(OTHER);
+    t.control.sendInput('before');
+    t.control.expectStart(request().promise);
+    t.control.update(record(1, 'exited'));
+    expect(t.onInputDropped).toHaveBeenCalledExactlyOnceWith('not-running');
+    t.control.sendInput('after');
+    t.control.update(record(2));
+    await t.settleTakeover(true);
+    expect(t.calls).toEqual(['after']);
+  });
+
+  it('drops it when the start fails, or the new process ends at once', async () => {
+    for (const outcome of ['fails', 'ends']) {
+      const t = setup();
+      await t.publish(MINE);
+      t.control.update(record(1, 'exited'));
+      const start = request();
+      t.control.expectStart(start.promise);
+      t.control.sendInput('a');
+      if (outcome === 'fails') start.fail();
+      else t.control.update(record(2, 'exited'));
+      await flush();
+      expect(t.onInputDropped).toHaveBeenCalledExactlyOnceWith('not-running');
+      t.control.sendInput('b');
+      expect(t.onInputDropped).toHaveBeenCalledTimes(2);
+      t.control.update(record(3));
+      expect(t.calls).toEqual([]);
+    }
+  });
+
+  it('keeps the limit, and stops expecting a process that never shows up', async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    await t.publish(MINE);
+    t.control.update(record(1, 'exited'));
+    t.control.expectStart(Promise.resolve());
+    t.control.sendInput('a');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.onInputDropped).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    t.control.sendInput('b');
+    expect(t.onInputDropped).toHaveBeenLastCalledWith('not-running');
+    expect(t.calls).toEqual([]);
+  });
+
+  it('lets programmatic input wait for the new process', async () => {
+    const t = setup();
+    await t.publish(MINE);
+    t.control.update(record(1, 'exited'));
+    t.control.expectStart(Promise.resolve());
+    const taken = t.control.takeControl();
+    t.control.update(record(2));
+    await expect(taken).resolves.toBe(true);
+  });
+});
+
+describe('SessionControl.cannotTell', () => {
+  it('shows once typing had to be dropped, until a record arrives', async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    t.control.sendInput('a');
+    expect(t.control.cannotTell).toBe(false);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.control.cannotTell).toBe(true);
+    t.control.retryControl();
+    expect(t.retry).toHaveBeenCalledOnce();
+    t.control.sendInput('b');
+    expect(t.calls).toEqual([]);
+    await t.publish(MINE);
+    expect(t.control.cannotTell).toBe(false);
+  });
+
+  it('asks for the viewer identity again on a retry', async () => {
+    const viewer = vi.fn(async () => ME).mockRejectedValueOnce(new Error('no identity'));
+    const t = setup({ viewer });
+    await t.publish(MINE);
+    t.control.setStalled(true);
+    expect(t.control.cannotTell).toBe(true);
+    t.control.retryControl();
+    await flush();
+    expect(t.control.role).toBe('controller');
+    expect(t.control.cannotTell).toBe(false);
+  });
+
+  it('is not shown for a local, unsupported or ended session', async () => {
+    const local = setup({ remote: false });
+    local.control.setStalled(true);
+    expect(local.control.cannotTell).toBe(false);
+    const t = setup();
+    await t.publish(MINE);
+    t.control.update(undefined);
+    t.control.setStalled(true);
+    expect(t.control.cannotTell).toBe(false);
   });
 });

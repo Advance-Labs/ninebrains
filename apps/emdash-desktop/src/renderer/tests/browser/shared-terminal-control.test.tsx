@@ -193,4 +193,19 @@ describe('taking control from the pane', () => {
     });
     expect(s.transport.takeControl).not.toHaveBeenCalled();
   });
+
+  it('says when it cannot tell who is in control, and offers to retry', async () => {
+    const s = createSession('cannot-tell');
+    await show(s);
+    const retry = vi.spyOn(s.control, 'retryControl');
+    await act(async () => s.control.setStalled(true));
+    expect(container.textContent).toContain('Cannot tell which computer is in control');
+    const button = container.querySelector('button')!;
+    expect(button.textContent).toBe('Retry');
+    await act(async () => button.click());
+    expect(retry).toHaveBeenCalledOnce();
+    expect(s.transport.takeControl).not.toHaveBeenCalled();
+    await s.publish(MINE);
+    expect(container.querySelector('button')).toBeNull();
+  });
 });

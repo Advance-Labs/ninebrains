@@ -1,4 +1,5 @@
 import { hostRef, sshConnectionIdOf } from '@emdash/core/primitives/host/api';
+import { supportsSharedHost } from '@emdash/core/workspace-server';
 import { createController, type Controller } from '@emdash/wire/rpc';
 import type { SshService } from '@core/primitives/ssh/api';
 import { hostsContract } from '../api';
@@ -38,6 +39,11 @@ export function createHostsWireController(
     getConnectedClients: async ({ connectionId }) => ({
       others: await managed(connectionId).otherClients(),
     }),
+    getSessionControlSupport: ({ host }) => {
+      const minor = service.get(host)?.runtime.agreedMinor();
+      if (minor === undefined) return 'unknown';
+      return supportsSharedHost(minor) ? 'supported' : 'unsupported';
+    },
     installServer: ({ connectionId }) => server(connectionId).install(),
     startServer: ({ connectionId }) => server(connectionId).start(),
     stopServer: ({ connectionId }) => server(connectionId).stop(),

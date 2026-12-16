@@ -267,7 +267,6 @@ describe('ConversationManagerStore session hydration', () => {
     );
     const internals = store as unknown as {
       handleTuiSessionListChanged(list: Record<string, unknown> | undefined): void;
-      tuiSessionsDisconnected(): void;
       addConversation(conversation: unknown): void;
     };
     const list = (viewerId: string, since: number) => ({
@@ -290,11 +289,11 @@ describe('ConversationManagerStore session hydration', () => {
       })
     );
     const { connector } = store.sessions.get('conversation-1') as unknown as {
-      connector: { sendInput(data: string): void; control: { role: string } };
+      connector: { sendInput(data: string): void; control: { role: string; disconnected(): void } };
     };
     await vi.waitFor(() => expect(connector.control.role).toBe('controller'));
 
-    internals.tuiSessionsDisconnected();
+    connector.control.disconnected();
     internals.handleTuiSessionListChanged(undefined); // what the rebuilt observer reports first
     connector.sendInput('a');
     await new Promise((resolve) => setTimeout(resolve));
@@ -305,6 +304,53 @@ describe('ConversationManagerStore session hydration', () => {
     expect(takeControl).toHaveBeenCalledOnce();
     expect(takeControl.mock.invocationCallOrder[0]).toBeLessThan(
       sendInput.mock.invocationCallOrder[0] ?? 0
+    );
+    store.dispose();
+  });
+
+  it('holds keys typed right after it restarts an exited agent', async () => {
+    const sendInput = vi.fn(async () => ({ success: true, data: undefined }));
+    const hydrate = vi.fn(async () => ({ success: true, data: undefined }));
+    conversationsClientOverride.current = {
+      tui: { resize: tuiResize, sendInput },
+      hydrateConversation: hydrate,
+    };
+    const conversation = {
+      id: 'conversation-1',
+      projectId: 'project-1',
+      taskId: 'task-1',
+      providerId: 'claude',
+      title: 'Claude (1)',
+    };
+    const store = new ConversationManagerStore('project-1', 'task-1', [conversation as never], () =>
+      formatHostRef(hostRef('remote', 'connection-1'))
+    );
+    const { connector } = store.sessions.get('conversation-1') as unknown as {
+      connector: { sendInput(data: string): void };
+    };
+    const publish = (startedAt: number, status: string) =>
+      (
+        store as unknown as { handleTuiSessionListChanged(list: unknown): void }
+      ).handleTuiSessionListChanged({
+        'conversation-1': {
+          status,
+          cols: 80,
+          rows: 24,
+          startedAt,
+          controller: { viewerId: 'me', label: 'me', since: 1 },
+        },
+      });
+    publish(1, 'running');
+    publish(1, 'exited');
+    await store.hydrateConversation('conversation-1');
+    expect(hydrate).toHaveBeenCalledOnce();
+    connector.sendInput('a');
+    publish(2, 'running');
+    await vi.waitFor(() =>
+      expect(sendInput).toHaveBeenCalledExactlyOnceWith({
+        conversationId: 'conversation-1',
+        data: 'a',
+      })
     );
     store.dispose();
   });
