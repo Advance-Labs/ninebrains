@@ -200,6 +200,10 @@ export function createHostService(options: CreateHostServiceOptions): HostServic
           return err(translateHostPreparationError(options.host, 'handshaking', error));
         }
       },
+      agreedMinor: () =>
+        peek(managed.availability).kind === 'ready'
+          ? managed.supervisor.attachment.currentHandshake()?.agreedMinor
+          : undefined,
       client: async (request) => {
         scope.signal.throwIfAborted();
         if (request?.waitForReady === false) {

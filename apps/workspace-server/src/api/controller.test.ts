@@ -6,6 +6,12 @@ import { PassThrough } from 'node:stream';
 import { parseAbsolute } from '@emdash/core/primitives/path/api';
 import type { TerminalShellResolver } from '@emdash/core/primitives/terminal-shell/api';
 import type { AcpApiContract } from '@emdash/core/runtimes/acp/api';
+import { catalogContract } from '@emdash/core/runtimes/catalog/api';
+import {
+  CatalogRuntime,
+  createCatalogController,
+  createInMemoryCatalogStore,
+} from '@emdash/core/runtimes/catalog/node';
 import { filesContract } from '@emdash/core/runtimes/files/api';
 import { createFilesController, FilesRuntime } from '@emdash/core/runtimes/files/node';
 import { gitContract } from '@emdash/core/runtimes/git/api';
@@ -18,6 +24,7 @@ import { PROTOCOL_VERSION, workspaceWireContract } from '@emdash/core/workspace-
 import { ok } from '@emdash/shared';
 import { client as createClient, connect, serve, streamTransport } from '@emdash/wire/rpc';
 import type { ContractClient } from '@emdash/wire/rpc';
+import { remote, snapshot } from '@emdash/wire/state';
 import { createTestWire } from '@emdash/wire/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { createTestWorkspaceWireController } from '../testing/controller';
@@ -161,6 +168,35 @@ describe('runtime domain forwarding', () => {
       await workspace.dispose();
       await terminals.dispose();
       terminalsRuntime.dispose();
+    }
+  });
+
+  it('forwards catalog mutations and the records live model', async () => {
+    const runtime = new CatalogRuntime({ store: createInMemoryCatalogStore() });
+    const catalog = createTestWire(catalogContract, createCatalogController(runtime));
+    const workspace = createTestWire(
+      workspaceWireContract,
+      createTestWorkspaceWireController({ catalog: catalog.client })
+    );
+    const records = remote(workspaceWireContract.catalog.records, workspace.client.catalog.records);
+
+    try {
+      await expect(
+        workspace.client.catalog.createProject({
+          id: 'p1',
+          createdAt: 1,
+          repositoryWorkspaceId: 'repo-1',
+          name: 'Ninebrains',
+        })
+      ).resolves.toMatchObject({ success: true, data: { id: 'p1', revision: 1 } });
+      const state = records(undefined).states.snapshot;
+      await state.refresh();
+      expect(snapshot(state).value?.projects['p1']?.name).toBe('Ninebrains');
+    } finally {
+      await records.dispose();
+      await workspace.dispose();
+      await catalog.dispose();
+      runtime.dispose();
     }
   });
 

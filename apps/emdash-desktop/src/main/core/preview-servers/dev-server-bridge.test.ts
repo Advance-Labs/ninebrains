@@ -1,3 +1,4 @@
+import { hostRef } from '@emdash/core/primitives/host/api';
 import type { TerminalDevServerList } from '@emdash/core/runtimes/terminals/api';
 import type * as WireState from '@emdash/wire/state';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -141,6 +142,48 @@ describe('createDevServerBridge', () => {
       },
     });
     expect(unregisterStopHandler).toHaveBeenCalledOnce();
+  });
+
+  it('resolves a dev server started by another desktop through its own connection', async () => {
+    mocks.list = {
+      detected: {
+        ...mocks.list.detected!,
+        key: {
+          workspace: hostFileRefFromNativePath('/repo', 'other-desktop-connection'),
+          id: 'other-project:task-1:terminal-1',
+        },
+      },
+    };
+    const resolveWorkspace = vi.fn(async () => ({
+      projectId: 'project-1',
+      workspaceId: 'workspace-1',
+    }));
+    const registerDetectedTarget = vi.fn(async () => undefined);
+    const bridge = await createDevServerBridge(
+      {
+        terminals: { devServers: {}, sendInput: vi.fn() },
+        scripts: { devServers: {}, sendInput: vi.fn() },
+      } as never,
+      {
+        previewServers: {
+          registerDetectedTarget,
+          handleTerminalSourceClosed: vi.fn(async () => {}),
+          registerStopTerminalServerHandler: vi.fn(() => vi.fn()),
+        },
+        resolveWorkspace,
+      } as unknown as DevServerBridgeDependencies,
+      { transport: 'ssh', connectionId: 'connection-1' }
+    );
+
+    expect(resolveWorkspace).toHaveBeenCalledWith('/repo', hostRef('remote', 'connection-1'));
+    expect(registerDetectedTarget).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'project-1',
+        connectionId: 'connection-1',
+        source: { kind: 'terminal-output', terminalId: 'terminal-1' },
+      })
+    );
+    await bridge.dispose();
   });
 
   it('registers script-plane dev servers under lifecycle terminal ids and interrupts via the scripts runtime', async () => {

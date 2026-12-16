@@ -1,4 +1,5 @@
 import { hostRef } from '@emdash/core/primitives/host/api';
+import { PROTOCOL_VERSION } from '@emdash/core/workspace-server';
 import { createScope, describeScope } from '@emdash/shared/concurrency';
 import { deferred } from '@emdash/shared/testing';
 import { peek } from '@emdash/wire/state';
@@ -326,6 +327,16 @@ describe('Hosts production supervisor ownership', () => {
     await expect(original.runtime.waitUntilReady()).resolves.toMatchObject({
       success: false,
     });
+  });
+
+  it('exposes the negotiated minor only while the host is ready', async () => {
+    const agreed = Number(PROTOCOL_VERSION.split('.')[1]);
+    fixture.service.lease('ssh-1', fixture.scope);
+    expect(fixture.host().runtime.agreedMinor()).toBeUndefined();
+    await fixture.host().runtime.client();
+    expect(fixture.host().runtime.agreedMinor()).toBe(agreed);
+    await fixture.service.lifecycle.disconnect('ssh-1');
+    expect(fixture.host().runtime.agreedMinor()).toBeUndefined();
   });
 
   it('does not let background consumers undo explicit Disconnect', async () => {

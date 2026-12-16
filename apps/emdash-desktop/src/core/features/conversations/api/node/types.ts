@@ -1,3 +1,4 @@
+import type { SessionViewer } from '@emdash/core/primitives/session-control/api';
 import { type Conversation } from '@core/primitives/conversations/api';
 
 export type EnsureConversationSessionMode = 'start' | 'resume';
@@ -12,6 +13,7 @@ export type EnsureConversationSessionRequest = {
   conversation: Conversation;
   mode: EnsureConversationSessionMode;
   initialSize?: { cols: number; rows: number };
+  viewer?: SessionViewer;
   initialPrompt?: string;
 };
 

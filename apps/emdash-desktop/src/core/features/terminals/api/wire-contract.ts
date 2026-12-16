@@ -1,11 +1,29 @@
 import { hostRefSchema } from '@emdash/core/primitives/host/api';
 import {
+  SESSION_IMAGE_MAX_BYTES,
+  SESSION_IMAGE_MIME_TYPES,
+  sessionImageUploadErrorSchema,
+  sessionImageUploadResultSchema,
+  sessionViewerSchema,
+} from '@emdash/core/primitives/session-control/api';
+import {
   terminalShellAvailabilityListSchema,
   terminalShellIdSchema,
 } from '@emdash/core/primitives/terminal-shell/api';
-import { terminalErrorSchema, terminalSizeSchema } from '@emdash/core/runtimes/terminals/api';
+import {
+  terminalErrorSchema,
+  terminalSessionListSchema,
+  terminalSizeSchema,
+} from '@emdash/core/runtimes/terminals/api';
 import { runtimeResolveErrorSchema } from '@emdash/core/services/runtime-broker/api';
-import { defineContract, fallible, liveLog } from '@emdash/wire/rpc';
+import {
+  defineContract,
+  fallible,
+  liveLog,
+  liveModel,
+  liveState,
+  uploadFile,
+} from '@emdash/wire/rpc';
 import { z } from 'zod';
 import { projectAttachmentErrorSchema } from '@core/features/projects/api/attachments';
 
@@ -25,6 +43,7 @@ export const terminalCreateInputSchema = z.object({
   name: z.string(),
   shell: terminalShellIdSchema.optional(),
   initialSize: terminalSizeSchema.optional(),
+  viewer: sessionViewerSchema.optional(),
 });
 
 export const terminalTaskInputSchema = z.object({
@@ -38,6 +57,7 @@ export const terminalDeleteInputSchema = terminalTaskInputSchema.extend({
 
 export const terminalHydrateInputSchema = terminalDeleteInputSchema.extend({
   initialSize: terminalSizeSchema.optional(),
+  viewer: sessionViewerSchema.optional(),
 });
 
 export const terminalRenameInputSchema = z.object({
@@ -50,11 +70,14 @@ export const terminalHydrateResultSchema = z.object({
     workspaceId: z.string(),
     terminalId: z.string(),
   }),
+  /** `terminalSessionKey` of this terminal; look it up with `findTerminalSession`. */
+  sessionKey: z.string(),
 });
 
 export const terminalCreateResultSchema = z.object({
   terminal: terminalRecordSchema,
   key: terminalHydrateResultSchema.shape.key,
+  sessionKey: terminalHydrateResultSchema.shape.sessionKey,
 });
 
 export const terminalRuntimeKeySchema = terminalHydrateResultSchema.shape.key;
@@ -63,7 +86,13 @@ export const terminalRuntimeDataInputSchema = terminalRuntimeKeySchema.extend({
   data: z.string(),
 });
 
-export const terminalRuntimeResizeInputSchema = terminalRuntimeKeySchema.merge(terminalSizeSchema);
+export const terminalRuntimeResizeInputSchema = terminalRuntimeKeySchema
+  .merge(terminalSizeSchema)
+  .extend({ viewer: sessionViewerSchema.optional() });
+
+export const terminalRuntimeTakeControlInputSchema = terminalRuntimeKeySchema
+  .merge(terminalSizeSchema)
+  .extend({ viewer: sessionViewerSchema });
 
 export const terminalShellAvailabilityInputSchema = z.object({
   host: hostRefSchema,
@@ -132,6 +161,23 @@ export const terminalsContract = defineContract({
     input: terminalRuntimeResizeInputSchema,
     data: z.void(),
     error: terminalSliceErrorSchema,
+  }),
+  takeControl: fallible({
+    input: terminalRuntimeTakeControlInputSchema,
+    data: z.void(),
+    error: terminalSliceErrorSchema,
+  }),
+  uploadImage: uploadFile({
+    input: terminalRuntimeKeySchema,
+    accept: SESSION_IMAGE_MIME_TYPES,
+    maxSize: SESSION_IMAGE_MAX_BYTES,
+    result: sessionImageUploadResultSchema,
+    error: z.union([terminalSliceErrorSchema, sessionImageUploadErrorSchema]),
+  }),
+  /** Every live terminal session on the workspace's host, for `controller` and published size. */
+  sessions: liveModel({
+    key: z.object({ workspaceId: z.string() }),
+    states: { list: liveState({ data: terminalSessionListSchema }) },
   }),
   kill: fallible({
     input: terminalRuntimeKeySchema,

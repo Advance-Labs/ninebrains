@@ -175,6 +175,7 @@ export async function createConversation(
           taskId: params.taskId,
           conversationId: id,
           initialSize: params.initialSize,
+          viewer: params.viewer,
           database,
           telemetry,
           taskSessions: dependencies.taskSessions,

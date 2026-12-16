@@ -1,3 +1,4 @@
+import type { SessionViewer } from '@emdash/core/primitives/session-control/api';
 import { KeyedMutex } from '@emdash/shared/concurrency';
 import { and, eq } from 'drizzle-orm';
 import { conversationRegistryTable as conversations } from '@core/features/conversations/api/node/registry';
@@ -16,6 +17,7 @@ export type LaunchTuiConversationInput = {
   taskId: string;
   conversationId: string;
   initialSize?: { cols: number; rows: number };
+  viewer?: SessionViewer;
   database: LaunchTuiConversationDb;
   telemetry: Pick<TelemetryService, 'capture'>;
   taskSessions: Pick<TaskSessionManager, 'getTask'>;
@@ -33,6 +35,7 @@ export async function launchTuiConversation({
   taskId,
   conversationId,
   initialSize,
+  viewer,
   database,
   telemetry,
   taskSessions,
@@ -68,6 +71,7 @@ export async function launchTuiConversation({
       conversation,
       mode: isFirstSpawn ? 'start' : 'resume',
       initialSize,
+      viewer,
       initialPrompt,
     });
 

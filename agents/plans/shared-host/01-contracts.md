@@ -1,7 +1,10 @@
 # Contracts
 
-Job **C0** lands these types. After it merges they are frozen: a lane that needs a change files a
-request with the orchestrator and waits. Names marked *(new)* do not exist yet.
+Job **C0** landed these types. They are frozen: a lane that needs a change files a request with the
+orchestrator and waits. The code is authoritative; this page explains it.
+
+Import from `@emdash/core/workspace-server`, `@emdash/core/primitives/session-control/api`,
+`@emdash/core/runtimes/catalog/{api,node}` and `@emdash/core/runtimes/{terminals,tui-agents}/api`.
 
 ## 1. Protocol
 
@@ -9,7 +12,7 @@ request with the orchestrator and waits. Names marked *(new)* do not exist yet.
 change here is additive. New fields on existing schemas are `.optional()`.
 
 ```ts
-// packages/core/src/workspace-server/versions/features.ts (new)
+// packages/core/src/workspace-server/versions/features.ts
 export const SHARED_HOST_MIN_MINOR = 1;
 export function supportsSharedHost(agreedMinor: number): boolean {
   return agreedMinor >= SHARED_HOST_MIN_MINOR;
@@ -17,13 +20,23 @@ export function supportsSharedHost(agreedMinor: number): boolean {
 ```
 
 - `wireHealthSchema` gains `connectedClients: z.number().int().nonnegative().optional()`, counting
-  open socket sessions, including the caller's.
+  open socket sessions, including the caller's. C0 adds the field only; lane B fills it in. Absent
+  means unknown, not zero.
 - `catalog` mounts directly on `workspaceWireContract`, beside `portForwards`. It is **not** added
   to `hostRuntimesDefinitions`, so local desktop workers are unaffected.
 
+**Reading the negotiated minor per host:** `hosts.get(host)?.runtime.agreedMinor()`, on
+`HostRuntimeAccess` in `apps/emdash-desktop/src/core/services/hosts/api/node/host-runtime.ts`.
+
+| Result | Meaning |
+|---|---|
+| `hosts.get(host)` is undefined, and the host is local | `local` |
+| `agreedMinor()` is undefined | Not ready: `unreachable`, never `local` |
+| A number | `supportsSharedHost(minor)` decides between `shared` and `unsupported` |
+
 ## 2. Catalog
 
-Location *(new)*: `packages/core/src/runtimes/catalog/{api,node}`. Copy the shape of
+Location: `packages/core/src/runtimes/catalog/{api,node}`, shaped like
 `packages/core/src/runtimes/conversations/`. Timestamps are Unix milliseconds. Desktop SQLite stores
 text timestamps, so lane C owns the conversion.
 
@@ -72,17 +85,19 @@ export const catalogConversationLinkSchema = z.object({
 
 // One state, so a reader never sees a task without its project.
 export const catalogSnapshotSchema = z.object({
-  hostId: z.string().uuid(), // created once, stored with the data
+  hostId: z.uuid(), // created once, stored with the data
   projects: z.record(z.string(), catalogProjectSchema),
   tasks: z.record(z.string(), catalogTaskSchema),
   terminals: z.record(z.string(), catalogTerminalSchema),
   conversationLinks: z.record(z.string(), catalogConversationLinkSchema),
 });
 
+export const catalogKindSchema = z.enum(['project', 'task', 'terminal', 'conversation-link']);
+
 export const catalogErrorSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('not-found'), kind: z.string(), id: z.string() }),
-  z.object({ type: z.literal('deleted'), kind: z.string(), id: z.string() }),
-  z.object({ type: z.literal('conflict'), kind: z.string(), id: z.string(), field: z.string() }),
+  z.object({ type: z.literal('not-found'), kind: catalogKindSchema, id: z.string() }),
+  z.object({ type: z.literal('deleted'), kind: catalogKindSchema, id: z.string() }),
+  z.object({ type: z.literal('conflict'), kind: catalogKindSchema, id: z.string(), field: z.string() }),
   z.object({ type: z.literal('io'), message: z.string() }),
 ]);
 ```
@@ -93,17 +108,19 @@ export const catalogContract = defineContract({
     key: z.void().optional(),
     states: { snapshot: liveState({ data: catalogSnapshotSchema }) },
   }),
-  importBatch: fallible({ input: importBatchInput, data: importBatchResult, error: catalogErrorSchema }),
-  createProject: fallible({ input: createProjectInput, data: catalogProjectSchema, error: catalogErrorSchema }),
-  updateProject: fallible({ input: updateProjectInput, data: catalogProjectSchema, error: catalogErrorSchema }),
-  createTask: fallible({ input: createTaskInput, data: catalogTaskSchema, error: catalogErrorSchema }),
-  updateTask: fallible({ input: updateTaskInput, data: catalogTaskSchema, error: catalogErrorSchema }),
-  createTerminal: fallible({ input: createTerminalInput, data: catalogTerminalSchema, error: catalogErrorSchema }),
-  updateTerminal: fallible({ input: updateTerminalInput, data: catalogTerminalSchema, error: catalogErrorSchema }),
+  importBatch: fallible({ input: importBatchInputSchema, data: importBatchResultSchema, error: catalogErrorSchema }),
+  createProject: fallible({ input: createProjectInputSchema, data: catalogProjectSchema, error: catalogErrorSchema }),
+  updateProject: fallible({ input: updateProjectInputSchema, data: catalogProjectSchema, error: catalogErrorSchema }),
+  createTask: fallible({ input: createTaskInputSchema, data: catalogTaskSchema, error: catalogErrorSchema }),
+  updateTask: fallible({ input: updateTaskInputSchema, data: catalogTaskSchema, error: catalogErrorSchema }),
+  createTerminal: fallible({ input: createTerminalInputSchema, data: catalogTerminalSchema, error: catalogErrorSchema }),
+  updateTerminal: fallible({ input: updateTerminalInputSchema, data: catalogTerminalSchema, error: catalogErrorSchema }),
   linkConversation: fallible({ input: catalogConversationLinkSchema, data: catalogConversationLinkSchema, error: catalogErrorSchema }),
-  remove: fallible({ input: removeInput, data: z.void(), error: catalogErrorSchema }),
+  remove: fallible({ input: removeInputSchema, data: z.void(), error: catalogErrorSchema }),
 });
 ```
+
+Types drop the `Schema` suffix: `CreateTaskInput`, `CatalogTask`, `CatalogError`.
 
 | Input | Shape |
 |---|---|
@@ -112,27 +129,43 @@ export const catalogContract = defineContract({
 | `updateTaskInput` | `{ id, patch: { name?, status?, isPinned?, archivedAt?, linkedIssue?, workspaceId? } }` |
 | `updateTerminalInput` | `{ id, patch: { name? } }` |
 | `removeInput` | `{ kind: 'project' \| 'task' \| 'terminal' \| 'conversation-link', id }` |
-| `importBatchInput` | `{ projects, tasks, terminals, conversationLinks }`, arrays of create shapes |
+| `importBatchInput` | `{ projects, tasks, terminals, conversationLinks }`, arrays of create shapes. Tasks carry no `conversationLinks` of their own |
 | `importBatchResult` | `{ projectIds: Record<string, string>, skippedDeleted: { kind, id }[] }` |
 
 Semantics:
 
 - **Create is idempotent.** Same id and same immutable fields returns the current record. A
-  different immutable field returns `conflict`. A tombstoned id returns `deleted`. Immutable:
+  different immutable field returns `conflict`. A tombstoned id returns `deleted`, as does a
+  tombstoned parent. Immutable:
   `repositoryWorkspaceId`, `projectId`, `taskId`, `type`, `automationRunId`, `shellId`.
 - **`createProject` is canonical.** If a live project already has that `repositoryWorkspaceId`, it
   returns that one, possibly with a different id. Callers must use the returned id.
 - **Updates change only fields present in `patch`.** The host sets `statusChangedAt` when `status`
   changes. An identical patch is a no-op and keeps `revision`.
-- **`remove` is idempotent**, cascades to children, and writes tombstones for everything it removes.
-  It never touches sessions, worktrees or conversations.
-- **`importBatch` is one transaction.** Existing records win over imported ones. Tombstoned items
-  are reported in `skippedDeleted`.
-- Missing parents return `not-found`. Every mutation commits to disk before the snapshot publishes.
+- **`remove` is idempotent**, cascades to children, and writes tombstones for the projects, tasks and
+  terminals it removes. It never touches sessions, worktrees or conversations.
+- **A cascade does not tombstone conversation links.** Deleting a task can keep its conversations,
+  which may then be linked to another task. A late link to the deleted task still returns `deleted`
+  for the task. Removing a link directly does write a tombstone.
+- **`linkConversation` moves** a conversation that is linked elsewhere.
+- **`importBatch` is one transaction.** Existing records win over imported ones. Children follow
+  their project to its canonical id. `projectIds` maps every accepted project, unchanged ids
+  included. Items that were deleted, or whose parent was, are reported in `skippedDeleted`.
+- Missing parents return `not-found`; in `importBatch` that fails the whole batch. A child whose
+  `projectId` differs from its task's returns `conflict` on `projectId`.
+- Every mutation commits to disk before the snapshot publishes.
+
+These rules are pure functions in `api/operations.ts`: each takes `CatalogData` (snapshot plus
+tombstones), an input and the time, and returns the result with a `CatalogChange` to write, or null.
+`CatalogRuntime` commits that change through a `CatalogStore` and then publishes.
+
+**Lane B** replaces `createInMemoryCatalogStore()` in `node/component.ts` with a SQLite
+`CatalogStore` (`load`, `commit`, `close`) at `config.databasePath`, which is
+`<state>/catalog.db`. Until then every server start has a new `hostId` and an empty catalog.
 
 ## 3. Session control
 
-Location *(new)*: `packages/core/src/primitives/session-control/api`. It is a pure primitive,
+Location: `packages/core/src/primitives/session-control/api`. It is a pure primitive,
 because runtimes may not depend on each other.
 
 ```ts
@@ -144,6 +177,13 @@ export const sessionViewerSchema = z.object({
 export const sessionControllerSchema = sessionViewerSchema.extend({
   since: z.number().int(),
 });
+
+/** Makes `viewer` the controller; one that already holds control keeps its record. */
+export function claimControl(
+  controller: SessionController | null,
+  viewer: SessionViewer,
+  now: number
+): SessionController;
 
 /** Null when the request should be ignored. */
 export function decideResize(
@@ -165,9 +205,9 @@ Added to **both** `terminalsContract` and `tuiAgentsContract`:
 ```ts
 // session state
 controller: sessionControllerSchema.nullable().optional(),
-// resize and start inputs
+// resize and start inputs (and resume, which shares the start input)
 viewer: sessionViewerSchema.optional(),
-// new procedure; the key is each runtime's existing session key
+// new procedures; the key is `{ key: TerminalKey }` or `{ conversationId }`
 takeControl: fallible({
   input: sessionKey.extend({
     viewer: sessionViewerSchema,
@@ -175,35 +215,92 @@ takeControl: fallible({
     rows: z.number().int().positive(),
   }),
   data: z.void(),
-  error: existingNotFoundError,
+  error, // terminals: not-found | terminal-runtime-error; TUI: not-found | runtime-unavailable
+}),
+uploadImage: uploadFile({
+  input: sessionKey,
+  accept: SESSION_IMAGE_MIME_TYPES, // png, jpeg, gif, webp
+  maxSize: SESSION_IMAGE_MAX_BYTES, // 25 MiB
+  result: z.object({ path: z.string().min(1) }), // absolute path on the host
+  error: sessionImageUploadErrorSchema,
 }),
 ```
 
 `takeControl` sets the controller and resizes as one step. `sendInput` is unchanged and unchecked,
 because prompt injection and automation use it. Gating keystrokes is the renderer's job.
 
+- **`controller` has three states.** A record: that viewer is in control. `null`: nobody yet.
+  Absent: this host has no session control, as with a local worker or an older server. When it is
+  absent the app must behave as before and call neither `takeControl` nor `uploadImage`, which an
+  older server does not have. Lane D must therefore publish `null`, not omit it, and only on the
+  server, so local sessions stay absent.
+- **`viewer` on start** makes that viewer the controller only if the call spawns the session.
+  It is dropped from persisted TUI intents.
+- **Upload errors:** `not-found`, `upload-unavailable` (no upload directory, as in local workers),
+  `upload-rejected` (the bytes are not an accepted image) and `io`. A wrong declared type or an
+  oversized file fails earlier, as a `WireError`. The client's file name is never used in the path.
+- **Stubs:** until lane D lands, both controllers return `terminal-runtime-error` or
+  `runtime-unavailable` for `takeControl`, and `upload-unavailable` for `uploadImage`.
+
+### Viewer identity and the renderer
+
+`(await getHostClient()).getViewerIdentity()` returns this desktop's `SessionViewer`. `viewerId` is
+the persistent desktop client id already sent in the host handshake; `label` is the computer name.
+Both are constant for the life of the process, so fetch once. The **renderer passes `viewer`
+explicitly**; the desktop controllers forward it unchanged and never add one, so a hidden pane or a
+background start can leave it out.
+
+| Desktop procedure | Addition |
+|---|---|
+| `terminals.create`, `terminals.hydrate` | `viewer?` in; `sessionKey` out, beside `key` |
+| `terminals.resize` | `viewer?` |
+| `terminals.takeControl`, `terminals.uploadImage` | New, keyed by `{ workspaceId, terminalId }` |
+| `terminals.sessions` | New live model, keyed by `{ workspaceId }`, listing the whole host's sessions |
+| `conversations.createConversation`, `conversations.hydrateConversation` | `viewer?` |
+| `conversations.tui.start`, `.resume`, `.resize` | `viewer?` |
+| `conversations.tui.takeControl`, `conversations.tui.uploadImage` | New, keyed by `{ conversationId }` |
+
+Find a terminal's state with `findTerminalSession(list, sessionKey)`. Conversation state is already
+in `conversations.tui.sessions`, keyed by conversation id.
+
 ## 4. Terminal identity
 
 Desktops send different `workspace.host` values for the same machine. The **host** ignores it:
 
 ```ts
-// packages/core/src/runtimes/terminals/api/session-key.ts (new)
+// packages/core/src/runtimes/terminals/api/session-key.ts
 /** Stable for a terminal on this host, whichever desktop asks. */
 export function terminalSessionKey(key: TerminalKey): string;
+
+/** Also works when the list is indexed by an older server's key. */
+export function findTerminalSession(
+  sessions: Readonly<Record<string, TerminalSessionState>>,
+  sessionKey: string
+): TerminalSessionState | undefined;
 ```
 
 - It is computed from the workspace path and the last segment of `key.id` (the terminal id), never
   from the host ref, project id or task id.
-- Live `sessions` and `devServers` maps use it. Desktop code looks up by this function and must not
-  build keys by hand.
+- Lane D switches the live `sessions` and `devServers` maps to it. C0 leaves the runtime's own keying
+  alone. Desktop code looks up with `findTerminalSession` and must not build keys by hand.
+- `key` inside a session or dev server still names the desktop that started it. Never resolve a host
+  from it. The dev-server bridge now uses its own connection instead, so previews work on both
+  desktops.
 - New tmux identities are `terminal:<terminalId>` and `conversation:<conversationId>`. Before
   creating a session, resolution also matches an existing identity whose last `:` segment is the
   same id, so sessions started before the upgrade are found.
 
 ## 5. Desktop gateway
 
-Location *(new)*: `apps/emdash-desktop/src/core/features/catalog/api/node/catalog-gateway.ts`. Lane C
-implements it and lane F calls it. C0 ships the port and an in-memory fake.
+Location: `apps/emdash-desktop/src/core/features/host-catalog/api/node/catalog-gateway.ts`. The slice
+is `host-catalog` because `catalog` is already the skills and MCP catalog. Lane C implements the port
+and lane F calls it.
+
+- `toCatalogGatewayError(error: CatalogError)` is the one mapping from host errors.
+- `createInMemoryCatalogGateway(now?)` in `in-memory-catalog-gateway.ts` is the fake. It applies the
+  real catalog rules per host and adds `setMode(host, mode)`, `failNext(error)` and `snapshot(host)`.
+  By default the local host is `local` and any other host is `shared`.
+- Call mutations only in `shared` mode. The fake returns `rejected` in `local` and `unsupported`.
 
 ```ts
 export type CatalogGatewayError =

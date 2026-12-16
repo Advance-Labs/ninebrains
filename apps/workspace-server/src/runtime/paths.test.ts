@@ -16,5 +16,6 @@ describe('workspaceServerRuntimePaths', () => {
 
     expect(paths.rootDirectory).toBe(root);
     expect(paths.stateDirectory).toBe(join(root, 'state'));
+    expect(paths.catalogDatabase).toBe(join(root, 'state', 'catalog.db'));
   });
 });

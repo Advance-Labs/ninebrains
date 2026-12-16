@@ -91,9 +91,13 @@ export class TuiConversationProvider implements ConversationProvider {
     conversation,
     mode,
     initialSize = { cols: DEFAULT_COLS, rows: DEFAULT_ROWS },
+    viewer,
     initialPrompt,
   }: EnsureConversationSessionRequest): Promise<EnsureConversationSessionResult> {
-    const input = await this.buildStartInput(conversation, initialSize, mode, initialPrompt);
+    const input = {
+      ...(await this.buildStartInput(conversation, initialSize, mode, initialPrompt)),
+      ...(viewer ? { viewer } : {}),
+    };
     const agentSession = resolveAgentSession(conversation, mode);
     const result = agentSession.isResuming
       ? await this.tuiAgents.resume(input)

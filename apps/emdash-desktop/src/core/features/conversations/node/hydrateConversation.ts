@@ -1,3 +1,4 @@
+import type { SessionViewer } from '@emdash/core/primitives/session-control/api';
 import { and, eq } from 'drizzle-orm';
 import { conversationRegistryTable as conversations } from '@core/features/conversations/api/node/registry';
 import type { TaskSessionManager } from '@core/features/tasks/api/node/task-session-manager';
@@ -12,7 +13,8 @@ export async function hydrateConversation(
   taskId: string,
   conversationId: string,
   telemetry: Pick<TelemetryService, 'capture'>,
-  initialSize?: { cols: number; rows: number }
+  initialSize?: { cols: number; rows: number },
+  viewer?: SessionViewer
 ): Promise<void> {
   const [row] = await db
     .select()
@@ -36,6 +38,7 @@ export async function hydrateConversation(
     taskId,
     conversationId,
     initialSize,
+    viewer,
     telemetry,
     database: db,
     taskSessions,
