@@ -8,6 +8,7 @@ import type { WireInstrumentation } from '../../api/instrumentation';
 import { resyncRetry, type LiveResyncFailurePolicy } from '../follower';
 import { LiveStateClient, type LiveChangeMeta } from '../state';
 import { LiveStateWaiters } from '../state/waiters';
+import { startReplica, type ReplicaUpstream } from './start';
 import { createPlainStore, type StateStore } from './store';
 
 export type ReplicaStateOptions<T> = {
@@ -34,7 +35,7 @@ export class ReplicaState<T> implements LiveSource {
   private readonly client: LiveStateClient<T>;
   private readonly store: StateStore<T>;
   private readonly localWaiters: LiveStateWaiters;
-  private readonly detachPromise: Promise<Unsubscribe>;
+  private readonly upstream: ReplicaUpstream<T>;
   private localGeneration = nextGeneration();
   private localSequence = 0;
   private upstreamBase: LiveCursor | undefined;
@@ -62,13 +63,13 @@ export class ReplicaState<T> implements LiveSource {
         onApplied: (update) => this.handleApplied(update),
       }
     );
-    this.detachPromise = handle.attach((update) => this.applyUpdate(update), {
+    this.upstream = startReplica(handle, (update) => this.applyUpdate(update), {
       onReattach: () => this.client.invalidate(),
+      clock: deps.clock,
     });
-    // Subscribe first. A change between a snapshot and a later subscription is in neither.
-    this.ready = this.detachPromise
-      .then(() => handle.snapshot())
-      .then((snapshot) => this.seed(snapshot));
+    this.ready = this.upstream.snapshot.then((snapshot) => this.seed(snapshot));
+    // Callers do not dispose a replica that never became ready.
+    this.ready.catch(() => this.dispose());
   }
 
   current(): T {
@@ -157,7 +158,7 @@ export class ReplicaState<T> implements LiveSource {
     this.client.dispose();
     this.emitter.clear();
     this.changeEmitter.clear();
-    (await this.detachPromise)();
+    await this.upstream.detach();
   }
 
   /** Renumbers the local generation before the seed change fans out. */
