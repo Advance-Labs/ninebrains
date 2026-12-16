@@ -8,6 +8,7 @@ import {
   HOST,
   type CatalogHarness,
 } from '@core/features/host-catalog/node/testing/catalog-harness';
+import { resolveProjectEffectiveSettings } from '@core/features/projects/api/node/settings/effective-settings';
 import {
   createSharedCatalogResolver,
   type SharedCatalogResolver,
@@ -17,8 +18,11 @@ import {
   deleteProject,
   type ProjectDeletionDependencies,
 } from '@core/features/projects/node/operations/deleteProject';
+import { getProjectById } from '@core/features/projects/node/operations/getProjects';
 import { hideProject } from '@core/features/projects/node/operations/hide-project';
 import { renameProject } from '@core/features/projects/node/operations/renameProject';
+import { ProjectSettingsRepository } from '@core/features/projects/node/settings/project-settings-storage';
+import { HostProjectSettingsProvider } from '@core/features/projects/node/settings/providers/host-project-settings-provider';
 import { archiveTask } from '@core/features/tasks/node/operations/archiveTask';
 import { deleteTask } from '@core/features/tasks/node/operations/deleteTask';
 import { renameTask } from '@core/features/tasks/node/operations/renameTask';
@@ -26,6 +30,8 @@ import { setTaskPinned } from '@core/features/tasks/node/operations/setTaskPinne
 import { updateTaskStatus } from '@core/features/tasks/node/operations/updateTaskStatus';
 import { createTerminalsWireController } from '@core/features/terminals/node/wire-controller';
 import { hostPathFromNative } from '@core/primitives/desktop-runtime/api';
+import type { RepoFacts } from '@core/primitives/project-settings/api';
+import { filesClientScope } from '@core/services/runtime-broker/node/files';
 
 /** The operations, the desktop's host catalog and a catalog host, over a test wire. */
 describe('shared-host operations with the real host catalog', () => {
@@ -116,6 +122,51 @@ describe('shared-host operations with the real host catalog', () => {
     expect(await add('another-id')).toMatchObject({ success: true, data: { id: 'p1' } });
     expect(h.ids('projects')).toEqual(['p1']);
     expect(h.ids('tasks')).toEqual(['t1']);
+  });
+
+  it('finds the base branch of another computer’s project in the host’s repository', async () => {
+    h.addWorkspace('ws-p1');
+    h.runtime.createProject(catalogProject('p1'));
+    await h.service.attachHost(HOST);
+    const project = await getProjectById(h.db, 'p1');
+    expect(project).toMatchObject({ type: 'ssh', baseRef: null });
+
+    const unused = async () => err({ message: 'unused' });
+    const settings = new HostProjectSettingsProvider(
+      'p1',
+      '/repos/ws-p1',
+      project?.baseRef ?? null,
+      filesClientScope(
+        { fs: { exists: async () => ok({ exists: false }), readText: unused } } as never,
+        '/repos/ws-p1'
+      ),
+      {
+        storage: new ProjectSettingsRepository(h.db),
+        placementContext: async () => ({
+          hostWorktreeRoot: null,
+          builtInWorktreeRoot: '/home/u/worktrees',
+          homeDirectory: '/home/u',
+          hostTmux: null,
+          appDefaultTmux: false,
+        }),
+        worktreeDirectoryFileSystem: { mkdir: unused, realPath: unused },
+      }
+    );
+    await settings.ensure();
+    const resolve = (facts: RepoFacts) =>
+      resolveProjectEffectiveSettings({
+        settings,
+        repoFacts: { get: async () => facts, dispose: async () => {} },
+      });
+
+    const remote = { name: 'origin', host: 'github.com', headBranch: 'release', branches: [] };
+    const hosted = await resolve({
+      remotes: [{ ...remote, branches: ['main', 'release'] }],
+      localBranches: ['main'],
+    });
+    expect(hosted.defaultBranch.value).toEqual({ remote: 'origin', branch: 'release' });
+    const localOnly = await resolve({ remotes: [], localBranches: ['master', 'topic'] });
+    expect(localOnly.defaultBranch.value).toEqual({ remote: null, branch: 'master' });
   });
 
   it('deletes a project for everyone and stops its sessions', async () => {

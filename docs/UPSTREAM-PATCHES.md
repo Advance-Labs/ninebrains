@@ -1609,6 +1609,27 @@ projects and hosts without the catalog behave as before. The code is new, in
 | `apps/emdash-desktop/tooling/utils/db.ts` | Fixture path built with `fileURLToPath` | `URL.pathname` gave `C:\C:\…` on Windows, so every fixture test failed there |
 | `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Builds `HostCatalogService`, exposes it as `ServicesBundle.hostCatalog`, attaches it to a host after the workspace mirror, and resolves merged project ids for the Git credential server | One composition point; a session started under an id that was merged must still get its credentials |
 
+Open windows follow changes made on another computer. None of these paths stops a session or asks
+the host to remove anything.
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/src/core/primitives/conversations/api/conversations.ts` | New `removed` conversation event | `deleted` means deleted by this computer; `removed` only takes it out of the view |
+| `apps/emdash-desktop/src/core/features/conversations/api/browser/conversation-manager.ts` | Handles `removed`, drops a conversation that moved to another task, and reloads after a gap in the events | A missed event left a stale list |
+| `apps/emdash-desktop/src/core/features/conversations/node/sync/apply-conversation-snapshot.ts`, `apps/emdash-desktop/src/core/features/conversations/node/sync/conversation-sync-service.ts` | Report refreshed rows of remote hosts; new `announce-conversation-change.ts` tells open windows | A title changed elsewhere reached the database but no window. Older remote servers get this too |
+| `apps/emdash-desktop/src/core/features/terminals/api/wire-contract.ts`, `apps/emdash-desktop/src/core/features/terminals/node/wire-controller.ts` | `events` stream that names the task whose terminals changed | Windows had no signal for it |
+| `apps/emdash-desktop/src/core/features/terminals/api/browser/task-terminal/terminal-manager.ts` | Reloads its list on that event, and ignores a list read that overlaps its own create, rename or delete | Show the other computer's terminals without undoing a change in flight |
+| `apps/emdash-desktop/src/core/features/projects/api/browser/stores/project-manager.ts` | A project removed elsewhere also closes its open view | It left a dead page |
+| `apps/emdash-desktop/src/core/features/conversations/browser/conversation-manager.test.ts`, `apps/emdash-desktop/src/core/features/conversations/node/sync/conversation-sync-service.db.test.ts`, `apps/emdash-desktop/src/core/features/terminals/browser/task-terminal/terminal-manager.test.ts`, `apps/emdash-desktop/src/core/features/projects/browser/stores/project-manager.test.ts`, `apps/emdash-desktop/src/core/features/tasks/browser/stores/task-manager.test.ts` | Cases for the above | Tests |
+
+A disconnected host that this computer never sent an import counts as `unsupported`, so it keeps the
+old local behavior, and the first import uploads the result.
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/src/core/features/workspaces/api/node/registry/workspace-registry.ts` | New `trackAgain` | Deleting our project untracks its repository for good; another computer's project for it would stay unusable here |
+| `apps/emdash-desktop/vitest.config.ts` | `main-db` includes `src/main/bootstrap/**/*.db.test.ts` | `shared-host-operations.db.test.ts` was in no Vitest project, so it never ran |
+
 ## 113. Shared sessions in the app (`shared-host/e`)
 
 Two computers can now open the same remote terminal or agent session. One controls its size and
