@@ -16,6 +16,7 @@ Against `origin/main` at `578fe5357`. Commits after the one named changed no cod
 | Desktop browser project, 3 runs | `28c185a1f` | 2 clean; 3 timeouts in the first, also seen on `main` |
 | `packages/wire`, `packages/core` (Windows) | `28c185a1f` | wire clean; core has 5 failures not in main's run, in code this branch does not change |
 | `workspace-server` | `98babc745` (Linux), `197f9a5d4` (Windows) | Linux clean; Windows has the same 8 failures as `main` |
+| Packaged server in WSL: build, install, restart, update and back, backup and restore | `a244ecf24` | pass; project, task, host id and tmux process survive. `sudo`, the package step and lingering were simulated |
 | Typecheck, lint | `197f9a5d4` | typecheck clean; lint has the same 6 Windows failures as `main` |
 
 The desktops in the two-desktop suite run the real main-process code, but React, the DOM renderer,
