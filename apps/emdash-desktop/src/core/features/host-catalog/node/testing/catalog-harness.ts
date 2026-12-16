@@ -93,6 +93,13 @@ function createFakeCatalogHost() {
     updateTerminal: bind(updateCatalogTerminal),
     linkConversation: bind(linkCatalogConversation),
     remove: bind(removeFromCatalog),
+    /** Loses a project and everything in it without a tombstone, as an older backup does. */
+    forget(projectId: string): void {
+      const result = removeFromCatalog(data, { kind: 'project', id: projectId }, 0);
+      const change = result.success && result.data.change;
+      if (change) data = applyCatalogChange(data, { ...change, tombstones: [] });
+      snapshot.set(data.snapshot);
+    },
   };
   return Object.assign(host, {
     controller: createController(catalogContract, {
