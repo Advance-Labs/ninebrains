@@ -1630,6 +1630,14 @@ old local behavior, and the first import uploads the result.
 | `apps/emdash-desktop/src/core/features/workspaces/api/node/registry/workspace-registry.ts` | New `trackAgain` | Deleting our project untracks its repository for good; another computer's project for it would stay unusable here |
 | `apps/emdash-desktop/vitest.config.ts` | `main-db` includes `src/main/bootstrap/**/*.db.test.ts` | `shared-host-operations.db.test.ts` was in no Vitest project, so it never ran |
 
+The hourly archived-task cleanup must not delete for everyone.
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/src/core/features/tasks/node/archived-worktree-cleanup.ts`, `apps/emdash-desktop/src/core/features/tasks/api/node/task-service.ts` | The cleanup skips projects on shared and unreachable hosts | One computer's retention setting deleted other computers' tasks unattended |
+| `apps/emdash-desktop/src/core/features/settings/browser/components/TaskSettingsRows.tsx` | The setting and the "clean up now" count say so | The text promised to delete them |
+| `apps/emdash-desktop/src/core/features/tasks/node/archived-worktree-cleanup.db.test.ts` | Cases for each kind of host | Tests |
+
 ## 113. Shared sessions in the app (`shared-host/e`)
 
 Two computers can now open the same remote terminal or agent session. One controls its size and
@@ -1649,6 +1657,16 @@ as before.
 | `src/core/features/conversations/api/browser/conversation-manager.ts` | Same for agent sessions; `reconcileSize` became `sessionChanged` and resends sizes itself only without session control | Its resend would fight the controller |
 | `src/core/features/terminals/browser/task-terminal/terminal-manager.test.ts`, `src/core/features/conversations/browser/conversation-manager.test.ts` | Viewer, takeover and older-server cases | Tests |
 
+Review fixes. Control is unknown again whenever the host is out of reach, and input waits while it is
+unknown, up to 10 seconds and 100,000 characters. Then it is dropped with a message, never sent. New
+files are `session-list-watch.ts`, `click-to-take-control.ts` and `shared-terminal-control.test.tsx`.
+
+| File | Change | Why |
+|---|---|---|
+| `src/core/features/conversations/api/browser/conversation-manager.ts` | A live list that has not arrived is ignored, not read as empty; the latest list is applied to conversations added later; a failed subscription is retried | After a reconnect, keys went to a session another computer controlled; later terminals held keys for good |
+| `src/core/features/terminals/api/browser/task-terminal/terminal-manager.ts` | Control is reset while the host is away; a failed subscription is retried | A former controller still thought it was in control; one failure turned control off for the task |
+| `src/core/features/terminals/browser/pty/use-pty.ts` | A plain click in a viewed terminal takes control; a viewer's wheel is not sent as arrow keys | Typing or clicking takes over; arrow keys moved selections in the other computer's program |
+
 ## 114. Operations on a shared host (`shared-host/f`)
 
 Every change to a shared task, conversation link, terminal or project is written to the host that
@@ -1659,8 +1677,11 @@ that decision. Paths are under `apps/emdash-desktop/`.
 | File | Change | Why |
 |---|---|---|
 | `src/core/features/tasks/node/operations/{archiveTask,restoreTask,renameTask,setTaskPinned,updateLinkedIssue,updateTaskStatus,createTask,deleteTask,getDeletePreflight}.ts` | Take `catalogs`; write to the host first; undo the host record when a later step fails | Other computers must see the change, or nobody |
-| `src/core/features/tasks/api/node/{task-service,task-session-manager}.ts`, `src/core/features/tasks/node/wire-controller.ts`, `src/core/features/tasks/api/wire-contract.ts` | Pass refusals to the UI; closing a task detaches on a shared host; a workspace stays active while another computer's task uses it; a late worktree is published by new `workspace-link-publisher.ts` | One desktop must not stop the other's agents |
-| `src/core/features/tasks/api/browser/stores/task-manager.ts`, `src/core/features/tasks/browser/{rename-task-modal,task-scope}.tsx` | Show why a shared host refused a change | The rollback was silent |
+| `src/core/features/tasks/api/node/{task-service,task-session-manager}.ts`, `src/core/features/tasks/node/wire-controller.ts`, `src/core/features/tasks/api/wire-contract.ts` | Pass refusals to the UI; closing a task detaches on a shared host; a workspace stays active while another computer's task uses it; a late worktree is published by new `workspace-link-publisher.ts`, which keeps trying until the host has it; a host that does not answer counts as shared when a task is closed or stopped | One desktop must not stop the other's agents |
+| `src/core/features/tasks/api/browser/stores/task-manager.ts`, `src/core/features/tasks/browser/{rename-task-modal,task-scope}.tsx` | Show why a shared host refused a change; a shared task is removed from the screen, and its view left, only after the host agreed; a notice says an archive is for everyone | The rollback was silent |
+| `src/core/features/projects/contributions/project-stores.ts`, `src/core/features/projects/api/browser/stores/project-selectors.ts` | Register and find new `project-sharing-store.ts`; new `contributions/browser/shared-host-edits.ts` gives the disabled reason and the other-connections note | The screen must know who a change is for |
+| `src/core/features/tasks/browser/{delete-task-modal,task-titlebar}.tsx`, `src/core/features/tasks/contributions/browser/task-context-menu.tsx`, `src/core/features/tasks/api/browser/delete-selected-tasks.ts`, `src/core/features/projects/browser/components/rename-project-modal.tsx`, `src/core/features/projects/browser/components/task-view/{task-list,task-row}.tsx`, `src/core/features/workbench/browser/sidebar/task-item.tsx` | Pin, rename, archive, restore and delete are disabled with a reason while a shared host is offline; the delete dialog says it applies to every computer | The host would refuse them |
+| `src/core/features/terminals/api/browser/task-terminal/terminal-tab-view-store.ts`, `src/core/features/terminals/contributions/browser/task-terminal/terminal-panel.tsx`, `src/core/features/workbench/api/browser/task-composition.ts` | Closing a terminal on a shared host asks first (new `confirm-terminal-close.ts`); a failed close or rename is shown | It ends the shell on every computer |
 | `src/core/features/conversations/node/{controller,createConversation,delete-host-conversation,deleteConversation,link-conversation-to-task,remove-conversation,wire-controller}.ts` | Write conversation links to the host | Same |
 | `src/core/features/terminals/node/wire-controller.ts`, `src/core/features/terminals/api/wire-contract.ts` | Create, rename and delete through the host | Same |
 | `src/core/features/automations/node/{run-adoption,wire-controller}.ts` | Adopted runs are recorded on the host under an id derived from the run | Two computers that open one run share one task |
@@ -1668,10 +1689,11 @@ that decision. Paths are under `apps/emdash-desktop/`.
 | `src/core/features/projects/node/{controller,wire-controller,create-project-provider}.ts`, `src/core/features/projects/api/wire-contract.ts`, `src/core/features/projects/api/node/project-provider.ts` | `getProjectRemovalMode`; `delete` takes a scope; closing a shared project always detaches | "Remove from this computer" and "delete for everyone" are different actions |
 | `src/core/features/projects/contributions/browser/use-confirm-delete-project.tsx`, `src/core/features/projects/api/browser/stores/project-manager.ts`, `src/core/features/projects/browser/stores/project-creation-types.ts`, `src/core/features/projects/browser/components/add-project-modal/add-project-modal.tsx` | The removal choice, error toasts, and following the host's project id after creation | UI for the above |
 | `src/core/features/workspaces/api/node/operations/workspace-removal.ts` | On a shared host, worktrees another computer created count as owned; the deleted task can be left out of the in-use check | The computer that confirms the deletion removes the worktree |
-| `src/main/core/runtime/operations/session-cleanup.ts` | Runtime clients are looked up per host | Remote sessions were looked for in the local workers |
+| `src/main/core/runtime/operations/session-cleanup.ts` | Runtime clients are looked up per host; one that does not answer is an error, not the local workers | Remote sessions were looked for in the local workers |
 | `src/main/bootstrap/boot/{wiring,phases/services}.ts`, `src/core/manifests/node/controllers.ts` | Build and pass `catalogs` and `hostCatalog` | Wiring |
 | `src/core/primitives/{projects/api/projects,tasks/api/tasks}.ts` | `SharedHostWriteError` in the create and rename errors | Typed refusals |
-| `src/core/features/automations/node/{run-adoption,run-adoption.db}.test.ts`, `src/core/features/conversations/node/{createConversation,link-conversation-to-task.db,wire-controller}.test.ts`, `src/core/features/projects/browser/stores/project-manager.test.ts`, `src/core/features/projects/node/operations/{create-project-from-remote,create-project,deleteProject.db,initialize-repository.db,renameProject.db}.test.ts`, `src/core/features/tasks/api/node/task-service.test.ts`, `src/core/features/tasks/browser/stores/task-manager.test.ts`, `src/core/features/tasks/node/operations/{archiveTask,createTask,deleteTask.db,getDeletePreflight.db,renameTask,restoreTask}.test.ts`, `src/core/features/tasks/node/task-session-manager.test.ts`, `src/core/features/terminals/node/wire-controller.test.ts` | New dependency; shared-host cases | Tests |
+| `src/core/features/tasks/node/operations/createTask.ts`, `src/main/bootstrap/boot/phases/services.ts` | A task whose creation got no answer is remembered in new `unconfirmed-tasks.ts` and removed from the host later, if nobody used it | It stayed for everyone, and a retry duplicated it |
+| `src/core/features/automations/node/{run-adoption,run-adoption.db}.test.ts`, `src/core/features/conversations/node/{createConversation,link-conversation-to-task.db,wire-controller}.test.ts`, `src/core/features/projects/browser/stores/project-manager.test.ts`, `src/core/features/projects/browser/components/rename-project-modal.browser.test.tsx`, `src/core/features/terminals/browser/task-terminal/terminal-tab-view-store.test.ts`, `src/main/core/runtime/operations/session-cleanup.test.ts`, `src/core/features/projects/node/operations/{create-project-from-remote,create-project,deleteProject.db,initialize-repository.db,renameProject.db}.test.ts`, `src/core/features/tasks/api/node/task-service.test.ts`, `src/core/features/tasks/browser/stores/task-manager.test.ts`, `src/core/features/tasks/node/operations/{archiveTask,createTask,deleteTask.db,getDeletePreflight.db,renameTask,restoreTask}.test.ts`, `src/core/features/tasks/node/task-session-manager.test.ts`, `src/core/features/terminals/node/wire-controller.test.ts` | New dependency; shared-host cases | Tests |
 
 ## 115. Shared sessions on the host (`shared-host/d`)
 

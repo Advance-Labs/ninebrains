@@ -4,13 +4,17 @@ import { createScope, type Scope } from '@emdash/shared/concurrency';
 import { toast } from '@emdash/ui/react/primitives';
 import { createLiveJobReplicaCache, LiveJobFailedError } from '@emdash/wire/live';
 import { optimistic, remote, type OptimisticView, type RemoteModel } from '@emdash/wire/state';
-import { makeObservable, observable, runInAction, toJS } from 'mobx';
+import { action, makeObservable, observable, runInAction, toJS } from 'mobx';
 import { match, P } from 'ts-pattern';
 import { PROJECT_LIVE_ACCESS_REQUIRED_MESSAGE } from '@core/features/projects/api/attachments';
 import type { ProjectHostAccess } from '@core/features/projects/api/browser/stores/project-context';
 import { getProjectManagerStore } from '@core/features/projects/api/browser/stores/project-selectors';
 import type { ProjectSettingsStore } from '@core/features/projects/api/browser/stores/project-settings-store';
 import type { ProjectHostObservation } from '@core/features/projects/api/host-observation';
+import {
+  isOnSharedHost,
+  otherConnectionsNote,
+} from '@core/features/projects/contributions/browser/shared-host-edits';
 import { projectViewDef } from '@core/features/projects/contributions/views';
 import {
   formatFetchErrorDetail,
@@ -773,11 +777,23 @@ export class TaskManagerStore {
         task.transitionToDryUnprovisioned({ ...task.data }, 'idle');
       }
     });
-    const current = getNavigation().currentRef;
-    if (current.viewId === 'task' && (current.params as { taskId?: string }).taskId === taskId) {
+    this._leaveTaskViews([taskId]);
+    getNavigation().invalidateSubject(taskSubject({ taskId }));
+    if (isOnSharedHost(this.projectId)) void this._announceSharedArchive();
+  }
+
+  private _leaveTaskViews(taskIds: readonly string[]): void {
+    const { viewId, params } = getNavigation().currentRef;
+    const { taskId } = params as { taskId?: string };
+    if (viewId === 'task' && taskId && taskIds.includes(taskId)) {
       getNavigation().navigate(projectViewDef({ projectId: this.projectId }));
     }
-    getNavigation().invalidateSubject(taskSubject({ taskId }));
+  }
+
+  /** One notice for any number of tasks: each replaces the one before. */
+  private async _announceSharedArchive(): Promise<void> {
+    const description = await otherConnectionsNote(this.projectId);
+    toast('Archived on every computer', { id: `shared-archive:${this.projectId}`, description });
   }
 
   async restoreTask(taskId: string): Promise<void> {
@@ -826,11 +842,11 @@ export class TaskManagerStore {
     return this.deleteTasks([taskId], opts);
   }
 
+  /** Reports a failure to the user, and throws it. Leaves the view of a deleted task. */
   async deleteTasks(taskIds: string[], opts?: DeleteTaskOptions): Promise<void> {
     const removed = new Map<string, TaskStore>();
     const tasksClient = await getTasksWireClient();
-
-    runInAction(() => {
+    const remove = action(() => {
       for (const id of taskIds) {
         const t = this.tasks.get(id);
         if (t) {
@@ -838,7 +854,12 @@ export class TaskManagerStore {
           this.tasks.delete(id);
         }
       }
+      this._leaveTaskViews(taskIds);
     });
+
+    // A shared host may refuse, and then nothing may have changed here.
+    const hostDecides = isOnSharedHost(this.projectId);
+    if (!hostDecides) remove();
 
     try {
       await tasksClient.deleteTasks({
@@ -846,8 +867,9 @@ export class TaskManagerStore {
         taskIds,
         options: opts,
       });
+      if (hostDecides) remove();
       removed.forEach((task) => task.dispose());
-      for (const id of removed.keys()) {
+      for (const id of taskIds) {
         getNavigation().invalidateSubject(taskSubject({ taskId: id }));
       }
     } catch (e) {

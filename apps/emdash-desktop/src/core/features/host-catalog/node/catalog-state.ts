@@ -16,6 +16,22 @@ type Source = AppDb | DrizzleTx;
 
 export type HostCatalogStateRow = typeof hostCatalogState.$inferSelect;
 
+/** What the host has shown us and its snapshot no longer has, except what `isHeld` excludes. */
+export function missingRecords(
+  seen: SeenRecords,
+  snapshot: CatalogSnapshot,
+  isHeld: (kind: CatalogKind, id: string) => boolean
+): SeenRecords {
+  const missing = (kind: CatalogKind, present: object) =>
+    new Set([...seen[kind]].filter((id) => !Object.hasOwn(present, id) && !isHeld(kind, id)));
+  return {
+    project: missing('project', snapshot.projects),
+    task: missing('task', snapshot.tasks),
+    terminal: missing('terminal', snapshot.terminals),
+    'conversation-link': missing('conversation-link', snapshot.conversationLinks),
+  };
+}
+
 /** Ids by kind. A plain `kind:id` set would do, but reads here are always per kind. */
 export type SeenRecords = Record<CatalogKind, Set<string>>;
 

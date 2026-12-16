@@ -2,7 +2,7 @@ import { toast } from '@emdash/ui/react/primitives';
 import { useLayoutEffect, type ReactNode } from 'react';
 import { browserControlsRegistry } from '@core/features/browser/api/browser/browser-controls-registry';
 import type { BrowserTabResource } from '@core/features/browser/api/browser/browser-tab-resource';
-import { projectViewDef } from '@core/features/projects/contributions/views';
+import { sharedHostEditDisabledReason } from '@core/features/projects/contributions/browser/shared-host-edits';
 import {
   runGitFetch,
   runGitPublishCurrentBranch,
@@ -47,6 +47,16 @@ function taskAvailability(
 ): CommandAvailability {
   if (getTaskStore(params.projectId, params.taskId)?.state !== 'provisioned') return hidden;
   return predicate() ? enabled : disabled(reason);
+}
+
+/** For a change that a shared host must accept, which it cannot while it is offline. */
+function taskEditAvailability(params: TaskScopeParams): CommandAvailability {
+  const reason = sharedHostEditDisabledReason(params.projectId);
+  return taskAvailability(
+    params,
+    () => !reason && Boolean(getRegisteredTaskData(params.projectId, params.taskId)),
+    reason ?? 'Task data is unavailable'
+  );
 }
 
 function activeBrowser(params: TaskScopeParams) {
@@ -309,12 +319,7 @@ const taskScopeImplementation = {
     },
   }),
   'task.pin': (params) => ({
-    availability: () =>
-      taskAvailability(
-        params,
-        () => Boolean(getRegisteredTaskData(params.projectId, params.taskId)),
-        'Task data is unavailable'
-      ),
+    availability: () => taskEditAvailability(params),
     presentation: () => {
       const task = getRegisteredTaskData(params.projectId, params.taskId);
       return task?.isPinned
@@ -328,12 +333,7 @@ const taskScopeImplementation = {
     },
   }),
   'task.rename': (params) => ({
-    availability: () =>
-      taskAvailability(
-        params,
-        () => Boolean(getRegisteredTaskData(params.projectId, params.taskId)),
-        'Task data is unavailable'
-      ),
+    availability: () => taskEditAvailability(params),
     execute: () => {
       const currentName = getTaskStore(params.projectId, params.taskId)?.data.name ?? '';
       void openModal('renameTaskModal', { ...params, currentName });
@@ -355,12 +355,7 @@ const taskScopeImplementation = {
     },
   }),
   'task.delete': (params) => ({
-    availability: () =>
-      taskAvailability(
-        params,
-        () => Boolean(getRegisteredTaskData(params.projectId, params.taskId)),
-        'Task data is unavailable'
-      ),
+    availability: () => taskEditAvailability(params),
     execute: () => {
       const taskName = getTaskStore(params.projectId, params.taskId)?.data.name ?? '';
       void openModal('deleteTaskModal', {
@@ -369,18 +364,10 @@ const taskScopeImplementation = {
       }).then((outcome) => {
         if (!outcome.success) return;
         const { deleteWorktree, deleteBranch, deleteConversations } = outcome.data;
-        void getTaskManagerStore(params.projectId)?.deleteTasks([params.taskId], {
-          deleteWorktree,
-          deleteBranch,
-          deleteConversations,
-        });
-        const current = getNavigation().currentRef;
-        if (
-          current.viewId === 'task' &&
-          (current.params as { taskId?: string }).taskId === params.taskId
-        ) {
-          getNavigation().navigate(projectViewDef({ projectId: params.projectId }));
-        }
+        getTaskManagerStore(params.projectId)
+          ?.deleteTasks([params.taskId], { deleteWorktree, deleteBranch, deleteConversations })
+          // The store has already told the user.
+          .catch(() => {});
       });
     },
   }),

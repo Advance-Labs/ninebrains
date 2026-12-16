@@ -661,6 +661,14 @@ export class ProjectManagerStore {
     }
   }
 
+  /** How many others are connected to the project's host now; null when that cannot be told. */
+  async countOtherConnections(projectId: string): Promise<number | null> {
+    const data = this.projects.get(projectId)?.data;
+    if (data?.type !== 'ssh') return null;
+    const client = await getHostsClient();
+    return (await client.getConnectedClients({ connectionId: data.connectionId })).others;
+  }
+
   async renameProject(projectId: string, name: string): Promise<void> {
     await (await getProjectsWireClient()).renameProject({ projectId, name });
     const store = this.projects.get(projectId);

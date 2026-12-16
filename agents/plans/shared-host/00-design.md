@@ -106,7 +106,9 @@ Rules:
    transaction.
 5. **Deleted ids stay deleted.** The host keeps a tombstone, so a late create cannot revive one.
 6. **Absence means deletion only from a trusted snapshot:** the same `hostId` as before, and the
-   desktop has finished its first import. Applying a deletion touches local rows only; it never
+   desktop has finished its first import. The host must also confirm it: the desktop offers the
+   missing rows with `importBatch` and removes only those returned in `skippedDeleted`. A restored
+   backup keeps the `hostId` but has lost rows; the host takes those back. Applying a deletion touches local rows only; it never
    kills a session or removes files.
 7. **A new `hostId` means a wiped or different host.** The desktop keeps its rows and imports again.
 8. **Worktrees and conversations stay where they are.** The catalog refers to them by id.
@@ -148,9 +150,13 @@ from a second desktop must not overwrite the session's model and mode.
 
 ### 4. Safe teardown
 
-- Closing a tab, a project or the app never stops a session on a shared host, whatever the tmux
-  setting.
-- Archive and delete apply to everyone. When another computer is connected, the dialog says so.
+- Closing a project or the app never stops a session on a shared host, whatever the tmux setting.
+  Closing a terminal in the drawer is the exception: it closes on every computer and ends what is
+  running, so the app asks first.
+- Archive and delete apply to everyone. The delete dialog and a notice after archiving say so, and
+  mention it when another computer is connected.
+- While a shared host is offline its tasks cannot be created, renamed, pinned, archived or deleted.
+  Those actions are disabled and give the reason.
 - **Remove from this computer** hides a project locally. **Delete for everyone** removes it from
   the catalog. Neither deletes the repository folder.
 - Stopping or updating the server warns when other clients are connected.

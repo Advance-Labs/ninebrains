@@ -146,6 +146,14 @@ export const TerminalsPanel = observer(function TerminalsPanel() {
       });
   };
 
+  const handleRenameTerminal = (id: string, name: string) => {
+    void terminalMgr.renameTerminal(id, name).catch((error: unknown) => {
+      toast.error('Could not rename the terminal', {
+        description: error instanceof Error ? error.message : String(error),
+      });
+    });
+  };
+
   const handleShellMenuOpen = () => {
     if (liveActionsDisabled) return;
     if (!shouldLoadShellAvailability) {
@@ -256,7 +264,7 @@ export const TerminalsPanel = observer(function TerminalsPanel() {
           onAddTerminal={(shell) => void handleCreate(shell)}
           onOpenBrain={() => void handleOpenBrain()}
           onRemoveTerminal={(id) => terminalTabView.removeTab(id)}
-          onRenameTerminal={(id, name) => void terminalMgr.renameTerminal(id, name)}
+          onRenameTerminal={handleRenameTerminal}
           onHoverTerminal={handleHoverTerminal}
         />
         <TerminalPtyContent

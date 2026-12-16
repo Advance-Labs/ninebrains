@@ -203,7 +203,7 @@ export const CleanUpArchivedWorktreesRow: React.FC = () => {
   return (
     <SettingRow
       title="Delete archived tasks"
-      description={`Delete a task archived for over ${formatRetentionDays(days)}, with its worktree and branch, including commits that were never pushed. Worktrees with uncommitted changes are never removed.`}
+      description={`Delete a task archived for over ${formatRetentionDays(days)}, with its worktree and branch, including commits that were never pushed. Worktrees with uncommitted changes and tasks on a host that other computers can share are never removed.`}
       control={
         <>
           <ResetToDefaultButton
@@ -293,7 +293,7 @@ export const CleanUpArchivedTasksNowRow: React.FC = () => {
       description={
         preview === null
           ? 'Counting archived tasks…'
-          : `${eligible} ${eligible === 1 ? 'task' : 'tasks'} archived over ${formatRetentionDays(retentionDays)} can be deleted${preview.skipped > 0 ? `; ${preview.skipped} skipped (uncommitted changes, or Project not connected)` : ''}.`
+          : `${eligible} ${eligible === 1 ? 'task' : 'tasks'} archived over ${formatRetentionDays(retentionDays)} can be deleted${preview.skipped > 0 ? `; ${preview.skipped} skipped (uncommitted changes, shared host, or Project not connected)` : ''}.`
       }
       control={
         <Button

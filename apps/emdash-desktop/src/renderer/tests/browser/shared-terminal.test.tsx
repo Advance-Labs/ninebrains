@@ -204,7 +204,7 @@ describe('viewer layout', () => {
     await show(s);
     expect(s.pty.terminal.cols).toBe(180);
     expectFits(s);
-    expect(container.textContent).toContain('MacBook Pro is typing');
+    expect(container.textContent).toContain('MacBook Pro is in control');
     expect(s.transport.resize).not.toHaveBeenCalled();
   });
 
@@ -330,7 +330,7 @@ describe('viewer input', () => {
     const s = createSession('bar');
     await show(s);
     await s.publish(OTHER);
-    expect(container.textContent).toContain('MacBook Pro is typing');
+    expect(container.textContent).toContain('MacBook Pro is in control');
     await act(async () => {
       container.querySelector('button')!.click();
       await settle();

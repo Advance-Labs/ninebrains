@@ -1,5 +1,5 @@
 import { observable, runInAction } from 'mobx';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TaskTerminalSelectionState } from '@core/features/tasks/contributions/mementos';
 import { terminalRegistry } from '@core/features/terminals/api/browser/stores/terminal-registry';
 import type {
@@ -9,6 +9,9 @@ import type {
 import { TerminalTabViewStore } from '@core/features/terminals/api/browser/task-terminal/terminal-tab-view-store';
 import type { MementoHandle } from '@core/primitives/mementos/browser';
 import type { Terminal } from '@core/primitives/terminals/api';
+
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock('@emdash/ui/react/primitives', () => ({ toast: { error: toastError } }));
 
 vi.mock('./terminal-manager', () => ({
   TerminalManagerStore: class {},
@@ -67,6 +70,8 @@ function makeHandle(
   };
 }
 
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 function registryEntries(): {
   set(taskId: string, manager: TerminalManagerStore): void;
   delete(taskId: string): boolean;
@@ -85,6 +90,60 @@ describe('TerminalTabViewStore', () => {
   afterEach(() => {
     terminalRegistry.release('task-1');
     registryEntries().delete('task-1');
+  });
+
+  describe('closing a terminal', () => {
+    const open = (confirmClose?: () => Promise<boolean>) => {
+      const terminals = observable.map<string, TerminalStore>();
+      terminals.set('terminal-1', makeTerminal('terminal-1', 'Build'));
+      const deleteTerminal = vi.fn(async (_id: string) => {});
+      const manager = { terminals, isLoaded: true, deleteTerminal };
+      const view = new TerminalTabViewStore(
+        makeHandle(),
+        () => manager as unknown as TerminalManagerStore,
+        confirmClose
+      );
+      return { view, deleteTerminal };
+    };
+
+    beforeEach(() => toastError.mockClear());
+
+    it('asks first, from the close button and from the shortcut', async () => {
+      const confirmClose = vi.fn(async () => false);
+      const { view, deleteTerminal } = open(confirmClose);
+      view.removeTab('terminal-1');
+      await vi.waitFor(() => expect(confirmClose).toHaveBeenCalledTimes(1));
+      expect(confirmClose).toHaveBeenCalledWith('Build');
+      await flush();
+      view.closeActiveTab();
+      await vi.waitFor(() => expect(confirmClose).toHaveBeenCalledTimes(2));
+      await flush();
+      expect(deleteTerminal).not.toHaveBeenCalled();
+    });
+
+    it('closes once when asked twice while the question is open', async () => {
+      let answer: (close: boolean) => void = () => {};
+      const confirmClose = vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve)));
+      const { view, deleteTerminal } = open(confirmClose);
+      view.removeTab('terminal-1');
+      view.removeTab('terminal-1');
+      answer(true);
+      await vi.waitFor(() => expect(deleteTerminal).toHaveBeenCalledWith('terminal-1'));
+      await flush();
+      expect(confirmClose).toHaveBeenCalledOnce();
+      expect(deleteTerminal).toHaveBeenCalledOnce();
+    });
+
+    it('says why a terminal could not be closed', async () => {
+      const { view, deleteTerminal } = open();
+      deleteTerminal.mockRejectedValue(new Error('Zephyr is offline.'));
+      view.removeTab('terminal-1');
+      await vi.waitFor(() =>
+        expect(toastError).toHaveBeenCalledExactlyOnceWith('Could not close the terminal', {
+          description: 'Zephyr is offline.',
+        })
+      );
+    });
   });
 
   it('syncs terminal ids when the terminal manager becomes available after construction', () => {

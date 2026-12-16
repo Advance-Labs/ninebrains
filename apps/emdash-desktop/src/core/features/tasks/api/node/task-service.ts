@@ -78,7 +78,10 @@ import { restoreTask } from '../../node/operations/restoreTask';
 import { setTaskPinned } from '../../node/operations/setTaskPinned';
 import { updateLinkedIssue } from '../../node/operations/updateLinkedIssue';
 import { updateTaskStatus } from '../../node/operations/updateTaskStatus';
-import type { WorkspaceLinkPublisher } from '../../node/workspace-link-publisher';
+import {
+  rememberUnpublishedWorkspace,
+  type WorkspaceLinkPublisher,
+} from '../../node/workspace-link-publisher';
 import type { TeardownTaskError } from './task-session-manager';
 
 type ProvisionResult = ProvisionTaskResult & { sshConnectionId?: string };
@@ -477,10 +480,15 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
     const task = mapTaskRowToTask(row);
     await this.dependencies.sessions.registerTask(taskId, data, task.projectId);
 
-    await this.dependencies.db
-      .update(tasks)
-      .set({ lastInteractedAt: sql`CURRENT_TIMESTAMP`, workspaceId: data.persistData.workspaceId })
-      .where(eq(tasks.id, taskId));
+    const { workspaceId } = data.persistData;
+    this.dependencies.db.transaction((tx) => {
+      tx.update(tasks)
+        .set({ lastInteractedAt: sql`CURRENT_TIMESTAMP`, workspaceId })
+        .where(eq(tasks.id, taskId))
+        .run();
+      // Without this the host would keep the old answer, and nothing would send it the new one.
+      if (row.workspaceId !== workspaceId) rememberUnpublishedWorkspace(tx, taskId);
+    });
     appDbPokes.tasks.poke({ projectId: task.projectId, taskId });
     void this.dependencies.workspaceLinks.publish();
   }
@@ -514,7 +522,9 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
       });
     }
     // Another computer may be working in the same sessions; closing the task here only detaches.
-    const shared = (await this.dependencies.catalogs.modeForProject(projectId)) === 'shared';
+    // That stays true while we are offline.
+    const owner = await this.dependencies.catalogs.modeForProject(projectId);
+    const shared = owner === 'shared' || owner === 'unreachable';
     return this.dependencies.sessions.teardownTask(taskId, shared ? 'detach' : mode);
   }
 
@@ -560,6 +570,7 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
     return sweepArchivedTasks(
       {
         db: this.dependencies.db,
+        catalogs: this.dependencies.catalogs,
         projects: this.dependencies.projects,
         deleteTask: (projectId, taskId) =>
           this.deleteTask(projectId, taskId, {

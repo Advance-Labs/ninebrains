@@ -25,10 +25,15 @@ export async function deleteSelectedTasks(projectId: string): Promise<void> {
   if (!outcome.success) return;
 
   const { deleteWorktree, deleteBranch, deleteConversations } = outcome.data;
-  await taskManager.deleteTasks([...taskView.selectedIds], {
-    deleteWorktree,
-    deleteBranch,
-    deleteConversations,
-  });
+  try {
+    await taskManager.deleteTasks([...taskView.selectedIds], {
+      deleteWorktree,
+      deleteBranch,
+      deleteConversations,
+    });
+  } catch {
+    // The store has already told the user. The tasks stay selected for another try.
+    return;
+  }
   taskView.clear();
 }

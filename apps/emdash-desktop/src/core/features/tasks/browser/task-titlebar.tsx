@@ -27,6 +27,7 @@ import {
   getProjectStore,
   projectDisplayName,
 } from '@core/features/projects/api/browser/stores/project-selectors';
+import { sharedHostEditDisabledReason } from '@core/features/projects/contributions/browser/shared-host-edits';
 import { projectViewDef } from '@core/features/projects/contributions/views';
 import { OpenInMenu } from '@core/features/settings/contributions/browser/open-in-menu';
 import { getGitRepositoryStore } from '@core/features/source-control/api/browser/stores/source-control-selectors';
@@ -132,6 +133,7 @@ const ActiveTaskTitlebar = observer(function ActiveTaskTitlebar({
   const linesDeleted = gitCheckout.totalLinesDeleted;
   const hasDiffStats = linesAdded > 0 || linesDeleted > 0;
 
+  const editDisabledReason = sharedHostEditDisabledReason(projectId);
   const projectContext = asAvailableProject(getProjectStore(projectId));
 
   const projectName = projectDisplayName(getProjectStore(projectId));
@@ -298,7 +300,9 @@ const ActiveTaskTitlebar = observer(function ActiveTaskTitlebar({
                 'text-foreground-muted ml-1',
                 taskPayload.isPinned && 'text-muted-foreground'
               )}
-              onClick={() => taskStore.setPinned(!taskPayload.isPinned)}
+              disabled={!!editDisabledReason}
+              title={editDisabledReason}
+              onClick={() => void taskStore.setPinned(!taskPayload.isPinned)}
             >
               <Pin
                 className={cn('size-3.5', taskPayload.isPinned && 'text-foreground-muted')}

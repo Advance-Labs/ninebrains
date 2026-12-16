@@ -132,6 +132,13 @@ server refuses to start rather than begin again with a new id, because desktops 
 the host was wiped. Restore the file from a backup, or move `catalog.db`, `catalog.db-wal` and
 `catalog.db-shm` away to accept an empty catalog.
 
+To restore a backup, stop the server, replace `catalog.db`, and delete `catalog.db-wal` and
+`catalog.db-shm` so that SQLite does not apply a newer log to the older file. A desktop deletes a row
+that is missing from the catalog only when the host confirms that the record was deleted, so a restore
+removes nothing from the desktops, and each one uploads what the backup lacks when it connects. The
+backup wins for everything it does contain: names, statuses and archive marks changed since then go
+back to their old values, and records deleted since then return.
+
 The socket directory is created with mode `0700`, so the filesystem boundary is
 the local user account. Desktop clients reach the socket through SSH, not through
 a TCP listener.

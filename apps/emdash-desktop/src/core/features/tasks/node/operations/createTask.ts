@@ -61,6 +61,11 @@ import type {
   TaskRow,
   WorkspaceInsert,
 } from '@core/services/app-db/node/schema';
+import {
+  forgetUnconfirmedTask,
+  leaveUnconfirmedTask,
+  rememberUnconfirmedTask,
+} from '../unconfirmed-tasks';
 import { rememberUnpublishedWorkspace } from '../workspace-link-publisher';
 
 type ConvInsert = ConversationInsert;
@@ -453,8 +458,17 @@ export async function createTask(
   }
 
   if (catalog.data) {
-    const shared = await catalog.data.createTask(catalogTask(prepared.data));
+    const record = catalogTask(prepared.data);
+    rememberUnconfirmedTask(db, record);
+    const shared = await catalog.data.createTask(record);
     if (!shared.success) {
+      // No answer is not a refusal: the task may be there for everyone. `UnconfirmedTasks` finds
+      // out once the host is back, and needs the conversation until then.
+      if (shared.error.type === 'shared-host-unreachable') {
+        leaveUnconfirmedTask(db, params.id);
+        return shared;
+      }
+      forgetUnconfirmedTask(db, params.id);
       if (hostInput) {
         await compensateHostConversationRecord(
           runtimes,
@@ -475,9 +489,17 @@ export async function createTask(
       ({ taskRow, convRow } = commitCreateTask(prepared.data, tx, registry, conversationRegistry, {
         shared: catalog.data !== null,
       }));
+      forgetUnconfirmedTask(tx, params.id);
     });
   } catch (error) {
-    if (catalog.data) await catalog.data.remove('task', params.id);
+    if (catalog.data) {
+      const removed = await catalog.data.remove('task', params.id);
+      if (!removed.success) {
+        leaveUnconfirmedTask(db, params.id);
+        throw error;
+      }
+      forgetUnconfirmedTask(db, params.id);
+    }
     if (hostInput) {
       await compensateHostConversationRecord(
         runtimes,

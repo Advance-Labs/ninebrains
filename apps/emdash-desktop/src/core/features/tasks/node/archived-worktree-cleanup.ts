@@ -1,6 +1,7 @@
 import type { Logger } from '@emdash/shared/logger';
 import { and, isNotNull, isNull } from 'drizzle-orm';
 import type { ProjectAttachmentManager } from '@core/features/projects/api/node/project-attachment-manager';
+import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import { createWorkspaceRegistry } from '@core/features/workspaces/api/node/registry';
 import type { ArchivedTaskCleanupResult } from '@core/primitives/tasks/api';
 import type { AppDb } from '@core/services/app-db/node/db';
@@ -17,6 +18,7 @@ export type ArchivedWorktreeCandidate = {
 
 export type ArchivedTaskSweepDependencies = {
   db: AppDb;
+  catalogs: Pick<SharedCatalogResolver, 'modeForProject'>;
   projects: Pick<ProjectAttachmentManager, 'requireAttached'>;
   /** Deletes the task with its worktree, branch and conversations. */
   deleteTask: (projectId: string, taskId: string) => Promise<void>;
@@ -37,6 +39,9 @@ export type ArchivedTaskSweepOptions = {
  * A worktree that is not provably clean is skipped (see isArchivedWorktreeSafeToRemove),
  * and Projects that are not attached are skipped until a later run, so a task is never
  * deleted while its worktree removal cannot reach the host.
+ *
+ * Tasks on a shared host are skipped: deleting one removes it for every computer, and this
+ * computer's retention setting does not speak for the others.
  */
 export async function sweepArchivedTasks(
   deps: ArchivedTaskSweepDependencies,
@@ -47,7 +52,8 @@ export async function sweepArchivedTasks(
   for (const candidate of selectArchivedWorktreeCandidates(deps.db, cutoffMs)) {
     if (
       !isArchivedWorktreeSafeToRemove(candidate.workspace) ||
-      !deps.projects.requireAttached(candidate.projectId).success
+      !deps.projects.requireAttached(candidate.projectId).success ||
+      (await isShared(deps, candidate.projectId))
     ) {
       result.skipped += 1;
       continue;
@@ -73,6 +79,15 @@ export async function sweepArchivedTasks(
     }
   }
   return result;
+}
+
+/** An unreachable host counts: it holds our rows, so others may use them. */
+async function isShared(
+  { catalogs }: Pick<ArchivedTaskSweepDependencies, 'catalogs'>,
+  projectId: string
+): Promise<boolean> {
+  const mode = await catalogs.modeForProject(projectId);
+  return mode === 'shared' || mode === 'unreachable';
 }
 
 /**

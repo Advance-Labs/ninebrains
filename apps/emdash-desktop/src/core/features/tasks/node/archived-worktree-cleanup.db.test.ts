@@ -1,6 +1,7 @@
 import { openFixture } from '@tooling/utils/db';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CatalogMode } from '@core/features/host-catalog/api/node/catalog-gateway';
 import {
   createWorkspaceRegistry,
   workspaceRegistryTable as workspaces,
@@ -135,10 +136,18 @@ describe('archived worktree cleanup', () => {
     requireAttached: () => ({ success: true as const, data: {} as never }),
   };
 
-  function sweep(options: { dryRun?: boolean; projects?: typeof attached } = {}) {
+  function sweep(
+    options: { dryRun?: boolean; projects?: typeof attached; mode?: () => CatalogMode } = {}
+  ) {
     const deleteTask = vi.fn(async (_projectId: string, _taskId: string) => {});
     const run = sweepArchivedTasks(
-      { db: fixture.db, projects: options.projects ?? attached, deleteTask, now: () => NOW },
+      {
+        db: fixture.db,
+        catalogs: { modeForProject: async () => options.mode?.() ?? 'local' },
+        projects: options.projects ?? attached,
+        deleteTask,
+        now: () => NOW,
+      },
       { retentionDays: RETENTION_DAYS, dryRun: options.dryRun }
     );
     return { run, deleteTask };
@@ -183,6 +192,26 @@ describe('archived worktree cleanup', () => {
     expect(deleteTask).not.toHaveBeenCalled();
   });
 
+  it.each(['shared', 'unreachable'] as const)(
+    'never deletes for everyone: skips a project whose host is %s',
+    async (mode) => {
+      seedWorktree('ws-old');
+      await seedTask('task-old', 'ws-old', LONG_AGO);
+
+      const { run, deleteTask } = sweep({ mode: () => mode });
+      expect(await run).toEqual({ removed: 0, skipped: 1, failed: 0 });
+      expect(await sweep({ mode: () => mode, dryRun: true }).run).toMatchObject({ removed: 0 });
+      expect(deleteTask).not.toHaveBeenCalled();
+    }
+  );
+
+  it('still cleans up on a server that cannot share', async () => {
+    seedWorktree('ws-old');
+    await seedTask('task-old', 'ws-old', LONG_AGO);
+
+    expect(await sweep({ mode: () => 'unsupported' }).run).toMatchObject({ removed: 1 });
+  });
+
   it('skips detached Projects and counts delete failures without throwing', async () => {
     seedWorktree('ws-a');
     seedWorktree('ws-b');
@@ -200,7 +229,13 @@ describe('archived worktree cleanup', () => {
     });
 
     const result = await sweepArchivedTasks(
-      { db: fixture.db, projects, deleteTask, now: () => NOW },
+      {
+        db: fixture.db,
+        catalogs: { modeForProject: async () => 'local' },
+        projects,
+        deleteTask,
+        now: () => NOW,
+      },
       { retentionDays: RETENTION_DAYS }
     );
 
