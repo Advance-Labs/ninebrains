@@ -21,6 +21,11 @@ export function isOnSharedHost(projectId: string): boolean {
   return getProjectSharingStore(projectId)?.isShared ?? false;
 }
 
+/** The same, but also true while it is unknown. For warnings before a change. */
+export function mayBeOnSharedHost(projectId: string): boolean {
+  return getProjectSharingStore(projectId)?.mayBeShared ?? false;
+}
+
 /**
  * A sentence for a question or a notice about a change for everyone, if someone else is connected
  * right now. The server counts connections, not computers, so the text says so.

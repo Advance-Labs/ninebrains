@@ -5,6 +5,7 @@ import { observer } from 'mobx-react-lite';
 import { useMemo, useState } from 'react';
 import {
   isOnSharedHost,
+  mayBeOnSharedHost,
   otherConnectionsNote,
   sharedHostEditDisabledReason,
 } from '@core/features/projects/contributions/browser/shared-host-edits';
@@ -51,6 +52,7 @@ export const DeleteTaskModal = observer(function DeleteTaskModal({
   // A shared host owns the task, so it has to agree; a delete is refused while it is offline.
   const deleteDisabledReason = sharedHostEditDisabledReason(projectId);
   const isShared = isOnSharedHost(projectId);
+  const mayBeShared = mayBeOnSharedHost(projectId);
   const { data: othersNote } = useQuery({
     queryKey: ['deleteTaskOtherConnections', projectId],
     enabled: isShared && !deleteDisabledReason,
@@ -140,9 +142,11 @@ export const DeleteTaskModal = observer(function DeleteTaskModal({
       </Dialog.Header>
       <Dialog.Body className="flex flex-col gap-4 pt-0">
         <p className="text-sm text-foreground-muted">{description}</p>
-        {isShared && (
+        {mayBeShared && (
           <p className="text-sm text-foreground-muted">
-            {isBulk ? 'They are' : 'It is'} on a shared host, so this applies to every computer.
+            {isShared
+              ? `${isBulk ? 'They are' : 'It is'} on a shared host, so this applies to every computer.`
+              : `${isBulk ? 'They' : 'It'} may be on a shared host. Then this applies to every computer.`}
             {othersNote && ` ${othersNote}`}
           </p>
         )}

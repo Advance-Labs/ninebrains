@@ -27,7 +27,7 @@ export class PendingCatalogWork {
     private readonly options: {
       db: AppDb;
       keyPrefix: string;
-      handle(taskId: string, value: string): Promise<PendingWorkOutcome>;
+      handle(taskId: string): Promise<PendingWorkOutcome>;
     }
   ) {}
 
@@ -74,8 +74,8 @@ export class PendingCatalogWork {
       .where(like(kv.key, `${keyPrefix}%`))
       .all();
     let retry = false;
-    for (const { key, value } of pending) {
-      const outcome = await handle(key.slice(keyPrefix.length), value).catch((error: unknown) => {
+    for (const { key } of pending) {
+      const outcome = await handle(key.slice(keyPrefix.length)).catch((error: unknown) => {
         log.warn('PendingCatalogWork: failed', { key, error });
         return 'retry' as const;
       });

@@ -85,7 +85,6 @@ import { TaskService } from '@core/features/tasks/api/node/task-service';
 import type { TaskSessionCleanup } from '@core/features/tasks/api/node/task-session-cleanup';
 import { TaskSessionLaunchContextResolver } from '@core/features/tasks/api/node/task-session-launch-context';
 import { TaskSessionManager } from '@core/features/tasks/api/node/task-session-manager';
-import { UnconfirmedTasks } from '@core/features/tasks/node/unconfirmed-tasks';
 import { WorkspaceLinkPublisher } from '@core/features/tasks/node/workspace-link-publisher';
 import { installAutomationTelemetry } from '@core/features/telemetry/node/automation-telemetry';
 import { installTaskTelemetry } from '@core/features/telemetry/node/task-telemetry';
@@ -443,12 +442,6 @@ export async function bootServices(
       evictFileSearchRoot: fileSearchRuntime.evictRoot,
     },
   });
-  const unconfirmedTasks = new UnconfirmedTasks({
-    db,
-    catalogs,
-    deleteTask: (input) => taskService.delete(input),
-  });
-  appScope.add(unconfirmedTasks.start());
   // Ninebrains (docs/UPSTREAM-PATCHES.md): lanes, the Brain, packs and the planner.
   const ninebrains = await createNinebrainsServices({
     db,

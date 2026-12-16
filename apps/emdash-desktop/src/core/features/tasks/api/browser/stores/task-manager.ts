@@ -13,6 +13,7 @@ import type { ProjectSettingsStore } from '@core/features/projects/api/browser/s
 import type { ProjectHostObservation } from '@core/features/projects/api/host-observation';
 import {
   isOnSharedHost,
+  mayBeOnSharedHost,
   otherConnectionsNote,
 } from '@core/features/projects/contributions/browser/shared-host-edits';
 import { projectViewDef } from '@core/features/projects/contributions/views';
@@ -858,7 +859,7 @@ export class TaskManagerStore {
     });
 
     // A shared host may refuse, and then nothing may have changed here.
-    const hostDecides = isOnSharedHost(this.projectId);
+    const hostDecides = mayBeOnSharedHost(this.projectId);
     if (!hostDecides) remove();
 
     try {
