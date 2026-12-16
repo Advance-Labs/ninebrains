@@ -2,6 +2,7 @@ import { Button, Dialog, Field, Input } from '@emdash/ui/react/primitives';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useState } from 'react';
 import { getProjectManagerStore } from '@core/features/projects/api/browser/stores/project-selectors';
+import { sharedHostEditDisabledReason } from '@core/features/projects/contributions/browser/shared-host-edits';
 import { useModalController } from '@core/manifests/browser/modal-api';
 import { ConfirmButton } from '@core/primitives/keybindings/browser/confirm-button';
 import { defineModal } from '@core/primitives/modals/react';
@@ -23,7 +24,8 @@ export const RenameProjectModal = observer(function RenameProjectModal({
   const trimmedName = name.trim();
   const isEmpty = trimmedName.length === 0;
   const isUnchanged = trimmedName === currentName;
-  const isValid = !isEmpty && !isUnchanged;
+  const offlineReason = sharedHostEditDisabledReason(projectId);
+  const isValid = !isEmpty && !isUnchanged && !offlineReason;
 
   const handleSubmit = useCallback(async () => {
     if (!isValid || isSubmitting) return;
@@ -60,6 +62,11 @@ export const RenameProjectModal = observer(function RenameProjectModal({
             />
             {isEmpty && (
               <p className="text-destructive mt-1 text-xs">Project name cannot be empty.</p>
+            )}
+            {offlineReason && (
+              <p role="status" className="mt-1 text-xs text-foreground-warning">
+                {offlineReason}
+              </p>
             )}
             {error && <p className="text-destructive mt-1 text-xs">{error}</p>}
           </Field.Root>

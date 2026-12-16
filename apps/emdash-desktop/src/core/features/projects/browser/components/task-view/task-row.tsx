@@ -7,6 +7,7 @@ import {
   taskConversationStats,
 } from '@core/features/conversations/api/browser/conversation-selectors';
 import { projectAvailabilityUiContribution as projectAvailabilityUi } from '@core/features/projects/contributions/browser/project-availability-ui';
+import { sharedHostEditDisabledReason } from '@core/features/projects/contributions/browser/shared-host-edits';
 import {
   getTaskGitCheckoutStore,
   getTaskPrAssociationStore,
@@ -50,11 +51,10 @@ export const TaskRow = observer(function TaskRow({
     }).then((outcome) => {
       if (!outcome.success) return;
       const { deleteWorktree, deleteBranch, deleteConversations } = outcome.data;
-      void taskManager?.deleteTasks([task.data.id], {
-        deleteWorktree,
-        deleteBranch,
-        deleteConversations,
-      });
+      taskManager
+        ?.deleteTasks([task.data.id], { deleteWorktree, deleteBranch, deleteConversations })
+        // The store has already told the user.
+        .catch(() => {});
     });
   };
   const handleRename = () => {
@@ -84,6 +84,7 @@ export const TaskRow = observer(function TaskRow({
       canPin={canPin}
       isArchived={isArchived}
       archiveDisabledReason={archiveDisabledReason}
+      editDisabledReason={sharedHostEditDisabledReason(task.data.projectId)}
       branchName={branchName}
       onPin={() => void task.setPinned(true)}
       onUnpin={() => void task.setPinned(false)}

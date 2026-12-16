@@ -38,6 +38,7 @@ import {
 import { taskSubject } from '@core/features/tasks/contributions/subject';
 import { taskViewDef } from '@core/features/tasks/contributions/views';
 import { computeSeededGridDimensions } from '@core/features/terminals/api/browser/pty/seeded-grid-dimensions';
+import { confirmTerminalClose } from '@core/features/terminals/api/browser/task-terminal/confirm-terminal-close';
 import type { TerminalManagerStore } from '@core/features/terminals/api/browser/task-terminal/terminal-manager';
 import { TerminalTabViewStore } from '@core/features/terminals/api/browser/task-terminal/terminal-tab-view-store';
 import type { TaskTabContext } from '@core/features/workbench/api/browser/tabs/task-tab-context';
@@ -181,7 +182,8 @@ export class TaskComposition {
     );
     this.terminalTabs = new TerminalTabViewStore(
       this._terminalSelectionHandle,
-      () => this._terminals
+      () => this._terminals,
+      (terminalName) => confirmTerminalClose(projectId, terminalName)
     );
     this.editorView = new EditorViewStore(
       this.paneLayout,

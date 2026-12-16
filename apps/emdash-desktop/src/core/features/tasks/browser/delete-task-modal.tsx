@@ -3,6 +3,11 @@ import { useQuery } from '@tanstack/react-query';
 import { TriangleAlert } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
 import { useMemo, useState } from 'react';
+import {
+  isOnSharedHost,
+  otherConnectionsNote,
+  sharedHostEditDisabledReason,
+} from '@core/features/projects/contributions/browser/shared-host-edits';
 import { getTasksWireClient } from '@core/features/tasks/api/browser/client';
 import { useTaskSettings } from '@core/features/tasks/api/browser/hooks/useTaskSettings';
 import { taskHostActionAvailability } from '@core/features/tasks/api/browser/task-state/task-selectors';
@@ -42,6 +47,16 @@ export const DeleteTaskModal = observer(function DeleteTaskModal({
       ? (projectAvailabilityUi.getLiveActionDisabledReason(projectId) ??
         projectAvailabilityUi.defaultLiveActionDisabledReason)
       : undefined;
+
+  // A shared host owns the task, so it has to agree; a delete is refused while it is offline.
+  const deleteDisabledReason = sharedHostEditDisabledReason(projectId);
+  const isShared = isOnSharedHost(projectId);
+  const { data: othersNote } = useQuery({
+    queryKey: ['deleteTaskOtherConnections', projectId],
+    enabled: isShared && !deleteDisabledReason,
+    staleTime: 0,
+    queryFn: async () => (await otherConnectionsNote(projectId)) ?? null,
+  });
 
   const { data: preflight = null } = useQuery({
     queryKey: ['deleteTaskPreflight', projectId, taskIds],
@@ -125,6 +140,12 @@ export const DeleteTaskModal = observer(function DeleteTaskModal({
       </Dialog.Header>
       <Dialog.Body className="flex flex-col gap-4 pt-0">
         <p className="text-sm text-foreground-muted">{description}</p>
+        {isShared && (
+          <p className="text-sm text-foreground-muted">
+            {isBulk ? 'They are' : 'It is'} on a shared host, so this applies to every computer.
+            {othersNote && ` ${othersNote}`}
+          </p>
+        )}
 
         {(showWorktreeCheckbox || showBranchCheckbox) && (
           <div className="flex flex-col gap-3">
@@ -146,8 +167,9 @@ export const DeleteTaskModal = observer(function DeleteTaskModal({
                     <TriangleAlert className="mt-px size-3.5 shrink-0" />
                     <span>
                       {hostActionDisabledReason ?? 'Live Project access is unavailable.'} The
-                      worktree cannot be deleted right now. The task record will be removed; delete
-                      the worktree later from the workspaces view.
+                      worktree cannot be deleted right now.
+                      {!deleteDisabledReason &&
+                        ' The task record will be removed; delete the worktree later from the workspaces view.'}
                     </span>
                   </div>
                 )}
@@ -189,8 +211,10 @@ export const DeleteTaskModal = observer(function DeleteTaskModal({
           >
             <TriangleAlert className="mt-px size-3.5 shrink-0" />
             <span>
-              {hostActionDisabledReason} The Task record can still be deleted without removing
-              workspace artifacts.
+              {hostActionDisabledReason}{' '}
+              {deleteDisabledReason
+                ? 'Other computers use this task too, so it can only be deleted while the host is connected.'
+                : 'The Task record can still be deleted without removing workspace artifacts.'}
             </span>
           </div>
         )}
@@ -218,7 +242,8 @@ export const DeleteTaskModal = observer(function DeleteTaskModal({
         </Button>
         <ConfirmButton
           variant="destructive"
-          disabled={isLoading}
+          disabled={isLoading || !!deleteDisabledReason}
+          title={deleteDisabledReason}
           onClick={() =>
             complete({
               deleteWorktree: effectiveDeleteWorktree,

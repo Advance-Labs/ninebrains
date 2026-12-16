@@ -1,3 +1,4 @@
+import { toast } from '@emdash/ui/react/primitives';
 import { action, comparer, computed, makeObservable, reaction } from 'mobx';
 import type { TaskTerminalSelectionState } from '@core/features/tasks/contributions/mementos';
 import type {
@@ -17,10 +18,13 @@ import {
 export class TerminalTabViewStore implements TabViewProvider<TerminalStore, never> {
   private readonly _getResource: () => TerminalManagerStore | null;
   private readonly disposers: (() => void)[] = [];
+  private readonly closing = new Set<string>();
 
   constructor(
     private readonly handle: MementoHandle<TaskTerminalSelectionState>,
-    getResource: () => TerminalManagerStore | null
+    getResource: () => TerminalManagerStore | null,
+    /** Closing a tab ends its terminal, so this may ask the user first. */
+    private readonly confirmClose: (terminalName: string) => Promise<boolean> = async () => true
   ) {
     this._getResource = getResource;
     makeObservable<TerminalTabViewStore, 'handle' | 'syncTerminalIds'>(this, {
@@ -99,7 +103,23 @@ export class TerminalTabViewStore implements TabViewProvider<TerminalStore, neve
   addTab(_args: never): void {}
 
   removeTab(id: string): void {
-    void this._getResource()?.deleteTerminal(id);
+    void this.closeTerminal(id);
+  }
+
+  private async closeTerminal(id: string): Promise<void> {
+    const terminal = this._getResource()?.terminals.get(id);
+    if (!terminal || this.closing.has(id)) return;
+    this.closing.add(id);
+    try {
+      if (!(await this.confirmClose(terminal.data.name))) return;
+      await this._getResource()?.deleteTerminal(id);
+    } catch (error) {
+      toast.error('Could not close the terminal', {
+        description: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      this.closing.delete(id);
+    }
   }
 
   closeActiveTab(): void {

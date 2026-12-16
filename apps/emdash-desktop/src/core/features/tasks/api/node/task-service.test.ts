@@ -107,6 +107,26 @@ describe('TaskService offline desktop mutations', () => {
   });
 });
 
+describe('TaskService teardown', () => {
+  it.each([
+    ['local', 'terminate'],
+    ['unsupported', 'terminate'],
+    ['shared', 'detach'],
+    ['unreachable', 'detach'],
+  ])('a %s project ends with %s', async (catalogMode, expected) => {
+    const teardownTask = vi.fn(async () => ok<void>());
+    const service = new TaskService({
+      db: makeService().db,
+      catalogs: { modeForProject: async () => catalogMode },
+      projects: { requireAttached: () => ok({}) },
+      sessions: { teardownTask },
+    } as never);
+
+    await service.teardown('project-1', 'task-1');
+    expect(teardownTask).toHaveBeenCalledExactlyOnceWith('task-1', expected);
+  });
+});
+
 describe('TaskService workspace activation', () => {
   it('activates a workspace whose persisted path uses Windows drive syntax', async () => {
     const workspacePath = 'C:\\Users\\taehyun\\emdash\\task-1';

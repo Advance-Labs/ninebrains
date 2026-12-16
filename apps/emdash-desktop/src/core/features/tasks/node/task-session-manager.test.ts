@@ -5,6 +5,7 @@ import {
   executeTeardown,
   TaskSessionManager,
 } from '@core/features/tasks/api/node/task-session-manager';
+import { hostFileRefFromNativePath } from '@core/primitives/desktop-runtime/api';
 
 const deactivateParticipants = vi.hoisted(() => vi.fn());
 const hostDeactivate = vi.hoisted(() => vi.fn(async () => ({ success: true as const })));
@@ -138,6 +139,41 @@ describe('a task on a shared host', () => {
     const manager = new TaskSessionManager({ ...shared, db: otherTasks([]) } as never);
     await manager.stopUnloadedTask('task-1', 'workspace-1');
     expect(hostDeactivate).toHaveBeenCalledExactlyOnceWith({ workspaceId: 'workspace-1' });
+  });
+
+  it.each(['shared', 'unreachable'])(
+    'keeps the workspace running for a task the other computer has there (%s)',
+    async (mode) => {
+      const manager = new TaskSessionManager({
+        ...shared,
+        catalogs: { modeForHost: async () => mode },
+        db: otherTasks([{ id: 'task-2' }]),
+      } as never);
+      await manager.stopUnloadedTask('task-1', 'workspace-1');
+      expect(hostDeactivate).not.toHaveBeenCalled();
+    }
+  );
+
+  it('ends no session when closing the task here fails', async () => {
+    const client = vi.fn(async () => ({ success: false, error: { message: 'not asked' } }));
+    const manager = new TaskSessionManager({
+      ...shared,
+      db: otherTasks([]),
+      runtimes: { client },
+    } as never);
+    const { task, conversations } = makeTask();
+    conversations.detachAll.mockRejectedValue(new Error('connection lost'));
+    await manager.registerTask(
+      'task-1',
+      {
+        taskProvider: task,
+        persistData: { workspaceId: 'workspace-1' },
+        runtimeWorkspace: hostFileRefFromNativePath('/repo/task', 'zephyr'),
+      },
+      'project-1'
+    );
+    expect((await manager.teardownTask('task-1', 'detach')).success).toBe(false);
+    expect(client).not.toHaveBeenCalled();
   });
 
   it('keeps the workspace running for a task the other computer has there', async () => {

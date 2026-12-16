@@ -9,6 +9,8 @@ interface TaskContextMenuProps {
   canPin: boolean;
   isArchived: boolean;
   archiveDisabledReason?: string;
+  /** Set while a shared host is offline: nothing about the task can be changed then. */
+  editDisabledReason?: string;
   branchName?: string;
   onPin: () => void;
   onUnpin: () => void;
@@ -25,7 +27,8 @@ export function TaskContextMenu({
   isPinned,
   canPin,
   isArchived,
-  archiveDisabledReason,
+  archiveDisabledReason: archiveOnlyReason,
+  editDisabledReason,
   branchName,
   onPin,
   onUnpin,
@@ -36,7 +39,13 @@ export function TaskContextMenu({
   onConvertAutomation,
   onDelete,
 }: TaskContextMenuProps) {
+  const archiveDisabledReason = editDisabledReason ?? archiveOnlyReason;
   const archiveDisabledReasonId = React.useId();
+  const editDisabledReasonId = React.useId();
+  const edit = {
+    disabled: !!editDisabledReason,
+    'aria-describedby': editDisabledReason ? editDisabledReasonId : undefined,
+  };
   const handleCopyBranchName = async () => {
     if (!branchName) return;
 
@@ -54,21 +63,26 @@ export function TaskContextMenu({
     <ContextMenu.Root>
       <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
       <ContextMenu.Content>
+        {editDisabledReason && (
+          <p id={editDisabledReasonId} className="max-w-60 px-2 py-1 text-xs text-foreground-muted">
+            {editDisabledReason}
+          </p>
+        )}
         {canPin &&
           (isPinned ? (
-            <ContextMenu.Item onClick={onUnpin}>
+            <ContextMenu.Item {...edit} onClick={onUnpin}>
               <PinOff className="size-4" />
               Unpin task
               <BoundShortcut command="task.pin" className="ml-auto" />
             </ContextMenu.Item>
           ) : (
-            <ContextMenu.Item onClick={onPin}>
+            <ContextMenu.Item {...edit} onClick={onPin}>
               <Pin className="size-4" />
               Pin task
               <BoundShortcut command="task.pin" className="ml-auto" />
             </ContextMenu.Item>
           ))}
-        <ContextMenu.Item onClick={onRename}>
+        <ContextMenu.Item {...edit} onClick={onRename}>
           <Pencil className="size-4" />
           Rename
           <BoundShortcut command="task.rename" className="ml-auto" />
@@ -102,7 +116,7 @@ export function TaskContextMenu({
           </span>
         )}
         {isArchived && onRestore && (
-          <ContextMenu.Item onClick={onRestore}>
+          <ContextMenu.Item {...edit} onClick={onRestore}>
             <RotateCcw className="size-4" />
             Restore
           </ContextMenu.Item>
@@ -115,7 +129,7 @@ export function TaskContextMenu({
           </ContextMenu.Item>
         )}
         <ContextMenu.Separator />
-        <ContextMenu.Item variant="destructive" onClick={onDelete}>
+        <ContextMenu.Item {...edit} variant="destructive" onClick={onDelete}>
           <Trash2 className="size-4" />
           Delete
           <BoundShortcut command="task.delete" className="ml-auto" />

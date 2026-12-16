@@ -1,4 +1,4 @@
-import { hostRefKey, type SerializedHostRef } from '@emdash/core/primitives/host/api';
+import { hostRefKey, type HostRef, type SerializedHostRef } from '@emdash/core/primitives/host/api';
 import type { HostFileRef } from '@emdash/core/primitives/path/api';
 import {
   runtimeResolveErrorAsError,
@@ -340,18 +340,25 @@ export class TaskSessionManager {
       return ok();
     } catch (e) {
       log.error('TaskManager: failed to teardown task', { taskId, error: String(e) });
-      await cleanupDetachedSessions(
-        this.dependencies.runtimes,
-        this.dependencies.db,
-        projectId,
-        taskId,
-        runtimeWorkspace
-      ).catch((cleanupError) => {
-        log.warn('TaskManager: fallback cleanup failed', {
+      // On a shared host the sessions are everyone's; failing to leave them is no reason to end them.
+      const leavesSessions =
+        mode === 'detach' &&
+        runtimeWorkspace !== undefined &&
+        (await this.hasSharedSessions(runtimeWorkspace.host));
+      if (!leavesSessions) {
+        await cleanupDetachedSessions(
+          this.dependencies.runtimes,
+          this.dependencies.db,
+          projectId,
           taskId,
-          error: String(cleanupError),
+          runtimeWorkspace
+        ).catch((cleanupError) => {
+          log.warn('TaskManager: fallback cleanup failed', {
+            taskId,
+            error: String(cleanupError),
+          });
         });
-      });
+      }
       return {
         success: false as const,
         error:
@@ -387,6 +394,12 @@ export class TaskSessionManager {
     }
   }
 
+  /** An offline host that was shared still is: other computers may be working on it. */
+  private async hasSharedSessions(host: HostRef): Promise<boolean> {
+    const mode = await this.dependencies.catalogs.modeForHost(host);
+    return mode === 'shared' || mode === 'unreachable';
+  }
+
   /**
    * On a shared host another computer may have an active task in the same workspace. Its sessions
    * are not registered here, so ask the task rows. Local hosts keep the in-memory check alone.
@@ -395,7 +408,7 @@ export class TaskSessionManager {
     taskId: string,
     identity: WorkspaceIdentity
   ): Promise<boolean> {
-    if ((await this.dependencies.catalogs.modeForHost(identity.host)) !== 'shared') return false;
+    if (!(await this.hasSharedSessions(identity.host))) return false;
     const [other] = await this.dependencies.db
       .select({ id: tasks.id })
       .from(tasks)

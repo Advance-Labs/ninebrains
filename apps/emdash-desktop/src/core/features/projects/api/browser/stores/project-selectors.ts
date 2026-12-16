@@ -8,9 +8,11 @@ import type {
 } from '@core/features/projects/api/browser/stores/project-context';
 import type { ProjectManagerStore } from '@core/features/projects/api/browser/stores/project-manager';
 import type { ProjectSettingsStore } from '@core/features/projects/api/browser/stores/project-settings-store';
+import type { ProjectSharingStore } from '@core/features/projects/api/browser/stores/project-sharing-store';
 import { projectManagerStoreToken } from '@core/features/projects/contributions/app-store-tokens';
 import {
   projectSettingsStoreToken,
+  projectSharingStoreToken,
   projectViewStoreToken,
 } from '@core/features/projects/contributions/project-stores';
 import type { LocalProject, SshProject } from '@core/primitives/projects/api';
@@ -74,6 +76,11 @@ export function projectDisplayName(store: ProjectStore | undefined): string | un
 /** Returns the ProjectSettingsStore for an available Project context. */
 export function getProjectSettingsStore(projectId: string): ProjectSettingsStore | undefined {
   return asAvailableProject(getProjectStore(projectId))?.get(projectSettingsStoreToken);
+}
+
+/** Tells who a change to this Project is for. Undefined until its context is available. */
+export function getProjectSharingStore(projectId: string): ProjectSharingStore | undefined {
+  return asAvailableProject(getProjectStore(projectId))?.get(projectSharingStoreToken);
 }
 
 /** Returns the ProjectViewStore for an available Project context. */

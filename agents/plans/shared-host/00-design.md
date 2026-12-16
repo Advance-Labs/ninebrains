@@ -150,9 +150,13 @@ from a second desktop must not overwrite the session's model and mode.
 
 ### 4. Safe teardown
 
-- Closing a tab, a project or the app never stops a session on a shared host, whatever the tmux
-  setting.
-- Archive and delete apply to everyone. When another computer is connected, the dialog says so.
+- Closing a project or the app never stops a session on a shared host, whatever the tmux setting.
+  Closing a terminal in the drawer is the exception: it closes on every computer and ends what is
+  running, so the app asks first.
+- Archive and delete apply to everyone. The delete dialog and a notice after archiving say so, and
+  mention it when another computer is connected.
+- While a shared host is offline its tasks cannot be created, renamed, pinned, archived or deleted.
+  Those actions are disabled and give the reason.
 - **Remove from this computer** hides a project locally. **Delete for everyone** removes it from
   the catalog. Neither deletes the repository folder.
 - Stopping or updating the server warns when other clients are connected.
