@@ -34,8 +34,13 @@ describe('workspace-server package helpers', () => {
       targets: [parsePackageTarget('linux-x64'), parsePackageTarget('darwin-arm64')],
       version: undefined,
       verify: true,
+      native: false,
       help: false,
     });
+  });
+
+  it('parses a native build', () => {
+    expect(parsePackageArgs(['--target', 'linux-x64', '--native']).native).toBe(true);
   });
 
   it('parses both explicit package version forms', () => {
@@ -119,7 +124,6 @@ describe('workspace-server package helpers', () => {
       include: [
         { target: 'linux-x64', runner: 'ubuntu-latest' },
         { target: 'linux-arm64', runner: 'ubuntu-24.04-arm' },
-        { target: 'darwin-arm64', runner: 'macos-latest' },
       ],
     });
   });
@@ -128,7 +132,7 @@ describe('workspace-server package helpers', () => {
     expect(releaseMetadataOutput('canary', '0.1.0', 42)).toBe(
       [
         'version=0.1.1-canary.42',
-        'matrix={"include":[{"target":"linux-x64","runner":"ubuntu-latest"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm"},{"target":"darwin-arm64","runner":"macos-latest"}]}',
+        'matrix={"include":[{"target":"linux-x64","runner":"ubuntu-latest"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm"}]}',
         'probeArtifact=emdash-workspace-server-0.1.1-canary.42-linux-x64.tar.gz',
         '',
       ].join('\n')

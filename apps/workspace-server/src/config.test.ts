@@ -37,6 +37,29 @@ describe('loadWorkspaceServerConfig', () => {
     });
   });
 
+  it('parses service actions with a socket', () => {
+    const config = expectLoaded(
+      loadWorkspaceServerConfig(['service', 'install', '--socket', '/tmp/workspace.sock'], {})
+    );
+
+    expect(config).toEqual({
+      command: 'service',
+      serviceAction: 'install',
+      appVersion: '0.0.0',
+      serve: { kind: 'socket', path: '/tmp/workspace.sock' },
+    });
+  });
+
+  it.each([[['service']], [['service', 'restart']], [['service', '--socket']]])(
+    'rejects %j without a known service action',
+    (argv) => {
+      expect(loadWorkspaceServerConfig(argv, {})).toMatchObject({
+        success: false,
+        error: { type: 'args', message: 'service requires one of: install, uninstall, status' },
+      });
+    }
+  );
+
   it('rejects unknown commands', () => {
     const result = loadWorkspaceServerConfig(['restart'], {});
 

@@ -15,7 +15,7 @@ flowchart LR
     proxy[SshClientProxy]
   end
   subgraph host [Workspace Host]
-    socket["Unix socket ~/.emdash/workspace-server/run/workspace.sock"]
+    socket["Unix socket ~/.ninebrains/workspace-server/run/workspace.sock"]
     hub[createWireSessionHub]
     controller[workspaceWireContract controller]
     runtimes["required core runtime subprocesses"]
@@ -168,7 +168,7 @@ Socket mode:
 
 ```bash
 emdash-workspace-server serve --socket
-emdash-workspace-server serve --socket ~/.emdash/workspace-server/run/workspace.sock
+emdash-workspace-server serve --socket ~/.ninebrains/workspace-server/run/workspace.sock
 ```
 
 The server ensures the socket directory exists, probes before unlinking stale
@@ -187,11 +187,11 @@ Lifecycle commands use socket mode by default. They derive sidecar files from
 the socket path so custom paths remain self-contained:
 
 ```text
-~/.emdash/workspace-server/run/workspace.sock
-~/.emdash/workspace-server/run/workspace.sock.pid
-~/.emdash/workspace-server/run/workspace.sock.lock
-~/.emdash/workspace-server/run/workspace.sock.log
-~/.emdash/workspace-server/state/
+~/.ninebrains/workspace-server/run/workspace.sock
+~/.ninebrains/workspace-server/run/workspace.sock.pid
+~/.ninebrains/workspace-server/run/workspace.sock.lock
+~/.ninebrains/workspace-server/run/workspace.sock.log
+~/.ninebrains/workspace-server/state/
 ```
 
 `start` probes the socket first, acquires the lock, spawns `serve --socket` as a

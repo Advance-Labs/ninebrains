@@ -138,7 +138,8 @@ case "${HOME-}" in
   *) fail 42 "HOME must be an absolute path" ;;
 esac
 
-root=$HOME/.emdash/workspace-server
+# Ninebrains: must match workspaceServerLayout() in the desktop and src/daemon/paths.ts.
+root=$HOME/.ninebrains/workspace-server
 versions_dir=$root/versions
 version_dir=$versions_dir/$version
 launcher=$version_dir/bin/emdash-workspace-server

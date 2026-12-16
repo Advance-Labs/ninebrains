@@ -11,11 +11,12 @@ debugging harness because stdout is reserved for the wire protocol.
 
 ## Process Roles
 
-The command line has two roles:
+The command line has three roles:
 
 - `serve` is the foreground server process. In socket mode, this is the daemon.
 - `start`, `stop`, and `status` are short-lived lifecycle commands that manage or
   inspect the daemon process.
+- `service` installs, removes or reports the systemd user service.
 
 ```mermaid
 flowchart LR
@@ -42,7 +43,7 @@ Foreground serving:
 
 ```bash
 emdash-workspace-server serve --socket
-emdash-workspace-server serve --socket ~/.emdash/workspace-server/run/workspace.sock
+emdash-workspace-server serve --socket ~/.ninebrains/workspace-server/run/workspace.sock
 emdash-workspace-server serve --stdio
 ```
 
@@ -65,24 +66,56 @@ emdash-workspace-server --stdio
 Lifecycle commands use socket mode. Passing `--socket <path>` selects a custom
 daemon instance; otherwise they use the default socket path.
 
+## systemd Service
+
+An always-on host runs the server as a systemd **user** service instead of a detached process:
+
+```bash
+emdash-workspace-server service install
+emdash-workspace-server service status
+emdash-workspace-server service uninstall
+```
+
+`install` writes `~/.config/systemd/user/ninebrains-workspace-server.service`, which runs
+`~/.ninebrains/workspace-server/current/bin/emdash-workspace-server serve --socket <path>`, then
+enables and starts it. It stops a server that was started without systemd on the same socket, and
+restarts a running service only when the unit or the server version changed. It also enables
+lingering, so the service runs without a login session. If that needs privileges, it prints the
+command to run. It refuses to run where systemd or the user manager is unavailable.
+
+Once the unit exists, `start`, `stop` and `status` for its socket go through `systemctl --user`, so
+the desktop's Start, Stop and Restart keep working. Other sockets still use a detached process.
+`status` exits 0 only when the server answers `health`.
+
+| Setting | Reason |
+|---|---|
+| `KillMode=process` | Stopping or updating the server leaves its tmux server, and the agents in it, running |
+| `OOMPolicy=continue` | Agents share the unit's cgroup. One that runs out of memory must not stop the server |
+| `Restart=on-failure`, `RestartSec=5` | The server returns after a crash |
+| `SuccessExitStatus=143` | The server exits 143 on `SIGTERM` |
+| `TimeoutStopSec=20` | systemd kills a stuck server before the desktop's 30 second limit |
+
+Logs go to the journal, not to `workspace.sock.log`:
+`journalctl --user -u ninebrains-workspace-server`.
+
 ## Runtime Files
 
 All runtime files are derived from the socket path so custom socket paths remain
 self-contained:
 
 ```text
-~/.emdash/workspace-server/run/workspace.sock
-~/.emdash/workspace-server/run/workspace.sock.pid
-~/.emdash/workspace-server/run/workspace.sock.lock
-~/.emdash/workspace-server/run/workspace.sock.log
-~/.emdash/workspace-server/state/acp-attachments/
-~/.emdash/workspace-server/state/acp-session-intents.json
-~/.emdash/workspace-server/state/tui-agent-session-intents.json
-~/.emdash/workspace-server/state/automations.db
-~/.emdash/workspace-server/state/conversations.db
-~/.emdash/workspace-server/state/file-search.db
-~/.emdash/workspace-server/state/workspace-registry.db
-~/.emdash/workspace-server/state/host-dependencies.json
+~/.ninebrains/workspace-server/run/workspace.sock
+~/.ninebrains/workspace-server/run/workspace.sock.pid
+~/.ninebrains/workspace-server/run/workspace.sock.lock
+~/.ninebrains/workspace-server/run/workspace.sock.log
+~/.ninebrains/workspace-server/state/acp-attachments/
+~/.ninebrains/workspace-server/state/acp-session-intents.json
+~/.ninebrains/workspace-server/state/tui-agent-session-intents.json
+~/.ninebrains/workspace-server/state/automations.db
+~/.ninebrains/workspace-server/state/conversations.db
+~/.ninebrains/workspace-server/state/file-search.db
+~/.ninebrains/workspace-server/state/workspace-registry.db
+~/.ninebrains/workspace-server/state/host-dependencies.json
 ```
 
 - `.sock` is the Unix domain socket accepted by the foreground daemon.
@@ -187,6 +220,8 @@ whether the daemon is not running or unhealthy.
 - `src/daemon/start.ts` implements locked detached startup and health waiting.
 - `src/daemon/stop.ts` implements pid-file based `SIGTERM` shutdown.
 - `src/daemon/status.ts` implements the status probe.
+- `src/daemon/service.ts` implements `service` and the `systemctl --user` lifecycle.
+- `src/daemon/systemd-unit.ts` renders and reads the unit file.
 - `src/wire/serve-socket.ts` owns Unix socket serving and maps each accepted
   socket into a wire session.
 - `src/wire/serve-stdio.ts` serves the same controller over stdin/stdout.
