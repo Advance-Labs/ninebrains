@@ -141,9 +141,9 @@ describe('projects on a shared host', () => {
     expect(project('project-1')?.name).toBe('New');
 
     shared.gateway.setMode(shared.host, 'unreachable');
-    await expect(
-      renameProject(fixture.db, shared.catalogs, 'project-1', 'Other')
-    ).rejects.toThrow('Zephyr is offline');
+    await expect(renameProject(fixture.db, shared.catalogs, 'project-1', 'Other')).rejects.toThrow(
+      'Zephyr is offline'
+    );
     expect(project('project-1')?.name).toBe('New');
   });
 
@@ -156,7 +156,10 @@ describe('projects on a shared host', () => {
         runtimes: {
           client: async () =>
             ok({
-              git: { ensureRepository: async () => ok({ rootPath: hostPathFromNative('/repo'), baseRef: 'main' }) },
+              git: {
+                ensureRepository: async () =>
+                  ok({ rootPath: hostPathFromNative('/repo'), baseRef: 'main' }),
+              },
               workspaceRegistry: { createWorkspace: async () => ok(repositoryRecord('repo-2')) },
             }),
         } as never,
@@ -211,14 +214,29 @@ describe('projects on a shared host', () => {
       expect(shared.gateway.snapshot(shared.host).tasks).toEqual({});
       expect(project('project-1')).toBeUndefined();
       expect(killAcp).toHaveBeenCalledOnce();
-      expect(deleteWorktree).toHaveBeenCalledWith(
-        expect.objectContaining({ workspaceId: 'ws-1' })
-      );
+      expect(deleteWorktree).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'ws-1' }));
     });
 
-    it('keeps everything when the host refuses or is offline', async () => {
+    it('stops sessions before the host sync can delete the rows that name them', async () => {
+      const removeRecord = shared.gateway.remove;
+      shared.gateway.remove = async (host, input) => {
+        expect(killAcp).toHaveBeenCalledOnce();
+        fixture.sqlite.exec(`DELETE FROM tasks; DELETE FROM projects WHERE id = 'project-1';`);
+        return removeRecord(host, input);
+      };
+      expect(await remove()).toMatchObject({ success: true });
+      expect(deleteWorktree).toHaveBeenCalledOnce();
+    });
+
+    it('keeps the project when the host refuses', async () => {
       shared.gateway.failNext({ type: 'rejected', message: 'No' });
       expect(await remove()).toMatchObject({ success: false, error: { message: 'No' } });
+      expect(project('project-1')?.deletedAt).toBeNull();
+      expect(invalidate).not.toHaveBeenCalled();
+      expect(deleteWorktree).not.toHaveBeenCalled();
+    });
+
+    it('keeps everything while the host is offline', async () => {
       shared.gateway.setMode(shared.host, 'unreachable');
       expect(await remove()).toMatchObject(offline);
       expect(project('project-1')?.deletedAt).toBeNull();

@@ -48,7 +48,9 @@ describe('archiveTask', () => {
     ]);
     mocks.teardownTask.mockResolvedValue({ success: true });
 
-    await archiveTask(db, localCatalogs, taskSessions, 'project-1', 'task-1', { capture: mocks.capture });
+    await archiveTask(db, localCatalogs, taskSessions, 'project-1', 'task-1', {
+      capture: mocks.capture,
+    });
 
     expect(mocks.updateSet).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -81,7 +83,9 @@ describe('archiveTask', () => {
       error: { message: 'teardown failed' },
     });
 
-    await archiveTask(db, localCatalogs, taskSessions, 'project-1', 'task-1', { capture: mocks.capture });
+    await archiveTask(db, localCatalogs, taskSessions, 'project-1', 'task-1', {
+      capture: mocks.capture,
+    });
 
     expect(mocks.forceRemoveTask).toHaveBeenCalledWith(
       'task-1',

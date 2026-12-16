@@ -22,11 +22,11 @@ describe('WorkspaceLinkPublisher', () => {
   afterEach(() => fixture.close());
 
   const published = () => shared.gateway.snapshot(shared.host).tasks['task-1']?.workspaceId;
-  const markers = () => fixture.sqlite.prepare(`SELECT key FROM kv WHERE key LIKE 'shared-catalog:%'`).all().length;
+  const markers = () =>
+    fixture.sqlite.prepare(`SELECT key FROM kv WHERE key LIKE 'shared-catalog:%'`).all().length;
   const finishCreation = () =>
     fixture.sqlite.exec(`UPDATE workspaces SET observed_status = 'present' WHERE id = 'ws-1'`);
-  const publisher = () =>
-    new WorkspaceLinkPublisher({ db: fixture.db, catalogs: shared.catalogs });
+  const publisher = () => new WorkspaceLinkPublisher({ db: fixture.db, catalogs: shared.catalogs });
 
   it('waits for the worktree to exist', async () => {
     await publisher().publish();

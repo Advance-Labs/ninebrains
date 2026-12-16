@@ -98,7 +98,20 @@ export async function deleteProject(
 
   const taskRows = await db.select().from(tasks).where(eq(tasks.projectId, projectId));
   const registryRows = await loadProjectRegistryRows(db, project);
+  const registryRowById = new Map(registryRows.map((row) => [row.id, row]));
+  const repository = {
+    location: project.repositoryLocation,
+    sshConnectionId: project.repositorySshConnectionId,
+  };
+  const stopSessions = async (task: (typeof taskRows)[number]) => {
+    const workspace = task.workspaceId ? registryRowById.get(task.workspaceId) : undefined;
+    const host = operationHostRef({ workspace, repository });
+    await killTaskSessions(dependencies, task, host, workspace?.path ?? undefined);
+  };
+
   if (catalog.data) {
+    // Once the host record is gone, its sync deletes the local rows that name these sessions.
+    for (const task of taskRows) await stopSessions(task);
     const removed = await catalog.data.remove('project', projectId);
     if (!removed.success) {
       await db.update(projects).set({ deletedAt: null }).where(eq(projects.id, projectId));
@@ -113,19 +126,11 @@ export async function deleteProject(
     });
   });
 
-  const registryRowById = new Map(registryRows.map((row) => [row.id, row]));
-  const repository = {
-    location: project.repositoryLocation,
-    sshConnectionId: project.repositorySshConnectionId,
-  };
-
   // Desktop-local cascade: kill each task's sessions best-effort, then purge its rows.
   // Conversation mirror rows keep their project link and die with the project row's
   // FK cascade — same as before; the host records survive and resync as adopted.
   for (const task of taskRows) {
-    const workspace = task.workspaceId ? registryRowById.get(task.workspaceId) : undefined;
-    const host = operationHostRef({ workspace, repository });
-    await killTaskSessions(dependencies, task, host, workspace?.path ?? undefined);
+    if (!catalog.data) await stopSessions(task);
     db.transaction((tx) => {
       tx.delete(tasks).where(eq(tasks.id, task.id)).run();
     });

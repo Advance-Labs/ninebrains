@@ -14,8 +14,8 @@ import {
   type GitRepositoryPort,
   type ProjectProviderTransport,
 } from '@core/features/projects/api/node/project-provider';
-import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import { resolveProjectEffectiveSettings } from '@core/features/projects/api/node/settings/effective-settings';
+import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import type { TaskSessionManager } from '@core/features/tasks/api/node/task-session-manager';
 import {
   dirnameHostPath,

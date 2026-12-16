@@ -1,3 +1,5 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useConfirmDeleteProject } from './use-confirm-delete-project';
 
@@ -20,8 +22,15 @@ vi.mock('@core/features/projects/api/browser/stores/project-selectors', () => ({
   getProjectManagerStore: () => ({ deleteProject: mocks.deleteProject }),
 }));
 
-const confirm = () =>
-  useConfirmDeleteProject()({ projectId: 'project-1', projectLabel: 'Project' });
+function confirm() {
+  let removal: Promise<void> | undefined;
+  function Probe() {
+    removal = useConfirmDeleteProject()({ projectId: 'project-1', projectLabel: 'Project' });
+    return null;
+  }
+  renderToStaticMarkup(createElement(Probe));
+  return removal;
+}
 
 describe('confirming a project removal', () => {
   beforeEach(() => {

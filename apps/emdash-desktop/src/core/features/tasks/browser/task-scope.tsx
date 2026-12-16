@@ -11,13 +11,13 @@ import {
 } from '@core/features/source-control/api/browser/git-action-handlers';
 import { getGitRepositoryStore } from '@core/features/source-control/api/browser/stores/source-control-selectors';
 import { getTaskGitCheckoutStore } from '@core/features/source-control/api/browser/stores/task-source-control-selectors';
+import { ReportedTaskError } from '@core/features/tasks/api/browser/stores/task-manager';
 import {
   getRegisteredTaskData,
   getTaskManagerStore,
   getTaskStore,
   taskHostActionAvailability,
 } from '@core/features/tasks/api/browser/task-state/task-selectors';
-import { ReportedTaskError } from '@core/features/tasks/api/browser/stores/task-manager';
 import { taskViewScope } from '@core/features/tasks/contributions/scopes';
 import { taskViewDef } from '@core/features/tasks/contributions/views';
 import { getTaskComposition } from '@core/features/workbench/api/browser/task-composition-selectors';

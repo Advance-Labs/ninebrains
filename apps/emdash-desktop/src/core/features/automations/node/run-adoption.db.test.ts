@@ -1,5 +1,3 @@
-import { createInMemoryCatalogGateway } from '@core/features/host-catalog/api/node/in-memory-catalog-gateway';
-import { createSharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import { hostRef } from '@emdash/core/primitives/host/api';
 import type { AutomationRun } from '@emdash/core/runtimes/automations/api';
 import type { WorkspaceRecord } from '@emdash/core/runtimes/workspace-registry/api';
@@ -7,6 +5,8 @@ import { ok } from '@emdash/shared';
 import { openFixture } from '@tooling/utils/db';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createInMemoryCatalogGateway } from '@core/features/host-catalog/api/node/in-memory-catalog-gateway';
+import { createSharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import { workspaceRegistryTable as workspaces } from '@core/features/workspaces/api/node/registry';
 import { automations, projects, sshConnections, tasks } from '@core/services/app-db/node/schema';
 import { adoptRun } from './run-adoption';
@@ -354,10 +354,13 @@ describe('remote automation run adoption', () => {
       expect(rows).toEqual([]);
     });
 
-    it('takes the host record back when the local insert fails', async () => {
-      const { result, records } = await adopt({ fail: true });
-      expect(result.success).toBe(false);
-      expect(records).toEqual([]);
+    it('gives the run one task id on every computer, and keeps it when a local insert fails', async () => {
+      const failed = await adopt({ fail: true });
+      expect(failed.result.success).toBe(false);
+      fixture?.sqlite.exec('DROP TRIGGER refuse');
+      const retried = await adopt({});
+      expect(retried.result.success).toBe(true);
+      expect(retried.records.map(({ id }) => id)).toEqual(failed.records.map(({ id }) => id));
     });
   });
 });

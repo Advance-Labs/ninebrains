@@ -72,7 +72,11 @@ export class WorkspaceLinkPublisher {
 
   private async publishOne(taskId: string): Promise<void> {
     const { db, catalogs } = this.dependencies;
-    const forget = () => db.delete(kv).where(eq(kv.key, `${KEY_PREFIX}${taskId}`)).run();
+    const forget = () =>
+      db
+        .delete(kv)
+        .where(eq(kv.key, `${KEY_PREFIX}${taskId}`))
+        .run();
     const task = db.select().from(tasks).where(eq(tasks.id, taskId)).get();
     if (!task?.workspaceId) {
       forget();

@@ -1,8 +1,4 @@
-import {
-  isLocalHostRef,
-  sshConnectionIdOf,
-  type HostRef,
-} from '@emdash/core/primitives/host/api';
+import { isLocalHostRef, sshConnectionIdOf, type HostRef } from '@emdash/core/primitives/host/api';
 import type {
   CatalogConversationLink,
   CatalogKind,

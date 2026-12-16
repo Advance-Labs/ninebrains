@@ -39,7 +39,6 @@ import {
 import type { GitCredentialsService } from '@core/features/github/api/node/services/git-credentials-service';
 import { createGithubWireController } from '@core/features/github/node/wire-controller';
 import type { HostCatalog } from '@core/features/host-catalog/api/node/host-catalog';
-import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import { createIntegrationsWireController } from '@core/features/integrations/node/wire-controller';
 import type { IssueProviderRegistry } from '@core/features/issues/node/registry';
 import { createIssuesWireController } from '@core/features/issues/node/wire-controller';
@@ -65,6 +64,7 @@ import type { PreviewServerAccessOperations } from '@core/features/preview-serve
 import { createPreviewServersWireController } from '@core/features/preview-servers/node/wire-controller';
 import type { ProjectAttachmentManager } from '@core/features/projects/api/node/project-attachment-manager';
 import type { ProjectSettingsService } from '@core/features/projects/api/node/settings/project-settings-service';
+import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import type { ProjectDeletionDependencies } from '@core/features/projects/node/operations/deleteProject';
 import { getProjectById } from '@core/features/projects/node/operations/getProjects';
 import { createProjectsWireController } from '@core/features/projects/node/wire-controller';

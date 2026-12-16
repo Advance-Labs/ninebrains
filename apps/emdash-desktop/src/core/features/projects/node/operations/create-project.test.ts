@@ -24,7 +24,8 @@ describe('project creation without a git repository', () => {
   let ensureRepository: ReturnType<typeof vi.fn>;
   let createWorkspace: ReturnType<typeof vi.fn>;
   let invalidate: ReturnType<typeof vi.fn>;
-  let dependencies: Parameters<typeof initializeRepository>[0] & Parameters<typeof createProject>[0];
+  let dependencies: Parameters<typeof initializeRepository>[0] &
+    Parameters<typeof createProject>[0];
 
   beforeEach(() => {
     rows = [];

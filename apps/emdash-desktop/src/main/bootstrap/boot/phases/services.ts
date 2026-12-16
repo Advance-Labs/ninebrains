@@ -52,11 +52,6 @@ import { createGitHubRepositoryService } from '@core/features/github/node/servic
 import type { HostCatalog } from '@core/features/host-catalog/api/node/host-catalog';
 import { HostCatalogService } from '@core/features/host-catalog/node/host-catalog-service';
 import {
-  createSharedCatalogResolver,
-  type SharedCatalogResolver,
-} from '@core/features/projects/api/node/shared-catalog';
-import { WorkspaceLinkPublisher } from '@core/features/tasks/node/workspace-link-publisher';
-import {
   IntegrationConnectionService,
   setIntegrationConnectionService,
 } from '@core/features/integrations/node/integration-connection-service';
@@ -74,6 +69,10 @@ import type { ProjectAttachmentManager } from '@core/features/projects/api/node/
 import { projectEvents } from '@core/features/projects/api/node/project-events';
 import { loadStoredGitSettings } from '@core/features/projects/api/node/settings/effective-settings';
 import { ProjectSettingsService } from '@core/features/projects/api/node/settings/project-settings-service';
+import {
+  createSharedCatalogResolver,
+  type SharedCatalogResolver,
+} from '@core/features/projects/api/node/shared-catalog';
 import type { ProjectDeletionDependencies } from '@core/features/projects/node/operations/deleteProject';
 import {
   getProjectById,
@@ -87,6 +86,7 @@ import { TaskService } from '@core/features/tasks/api/node/task-service';
 import type { TaskSessionCleanup } from '@core/features/tasks/api/node/task-session-cleanup';
 import { TaskSessionLaunchContextResolver } from '@core/features/tasks/api/node/task-session-launch-context';
 import { TaskSessionManager } from '@core/features/tasks/api/node/task-session-manager';
+import { WorkspaceLinkPublisher } from '@core/features/tasks/node/workspace-link-publisher';
 import { installAutomationTelemetry } from '@core/features/telemetry/node/automation-telemetry';
 import { installTaskTelemetry } from '@core/features/telemetry/node/task-telemetry';
 import { desktopHostEvents } from '@core/features/workbench/node/event-host';

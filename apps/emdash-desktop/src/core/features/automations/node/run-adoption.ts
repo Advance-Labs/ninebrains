@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { hostRefEquals } from '@emdash/core/primitives/host/api';
 import type { AutomationRun } from '@emdash/core/runtimes/automations/api';
 import { err, ok, type Result } from '@emdash/shared';
@@ -61,6 +61,19 @@ export function adoptRun(
     .finally(() => adoptionPromises.delete(runId));
   adoptionPromises.set(runId, promise);
   return promise;
+}
+
+/** The same on every computer, so two that adopt one run at once share one task. */
+function sharedTaskIdForRun(runId: string): string {
+  const hex = createHash('sha256').update(`automation-run-task:${runId}`).digest('hex');
+  // Shaped as a version 8 (custom) UUID.
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    `8${hex.slice(13, 16)}`,
+    `8${hex.slice(17, 20)}`,
+    hex.slice(20, 32),
+  ].join('-');
 }
 
 async function adoptRunSafely(
@@ -175,7 +188,7 @@ async function adoptRunOnce(
         message: `Could not claim the Host workspace (${claimed.error.type}).`,
       });
     }
-    const taskId = randomUUID();
+    const taskId = catalog.data ? sharedTaskIdForRun(runId) : randomUUID();
     const conversationInsert = conversationForRun(runtimeRun.data, projectId, taskId);
     const taskParams = taskParamsForRun(
       runtimeRun.data,
@@ -287,14 +300,8 @@ async function adoptRunOnce(
         }
       }
     };
-    try {
-      dependencies.db.transaction(commit);
-    } catch (error) {
-      if (catalog.data) await catalog.data.remove('task', taskId);
-      throw error;
-    }
-    // Another adoption of this run won locally; the record made above would be its duplicate.
-    if (catalog.data && !created) await catalog.data.remove('task', taskId);
+    // A host record stays if this throws: it may be another computer's, and the sync brings it here.
+    dependencies.db.transaction(commit);
 
     const task: Task = mapTaskRowToTask(taskRow, [], {}, automationRunMetaForRun(runtimeRun.data));
     if (created) dependencies.taskService.notifyTaskCreated(task, taskParams);

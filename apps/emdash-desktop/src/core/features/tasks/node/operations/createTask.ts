@@ -352,17 +352,17 @@ export function commitCreateTask(
   const { params, initialStatus, workspaceId, newWorkspaceValues, convInsert } = prepared;
 
   const insert = tx.insert(tasks).values({
-      id: params.id,
-      projectId: params.projectId,
-      name: params.taskConfig.name,
-      status: initialStatus,
-      workspaceId,
-      linkedIssue: params.taskConfig.linkedIssue ?? null,
-      type: 'task',
-      updatedAt: sql`CURRENT_TIMESTAMP`,
-      statusChangedAt: sql`CURRENT_TIMESTAMP`,
-      lastInteractedAt: sql`CURRENT_TIMESTAMP`,
-    });
+    id: params.id,
+    projectId: params.projectId,
+    name: params.taskConfig.name,
+    status: initialStatus,
+    workspaceId,
+    linkedIssue: params.taskConfig.linkedIssue ?? null,
+    type: 'task',
+    updatedAt: sql`CURRENT_TIMESTAMP`,
+    statusChangedAt: sql`CURRENT_TIMESTAMP`,
+    lastInteractedAt: sql`CURRENT_TIMESTAMP`,
+  });
   // The host's copy of a shared task can be mirrored here before this insert runs. It does not
   // know the worktree yet, so add that.
   const [taskRow] = (
@@ -502,9 +502,7 @@ export async function createTask(
   return ok(finalizeCreateTask(prepared.data, taskRow, convRow));
 }
 
-function catalogTask(
-  prepared: PreparedCreateTask
-): Parameters<SharedHostCatalog['createTask']>[0] {
+function catalogTask(prepared: PreparedCreateTask): Parameters<SharedHostCatalog['createTask']>[0] {
   const { params, initialStatus, workspaceId, newWorkspaceValues, convInsert } = prepared;
   const now = Date.now();
   return {

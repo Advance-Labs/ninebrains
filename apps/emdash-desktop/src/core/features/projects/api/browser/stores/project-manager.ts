@@ -10,7 +10,11 @@ import {
 import { remote, type RemoteModel } from '@emdash/wire/state';
 import { makeObservable, observable, runInAction } from 'mobx';
 import { getGithubClient } from '@core/features/github/api/browser/client';
-import { projectsWireContract, type ProjectCreationProgress, type ProjectRemovalScope } from '@core/features/projects/api';
+import {
+  projectsWireContract,
+  type ProjectCreationProgress,
+  type ProjectRemovalScope,
+} from '@core/features/projects/api';
 import { getProjectsWireClient } from '@core/features/projects/api/browser/client';
 import {
   createRegisteredProject,
@@ -585,10 +589,7 @@ export class ProjectManagerStore {
     await context.get(taskManagerStoreToken).loadTasks();
   }
 
-  async deleteProject(
-    projectId: string,
-    scope: ProjectRemovalScope = 'everyone'
-  ): Promise<void> {
+  async deleteProject(projectId: string, scope: ProjectRemovalScope = 'everyone'): Promise<void> {
     const snapshot = this.projects.get(projectId);
     const contextWasHydrating = snapshot?.context?.kind === 'hydrating';
     const taskIds = [

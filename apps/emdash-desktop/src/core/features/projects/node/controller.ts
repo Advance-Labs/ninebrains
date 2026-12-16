@@ -2,8 +2,8 @@ import type { HostRef } from '@emdash/core/primitives/host/api';
 import type { GitCredentialsService } from '@core/features/github/api/node/services/git-credentials-service';
 import type { HostCatalog } from '@core/features/host-catalog/api/node/host-catalog';
 import type { ProjectAttachmentManager } from '@core/features/projects/api/node/project-attachment-manager';
-import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import type { ProjectSettingsService } from '@core/features/projects/api/node/settings/project-settings-service';
+import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import type { ProjectSettingsDomainPatch } from '@core/features/projects/api/project-settings-page';
 import type {
   ProjectRemovalMode,
@@ -26,7 +26,10 @@ import { resolveRepositoryDestination } from './operations/resolve-repository-de
 import { updateProjectConnection } from './operations/updateProjectConnection';
 import { countProjectsUsingGithubAccount } from './settings/count-projects-using-github-account';
 
-export type ProjectOperationDependencies = Omit<CreateProjectDependencies, 'catalogs' | 'hostCatalog'> & {
+export type ProjectOperationDependencies = Omit<
+  CreateProjectDependencies,
+  'catalogs' | 'hostCatalog'
+> & {
   catalogs: SharedCatalogResolver;
   hostCatalog: Pick<HostCatalog, 'hideProject' | 'isHidden' | 'unhideProject'>;
   placement: WorkspacePlacementResolver;
@@ -76,7 +79,7 @@ export function createProjectOperations(dependencies: ProjectOperationDependenci
       countProjectsUsingGithubAccount(db, accountId),
     updateProjectConnection: (projectId: string, connectionId: string) =>
       updateProjectConnection(db, dependencies.runtimes, projects, projectId, connectionId),
-    renameProject: (projectId: string, name: string) => 
+    renameProject: (projectId: string, name: string) =>
       renameProject(db, dependencies.catalogs, projectId, name),
   };
 }

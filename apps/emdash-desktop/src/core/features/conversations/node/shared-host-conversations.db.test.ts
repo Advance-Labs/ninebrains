@@ -29,7 +29,14 @@ describe('conversations on a shared host', () => {
 
   const create = (type: 'acp' | 'pty' = 'acp') =>
     createConversation(
-      { id: 'conv-1', projectId: 'project-1', taskId: 'task-1', provider: 'claude', title: 'C', type },
+      {
+        id: 'conv-1',
+        projectId: 'project-1',
+        taskId: 'task-1',
+        provider: 'claude',
+        title: 'C',
+        type,
+      },
       {
         db: fixture.db,
         catalogs: shared.catalogs,

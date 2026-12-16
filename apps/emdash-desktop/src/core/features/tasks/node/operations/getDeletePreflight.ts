@@ -79,6 +79,8 @@ export async function getDeletePreflight(
   catalogs: Pick<SharedCatalogResolver, 'modeForProject'>,
   taskIds: string[]
 ): Promise<DeletePreflightResult> {
-  const items = await Promise.all(taskIds.map((id) => getTaskPreflight(db, projects, catalogs, id)));
+  const items = await Promise.all(
+    taskIds.map((id) => getTaskPreflight(db, projects, catalogs, id))
+  );
   return { tasks: items };
 }

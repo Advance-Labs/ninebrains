@@ -71,7 +71,8 @@ export async function initializeRepository(
       return err({
         type: 'open-repository-failed',
         path: repositoryResult.data.rootPath,
-        message: 'This folder belongs to another repository on the host. Add that one as a project.',
+        message:
+          'This folder belongs to another repository on the host. Add that one as a project.',
       });
     }
     const storage = workspaceHostStorage(host);
