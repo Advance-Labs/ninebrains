@@ -1,4 +1,5 @@
 import type { SessionController } from '@emdash/core/primitives/session-control/api';
+import { toast } from '@emdash/ui/react/primitives';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,7 +14,6 @@ const host = vi.hoisted(() => ({
   getPlatform: async () => 'linux',
   events: { subscribe: async () => () => {} },
 }));
-const toastError = vi.hoisted(() => vi.fn());
 const resolveDroppedFile = vi.hoisted(() => vi.fn());
 
 vi.mock('@core/primitives/desktop-host/browser/host-client', () => ({
@@ -30,10 +30,11 @@ vi.mock('@core/primitives/view-scopes/react', () => ({
 vi.mock('@core/features/terminals/api/browser/pty/terminal-image-injection', () => ({
   resolveDroppedFile,
 }));
-vi.mock('@emdash/ui/react/primitives', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  toast: { error: toastError },
-}));
+
+// Not `vi.mock` with `importOriginal`: that holds one intercepted request open until the whole UI
+// barrel has loaded. In a full run 10,000 newer requests pass it first, and Playwright drops it and
+// ends the run.
+const toastError = vi.spyOn(toast, 'error').mockImplementation(() => '');
 
 const ME = { viewerId: 'me', label: 'Windows PC' };
 const OTHER: SessionController = { viewerId: 'other', label: 'MacBook Pro', since: 1 };
