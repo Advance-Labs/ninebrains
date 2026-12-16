@@ -1521,6 +1521,7 @@ the exit step spawned a file that was gone. The spawn's ENOENT arrives asynchron
 | File | Change | Why |
 |---|---|---|
 | `agents/README.md` | Docs map links `plans/shared-host/` | The plan for working on one host from several computers must be findable |
+| `agents/architecture/state-ownership.md` | Describes shared hosts, where the host catalog owns projects, tasks, terminal names and conversation links | ADR 0009 changes who owns them |
 
 ## 108. Shared host contracts (`ninebrains/sync-gjlth`)
 
