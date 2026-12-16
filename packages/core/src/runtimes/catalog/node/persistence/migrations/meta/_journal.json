@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1797406027603,
+      "tag": "0000_shiny_natasha_romanoff",
+      "breakpoints": true
+    }
+  ]
+}
