@@ -7,6 +7,7 @@ import { useLayoutEffect, useState } from 'react';
 import { getProjectViewStore } from '@core/features/projects/api/browser/stores/project-selectors';
 import type { TaskViewStore } from '@core/features/projects/browser/stores/project-view';
 import { projectAvailabilityUiContribution as projectAvailabilityUi } from '@core/features/projects/contributions/browser/project-availability-ui';
+import { sharedHostEditDisabledReason } from '@core/features/projects/contributions/browser/shared-host-edits';
 import { projectViewDef } from '@core/features/projects/contributions/views';
 import { deleteSelectedTasks } from '@core/features/tasks/api/browser/delete-selected-tasks';
 import type { TaskManagerStore } from '@core/features/tasks/api/browser/stores/task-manager';
@@ -144,11 +145,13 @@ const TasksSelectionBar = observer(function TasksSelectionBar({
   const selectedArchiveNeedsHost = [...taskView.selectedIds].some(
     (taskId) => taskManager.tasks.get(taskId)?.state === 'provisioned'
   );
+  const editDisabledReason = sharedHostEditDisabledReason(projectId);
   const archiveDisabledReason =
-    selectedArchiveNeedsHost && hostAction.kind === 'disabled'
+    editDisabledReason ??
+    (selectedArchiveNeedsHost && hostAction.kind === 'disabled'
       ? (projectAvailabilityUi.getLiveActionDisabledReason(projectId) ??
         projectAvailabilityUi.defaultLiveActionDisabledReason)
-      : undefined;
+      : undefined);
 
   const bulkApply = (apply: (id: string) => void) => {
     [...taskView.selectedIds].forEach(apply);
@@ -176,13 +179,23 @@ const TasksSelectionBar = observer(function TasksSelectionBar({
           <Button
             variant="secondary"
             size="sm"
+            disabled={!!editDisabledReason}
+            title={editDisabledReason}
+            aria-label={editDisabledReason ? `Restore. ${editDisabledReason}` : 'Restore'}
             onClick={() => bulkApply((id) => void taskManager.restoreTask(id))}
           >
             <RotateCcw className="size-3.5" />
             Restore
           </Button>
         )}
-        <Button variant="destructive" size="sm" onClick={() => void deleteSelectedTasks(projectId)}>
+        <Button
+          variant="destructive"
+          size="sm"
+          disabled={!!editDisabledReason}
+          title={editDisabledReason}
+          aria-label={editDisabledReason ? `Delete. ${editDisabledReason}` : 'Delete'}
+          onClick={() => void deleteSelectedTasks(projectId)}
+        >
           <Trash2 className="size-3.5" />
           Delete <BoundShortcut command="task.deleteSelected" variant="keycaps" />
         </Button>
@@ -267,8 +280,11 @@ export const TaskList = observer(function TaskList() {
 
   const implementation = {
     'task.deleteSelected': () => ({
-      availability: () =>
-        taskView && taskView.count > 0 ? enabled : disabled('Select one or more tasks'),
+      availability: () => {
+        if (!taskView || taskView.count === 0) return disabled('Select one or more tasks');
+        const reason = sharedHostEditDisabledReason(projectId);
+        return reason ? disabled(reason) : enabled;
+      },
       execute: () => {
         void deleteSelectedTasks(projectId);
       },

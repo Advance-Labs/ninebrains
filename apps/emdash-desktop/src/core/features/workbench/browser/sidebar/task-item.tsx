@@ -1,5 +1,5 @@
 import { observer } from 'mobx-react-lite';
-import { projectViewDef } from '@core/features/projects/contributions/views';
+import { sharedHostEditDisabledReason } from '@core/features/projects/contributions/browser/shared-host-edits';
 import { useAppSettingsKey } from '@core/features/settings/api/browser/use-app-settings-key';
 import {
   getTaskGitCheckoutStore,
@@ -59,10 +59,7 @@ export const SidebarTaskItem = observer(function SidebarTaskItem({
     navigate(taskViewDef({ projectId, taskId }));
   };
 
-  const handleArchive = () => {
-    if (isActive) navigate(projectViewDef({ projectId }));
-    void taskManager?.archiveTask(taskId);
-  };
+  const handleArchive = () => void taskManager?.archiveTask(taskId);
 
   const handleRename = () => {
     void openRename({ projectId, taskId, currentName: taskName });
@@ -75,12 +72,10 @@ export const SidebarTaskItem = observer(function SidebarTaskItem({
     }).then((outcome) => {
       if (!outcome.success) return;
       const { deleteWorktree, deleteBranch, deleteConversations } = outcome.data;
-      void taskManager?.deleteTasks([taskId], {
-        deleteWorktree,
-        deleteBranch,
-        deleteConversations,
-      });
-      if (isActive) navigate(projectViewDef({ projectId }));
+      taskManager
+        ?.deleteTasks([taskId], { deleteWorktree, deleteBranch, deleteConversations })
+        // The store has already told the user.
+        .catch(() => {});
     });
   };
 
@@ -107,6 +102,7 @@ export const SidebarTaskItem = observer(function SidebarTaskItem({
       canPin={canPin}
       isArchived={false}
       archiveDisabledReason={archiveDisabledReason}
+      editDisabledReason={sharedHostEditDisabledReason(projectId)}
       branchName={branchName}
       onPin={() => void task.setPinned(true)}
       onUnpin={() => void task.setPinned(false)}
