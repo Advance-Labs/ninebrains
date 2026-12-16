@@ -1582,3 +1582,15 @@ starting with `~` also failed when `HOME` is unset, which is usual on Windows.
 | `src/core/services/hosts/api/contract.ts`, `src/core/services/hosts/api/node/host-service.ts`, `src/core/services/hosts/node/{host-service,wire-controller}.ts` | `getConnectedClients`: the server's `connectedClients` minus this desktop's own sockets | The Machines page must know whether someone else is connected |
 | `src/core/features/machines/browser/components/workspace-server-card.tsx`, `src/core/features/machines/browser/pages/machine-details-page.tsx`, `src/core/primitives/urls/api/urls.ts` | Shows other connections; asks before Shutdown, Restart and Update; suggests tmux; explains WSL for Windows targets | One person's restart interrupts everyone |
 | `src/core/services/hosts/node/hosts.test.ts`, `src/core/services/hosts/node/testing/connection-supervisor-fixture.ts`, `src/main/gateway/host-availability.test.ts` | Client-count cases and fakes | Tests |
+
+## 111. Shared host catalog storage (`shared-host/b`)
+
+The host catalog from section 108 now keeps its data in `catalog.db` instead of memory. New files
+are in `packages/core/src/runtimes/catalog/node/` and `packages/core/drizzle-catalog.config.ts`.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/package.json` | `db:generate:catalog` script | Generates and bundles the catalog's migrations like the other stores |
+| `apps/emdash-desktop/scripts/{db-generate,db-generate.test}.ts`, `agents/workflows/flows.md` | `catalog` added as the sixth schema | `pnpm run db:generate catalog` is the one supported way to add a migration |
+| `apps/workspace-server/src/wire/{serve-socket,serve.test}.ts` | `serveSocket` counts open sockets and adds `connectedClients` to `health` | Shows whether another computer is connected. Stdio mode has no count, so the field stays absent there |
+| `apps/workspace-server/docs/{daemon,client-connection}.md` | `catalog.db`, what to do when it is unreadable, and `connectedClients` | The server now refuses to start on a damaged catalog |
