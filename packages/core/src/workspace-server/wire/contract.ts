@@ -1,5 +1,6 @@
 import { defineContract, fallible, procedure } from '@emdash/wire/rpc';
 import { z } from 'zod';
+import { catalogContract } from '#runtimes/catalog/api';
 import { hostRuntimesDefinitions } from '#services/runtime-broker/api';
 import { portForwardsContract } from '../port-forwards/contract';
 import {
@@ -18,4 +19,6 @@ export const workspaceWireContract = defineContract({
   }),
   ...hostRuntimesDefinitions,
   portForwards: portForwardsContract,
+  // Server-only: deliberately not a host runtime, so local desktop workers never carry it.
+  catalog: catalogContract,
 });

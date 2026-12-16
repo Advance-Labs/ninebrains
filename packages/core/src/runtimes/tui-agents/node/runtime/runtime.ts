@@ -296,7 +296,7 @@ export class TuiAgentsRuntime {
         activePayload: (conversationId) => {
           const config = this.configs.get(conversationId);
           if (!config) return null;
-          const { initialPrompt: _initialPrompt, ...persisted } = config.input;
+          const { initialPrompt: _initialPrompt, viewer: _viewer, ...persisted } = config.input;
           const sessionId = this.currentProviderSessionId(conversationId, config.input.sessionId);
           const lastAgentState = this.agentStates.current(conversationId);
           return {
