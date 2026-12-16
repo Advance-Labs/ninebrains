@@ -11,6 +11,8 @@ it('lets no cached desktop test run hide a change in what it skipped', () => {
   const inputs = new Set(test.inputs.map((input) => input.env).filter(Boolean));
   const files = globSync('{vitest.config.ts,src/**/*.ts}', {
     cwd: new URL('apps/emdash-desktop/', root),
+    // A failed browser test leaves a directory named after its test file in here.
+    exclude: ['**/__screenshots__/**'],
   });
   const used = files.flatMap((file) =>
     [...read(`apps/emdash-desktop/${file.replaceAll('\\', '/')}`).matchAll(/EMDASH_TEST_[A-Z_]+/g)].map(
