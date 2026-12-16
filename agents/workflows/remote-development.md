@@ -27,7 +27,8 @@ or shell-profile code.
 ## Authentication And Storage
 
 - SSH credentials are managed through the SSH services and OS-backed secret storage
-- host key handling is implemented under `src/main/core/ssh/`
+- host key handling is implemented under `src/core/services/ssh/node/host-keys/`; see
+  [SSH risk notes](../risky-areas/ssh.md#host-keys)
 - runtime dependency state for remote hosts belongs to the workspace-server
   `hostDependencies` component, not an Electron-side SSH execution context
 - the desktop owns the managed install under `~/.ninebrains/workspace-server`; remote

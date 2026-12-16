@@ -45,8 +45,8 @@ directly on the host.
 
 The packaging process:
 
-1. Bundles the server and its ten workers with all pure-JavaScript dependencies emitted into the
-   entry files or shared chunks.
+1. Bundles the server and every worker listed in `src/gateway/worker-manifest.ts`, with all
+   pure-JavaScript dependencies emitted into the entry files or shared chunks.
 2. Installs only `node-pty`, `better-sqlite3`, `@parcel/watcher`, and their runtime dependencies for
    the target platform. Linux native modules are compiled in the Docker builder; Darwin modules
    are installed with the downloaded target Node.js runtime.
@@ -74,7 +74,7 @@ workspace-server/channels/<channel>   protocol-<major>.json
 
 `.github/workflows/release-workspace-server.yml` builds `linux-x64` and `linux-arm64`, smoke-tests
 both, runs `install.sh` against the staged files, publishes the version, and then moves the channel
-pointer. It runs only when someone dispatches it, from `main` or `release/*`, on a commit with a
+pointer. Only the publish job can write to the repository, and it runs nothing but `gh`. It runs only when someone dispatches it, from `main` or `release/*`, on a commit with a
 green `ci-ok`.
 
 **Stable** uses the version in `apps/workspace-server/package.json`. **Canary** raises the patch and

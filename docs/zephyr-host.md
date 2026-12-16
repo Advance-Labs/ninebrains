@@ -1,7 +1,8 @@
 # Set up an always-on host (Windows with WSL)
 
 One computer, called Zephyr here, runs every terminal and agent. Your other computers connect to it
-over SSH and show the same sessions. The server runs in Linux inside WSL2.
+over SSH and show the same sessions. The server runs in Linux inside WSL2. For what you can do once it
+is set up, see [Work from several computers](guide/several-computers.md).
 
 Some of this has not been tried on Zephyr. See [What is proven](#what-is-proven) first.
 
@@ -19,8 +20,11 @@ Some of this has not been tried on Zephyr. See [What is proven](#what-is-proven)
 - A Ninebrains checkout on the Linux disk:
 
   ```bash
-  git clone https://github.com/Advance-Labs/ninebrains.git ~/ninebrains-src
+  git clone --branch ninebrains/sync-gjlth https://github.com/Advance-Labs/ninebrains.git ~/ninebrains-src
   ```
+
+  The branch must be on GitHub first. Leave out `--branch ninebrains/sync-gjlth` once this work is on
+  `main`.
 
 ## 1. Set up WSL
 
@@ -73,8 +77,19 @@ powershell -ExecutionPolicy Bypass -File .\setup-windows.ps1 -Distro Ubuntu-24.0
 |---|---|
 | `-DryRun` | Prints every change and makes none |
 | `-DisableSleep` | Turns off sleep and hibernation on AC power. Without it they are only reported |
-| `-Credential (Get-Credential)` | Stores your Windows password with the task. Try it if WSL does not start before sign-in. Call the script with `&` rather than `-File` to use this |
+| `-Credential (Get-Credential)` | Stores your Windows password with the task. Try it if WSL does not start before sign-in. Needs the command below |
 | `-Uninstall` | Removes the task. Leaves sleep settings and the distro alone |
+
+`-Credential` needs an object, which `-File` cannot pass. Use this form, and enter the password of
+your Windows account, not a PIN:
+
+```powershell
+powershell -ExecutionPolicy Bypass -Command "& .\setup-windows.ps1 -Distro Ubuntu-24.04 -Credential (Get-Credential)"
+```
+
+`Bypass` applies only to that one PowerShell process. Windows blocks scripts by default, so calling the
+script with `&` in your own window would fail. This command has not been run; it follows the
+documented behavior of PowerShell.
 
 ## 3. Finish by hand
 
@@ -118,7 +133,78 @@ wait two minutes, and connect from another computer.
 Update: run `setup-wsl.sh` with the new version. Agents in tmux keep running; a chat session loses
 the reply in progress.
 
-Remove:
+### Go back to an earlier server
+
+Do not use `setup-wsl.sh` for this. It ends with `service install`, which servers from before the
+service do not have. The service itself starts whatever `current` points to, so switch that and
+restart.
+
+If the earlier version was published:
+
+```bash
+version=<earlier version>
+curl -fsSL "https://github.com/Advance-Labs/ninebrains/releases/download/workspace-server/$version/install.sh" |
+  sh -s -- --version "$version"
+systemctl --user restart ninebrains-workspace-server
+```
+
+`install.sh` downloads the checksum even for a version that is already installed. For a version you
+built yourself, or without a network, switch to the installed copy directly:
+
+```bash
+ls ~/.ninebrains/workspace-server/versions
+ln -sfn versions/<earlier version> ~/.ninebrains/workspace-server/current
+systemctl --user restart ninebrains-workspace-server
+```
+
+Then check which version answers:
+
+```bash
+~/.ninebrains/workspace-server/current/bin/emdash-workspace-server status
+```
+
+- With a server from before the service, use `systemctl --user` instead of Start, Stop and Restart in
+  Ninebrains. That server would start a second process that systemd does not manage.
+- `catalog.db` stays where it is and the earlier server ignores it. Each computer shows its own lists
+  until you update again.
+
+These steps follow from `install.sh` and the service's unit file. The whole sequence has not been run
+with an older server.
+
+### Back up the shared lists
+
+`~/.ninebrains/workspace-server/state/catalog.db` holds the projects, tasks and terminal names that
+all computers share. **Nothing backs it up for you.** Make a copy before each server update.
+
+Do not copy the file with `cp` while the server runs. Recent changes may still be in
+`catalog.db-wal`. This command makes a complete copy without stopping the server, using the Node.js
+that comes with it:
+
+```bash
+mkdir -p -m 700 ~/ninebrains-backups
+~/.ninebrains/workspace-server/current/node -e '
+  const { DatabaseSync } = require("node:sqlite");
+  new DatabaseSync(process.argv[1], { readOnly: true }).prepare("VACUUM INTO ?").run(process.argv[2]);
+' ~/.ninebrains/workspace-server/state/catalog.db ~/ninebrains-backups/catalog-$(date +%F-%H%M%S).db
+```
+
+A warning that SQLite is experimental is normal. Keep a copy on another computer too.
+
+To restore a copy:
+
+```bash
+cd ~/.ninebrains/workspace-server/state
+systemctl --user stop ninebrains-workspace-server
+mkdir -p -m 700 ~/ninebrains-backups/replaced
+mv catalog.db* ~/ninebrains-backups/replaced/
+cp ~/ninebrains-backups/<copy>.db catalog.db
+systemctl --user start ninebrains-workspace-server
+```
+
+Moving `catalog.db-wal` and `catalog.db-shm` away matters: SQLite would apply them to the older file.
+[Work from several computers](guide/several-computers.md) says what a restore does to newer changes.
+
+### Remove
 
 ```bash
 ~/.ninebrains/workspace-server/current/bin/emdash-workspace-server service uninstall
