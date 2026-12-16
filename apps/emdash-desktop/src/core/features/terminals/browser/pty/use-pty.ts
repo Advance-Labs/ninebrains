@@ -5,6 +5,10 @@ import type { FrontendPty, SessionTheme } from '@core/features/terminals/api/bro
 import { TERMINAL_PADDING_PX } from '@core/features/terminals/api/browser/pty/pty';
 import { measureDimensions } from '@core/features/terminals/api/browser/pty/pty-dimensions';
 import { buildTerminalFontFamily } from '@core/features/terminals/api/browser/pty/terminal-font';
+import {
+  trackInputOrigin,
+  type InputOrigin,
+} from '@core/features/terminals/api/browser/pty/terminal-input-origin';
 import { getCellMetrics } from '@core/features/terminals/api/browser/pty/xterm-cell-metrics';
 import { usePaneSizingContext } from '@core/features/terminals/contributions/browser/pty/pane-sizing-context';
 import { getHostClient } from '@core/primitives/desktop-host/browser/host-client';
@@ -59,7 +63,7 @@ export interface UsePtyOptions {
 export interface UseTerminalReturn {
   focus: () => void;
   setTheme: (theme: SessionTheme) => void;
-  sendInput: (data: string, options?: { track?: boolean }) => void;
+  sendInput: (data: string, options?: { track?: boolean; origin?: InputOrigin }) => void;
 }
 
 export type PasteFromClipboardHandler = (helpers: {
@@ -167,7 +171,7 @@ export function usePty(
           return;
         }
 
-        const cell = getCellMetrics(term);
+        const cell = pty.cellMetrics();
         if (!cell) {
           // Cold-path: terminal was opened off-DOM so xterm's font measurement
           // hasn't populated yet.  Retry up to 5 times to avoid an infinite loop.
@@ -188,6 +192,7 @@ export function usePty(
         // size. Tell this session's backend the pane size directly.
         const dims = pane.getCurrentDimensions();
         if (dims) pty.resizeBackend(dims.cols, dims.rows);
+        pty.refit();
       } catch (e) {
         log.warn('useTerminal: measureAndResize failed', { sessionId, error: e });
       }
@@ -231,7 +236,7 @@ export function usePty(
   }, []);
 
   const sendInput = useCallback(
-    (data: string, options?: { track?: boolean }) => {
+    (data: string, options?: { track?: boolean; origin?: InputOrigin }) => {
       if (readOnlyRef.current) return;
       const shouldTrack = options?.track ?? true;
       if (shouldTrack) {
@@ -242,7 +247,7 @@ export function usePty(
           }
         }
       }
-      pty.sendInput(data);
+      pty.sendInput(data, options?.origin);
     },
     [pty]
   );
@@ -342,11 +347,12 @@ export function usePty(
           if (terminalSettings?.fontFamily) {
             customFontFamily = terminalSettings.fontFamily.trim();
             if (customFontFamily) {
-              frontendPty.terminal.options.fontFamily = buildTerminalFontFamily(customFontFamily);
+              frontendPty.setFont({ fontFamily: buildTerminalFontFamily(customFontFamily) });
             }
           }
-          frontendPty.terminal.options.fontSize =
-            terminalSettings?.fontSize ?? TERMINAL_FONT_SIZE_DEFAULT;
+          frontendPty.setFont({
+            fontSize: terminalSettings?.fontSize ?? TERMINAL_FONT_SIZE_DEFAULT,
+          });
           measureAndResize();
           autoCopyOnSelectionRef.current = terminalSettings?.autoCopyOnSelection ?? false;
           frontendPty.terminal.options.macOptionIsMeta = terminalSettings?.macOptionIsMeta ?? false;
@@ -365,7 +371,7 @@ export function usePty(
             { intermediates: '$', final: 'p' },
             (params: (number | number[])[]) => {
               const mode = (params[0] as number) ?? 0;
-              sendInput(`\x1b[${mode};0$y`, { track: false });
+              sendInput(`\x1b[${mode};0$y`, { track: false, origin: 'reply' });
               return true;
             }
           );
@@ -373,7 +379,7 @@ export function usePty(
             { prefix: '?', intermediates: '$', final: 'p' },
             (params: (number | number[])[]) => {
               const mode = (params[0] as number) ?? 0;
-              sendInput(`\x1b[?${mode};0$y`, { track: false });
+              sendInput(`\x1b[?${mode};0$y`, { track: false, origin: 'reply' });
               return true;
             }
           );
@@ -464,7 +470,17 @@ export function usePty(
       });
 
       // ── Handle terminal input ──────────────────────────────────────────────
+      const inputOrigin = frontendPty.control ? trackInputOrigin(terminal) : null;
+      if (inputOrigin) cleanups.push(() => inputOrigin.dispose());
       const handleTerminalInput = (data: string) => {
+        // Ninebrains: on a shared session only a person's input counts as activity or takes
+        // control. Without sharing every origin is sent, so this stays out of the way.
+        const origin = inputOrigin?.classify(data) ?? 'user';
+        if (origin !== 'user' && frontendPty.control?.isShared) {
+          sendInput(data, { track: false, origin });
+          return;
+        }
+
         onActivityRef.current?.();
 
         if (!data) return;
@@ -574,10 +590,10 @@ export function usePty(
         const detail = (e as CustomEvent<{ fontFamily?: string; fontSize?: number }>).detail;
         if (detail?.fontFamily !== undefined) {
           customFontFamily = detail.fontFamily.trim();
-          terminal.options.fontFamily = buildTerminalFontFamily(customFontFamily);
+          frontendPty.setFont({ fontFamily: buildTerminalFontFamily(customFontFamily) });
         }
         if (detail?.fontSize !== undefined) {
-          terminal.options.fontSize = detail.fontSize;
+          frontendPty.setFont({ fontSize: detail.fontSize });
         }
         measureAndResize();
       };
@@ -614,12 +630,7 @@ export function usePty(
         const disposeReaction = reaction(
           () => paneAtMount.controllerDims.get(),
           (dims) => {
-            if (!dims) return;
-            const term = termRef.current;
-            if (!term) return;
-            if (term.cols !== dims.cols || term.rows !== dims.rows) {
-              term.resize(dims.cols, dims.rows);
-            }
+            if (dims) frontendPty.followPane(dims.cols, dims.rows);
           }
         );
         cleanups.push(disposeReaction);

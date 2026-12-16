@@ -78,13 +78,14 @@ export class PtySession {
                 this.onOpenExternal,
                 {
                   connect: (terminal) => this.connector.connect(terminal),
-                  sendInput: (data) => {
+                  sendInput: (...input) => {
                     if (this.status === 'ready' && this.canConnect())
-                      this.connector.sendInput?.(data);
+                      this.connector.sendInput?.(...input);
                   },
                   resize: (cols, rows) => {
                     if (this.canConnect()) this.connector.resize?.(cols, rows);
                   },
+                  control: this.connector.control,
                 }
               );
               runInAction(() => {
@@ -133,6 +134,7 @@ export class PtySession {
   destroy() {
     this.connectionRequested = false;
     this.dispose();
+    this.connector.control?.dispose();
   }
 }
 

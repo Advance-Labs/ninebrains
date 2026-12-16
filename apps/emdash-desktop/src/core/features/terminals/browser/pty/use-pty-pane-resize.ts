@@ -97,10 +97,7 @@ export function usePtyPaneResize(
       for (const id of sessionsRef.current) {
         const frontendPty = getFrontendPty(id);
         frontendPty?.resizeBackend(dims.cols, dims.rows);
-        const term = frontendPty?.terminal;
-        if (term && (term.cols !== dims.cols || term.rows !== dims.rows)) {
-          term.resize(dims.cols, dims.rows);
-        }
+        frontendPty?.followPane(dims.cols, dims.rows);
       }
     }, PTY_RESIZE_DEBOUNCE_MS);
   }
@@ -209,10 +206,7 @@ export function usePtyPaneResize(
       for (const id of added) {
         const frontendPty = getFrontendPty(id);
         frontendPty?.resizeBackend(dims.cols, dims.rows);
-        const term = frontendPty?.terminal;
-        if (term && (term.cols !== dims.cols || term.rows !== dims.rows)) {
-          term.resize(dims.cols, dims.rows);
-        }
+        frontendPty?.followPane(dims.cols, dims.rows);
       }
     }
   }, [sessionIds]);
