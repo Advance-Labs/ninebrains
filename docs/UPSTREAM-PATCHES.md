@@ -1735,3 +1735,16 @@ it. New files are that folder, `apps/workspace-server/src/api/worktree-guard.ts`
 | `apps/emdash-desktop/{package.json,tsconfig.node.json}` | The scenarios are type-checked by their own `tsconfig.shared-host-e2e.json` | They use browser types, which the Node program must not see |
 | `apps/workspace-server/src/daemon/{start,start.test}.ts` | A failed start names the cause and the log file | A damaged catalog only said the server did not become healthy |
 | `packages/wire/src/live/replica/{log,state,job}.ts` | A replica subscribes before it takes its first snapshot, through the new `start.ts`, and gives up after 30 seconds. `attach-gap.test.ts` is new | Output, a change or a job's result between the two was lost until the next one, so an opened terminal could stay blank |
+
+## 117. Review fixes for the always-on host (`shared-host/a`)
+
+| File | Change | Why |
+|---|---|---|
+| `.github/workflows/ci.yml` | Required `shared-host` job: builds the server, installs tmux and runs the two-desktop scenarios with `EMDASH_TEST_REQUIRE_SHARED_HOST=1` | They skipped in CI, because nothing there built the server |
+| `apps/emdash-desktop/package.json` | The Nx `test` target builds the workspace server first, and its inputs include that build and every `EMDASH_TEST_*` switch | A cached pass could hide a skip |
+| `apps/workspace-server/package.json` | The Nx `build` inputs include the workspace packages | The server bundles them, so a change in `packages/core` restored a stale build from the cache |
+| `.github/workflows/release-workspace-server.yml` | Build, stage, publish and verify are separate jobs. Only publish can write, and only its `gh` steps get the token | Dependency code ran with a token that could write |
+| `apps/workspace-server/install.sh` | Comment only | It said that nothing is published, and ships in every release |
+| `apps/emdash-desktop/src/core/services/ssh/node/transport/transports.ts` | Passes on which jump hosts could not be checked | The refusal says why, and what to do |
+| `agents/risky-areas/ssh.md`, `agents/workflows/remote-development.md` | Jump-host rule; path of the host-key code | Docs match the code |
+| `apps/workspace-server/docs/daemon.md`, `apps/workspace-server/docs/packaging.md` | Remaining state files, the hook token, the worker list and the release jobs | Same |

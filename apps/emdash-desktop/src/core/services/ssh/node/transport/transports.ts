@@ -191,9 +191,15 @@ export function expandProxyCommandTokens(command: string, tokens: ProxyTokens): 
     .replace(/\0/g, '%');
 }
 
-function createTransport(child: SshChild, managedKnownHosts?: string): TransportResult {
+function createTransport(
+  child: SshChild,
+  managedKnownHosts?: string,
+  unchecked?: readonly string[]
+): TransportResult {
   const debugLogs: string[] = [];
-  const sock = childToDuplex(child, () => hostKeyRejectionFromStderr(debugLogs, managedKnownHosts));
+  const sock = childToDuplex(child, () =>
+    hostKeyRejectionFromStderr(debugLogs, managedKnownHosts, unchecked)
+  );
   let cleanedUp = false;
 
   child.stderr.setEncoding('utf8');
@@ -231,7 +237,8 @@ export function spawnProxyJump(
   const args = buildProxyJumpArgs(jumpSpec, destHost, destPort, sshConfig.file);
   return createTransport(
     spawnProcess('ssh', args, { cwd: sshConfig.cwd, stdio: ['pipe', 'pipe', 'pipe'] }),
-    MANAGED_KNOWN_HOSTS
+    MANAGED_KNOWN_HOSTS,
+    sshConfig.unchecked
   );
 }
 

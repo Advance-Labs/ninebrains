@@ -136,11 +136,14 @@ temporary data. X13 and X14 need Zephyr and belong to R-02.
 
 ## Cut-over (R-02)
 
-1. Back up `emdash4.db` on both computers.
+1. Back up `emdash4.db` on both computers. Once the server has a catalog, also copy its `catalog.db`:
+   nothing backs it up ([how](../../../docs/zephyr-host.md#back-up-the-shared-lists)).
 2. Set up Zephyr with lane A's scripts. Log in to git, Claude and Codex inside WSL.
 3. Update both desktop apps **before** updating the server.
 4. Add Zephyr as a machine on each computer and confirm the host key matches.
 5. Run X1–X5 by hand, then X13.
 
-**Roll back:** reinstall the earlier server version. Desktops see no catalog and return to their own
+**Roll back:** switch to the earlier server version with `install.sh --version` and
+`systemctl --user restart`, not with `setup-wsl.sh`
+([steps](../../../docs/zephyr-host.md#go-back-to-an-earlier-server)). Desktops see no catalog and return to their own
 rows, which are still present. Changes made by the other computer remain as of the last sync.

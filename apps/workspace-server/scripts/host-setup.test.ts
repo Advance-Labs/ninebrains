@@ -23,6 +23,9 @@ describe('setup-wsl.sh', () => {
     [[], '--version or --tarball is required'],
     [['--version', '1.2.3', '--tarball', 'a.tar.gz'], 'not both'],
     [['--tarball'], '--tarball requires a value'],
+    [['--version', '1.2.3', '--base-url', 'http://mirror.test'], 'must start with https://'],
+    [['--version', '1.2.3', '--base-url', 'HTTP://mirror.test'], 'must start with https://'],
+    [['--version', '1.2.3', '--base-url', 'mirror.test'], 'must start with https://'],
     [['--nope'], "unknown option '--nope'"],
   ])('rejects %j', (args, message) => {
     const result = spawnSync('sh', [wslScript, ...args]);

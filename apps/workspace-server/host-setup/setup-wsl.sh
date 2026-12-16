@@ -15,7 +15,7 @@ Usage: setup-wsl.sh (--version <version> | --tarball <file>) [--base-url <url>] 
   --version   Install a published workspace-server version.
   --tarball   Install a local emdash-workspace-server-<version>-linux-<arch>.tar.gz.
               Checked against <file>.sha256 when that exists.
-  --base-url  Download from another mirror.
+  --base-url  Download from another mirror: https://... or file:///...
   --dry-run   Print every change without making it.
 EOF
 }
@@ -56,6 +56,11 @@ done
 
 if [ -n "$version" ] && [ -n "$tarball" ]; then fail "use --version or --tarball, not both"; fi
 if [ -z "$version" ] && [ -z "$tarball" ]; then usage >&2; fail "--version or --tarball is required"; fi
+# install.sh and its checksums come from here, so nobody on the network may be able to change them.
+case "$base_url" in
+  https://?* | file:///*) ;;
+  *) fail "--base-url must start with https:// or file:///" ;;
+esac
 [ "$(uname -s)" = Linux ] || fail "run this inside the WSL distro"
 [ "$(id -u)" != 0 ] || fail "run this as the user that will own the sessions, not root or sudo"
 
@@ -147,7 +152,7 @@ if [ -n "$tarball" ]; then
 else
   # The same script the desktop would run for this version.
   install_script=${work:-/tmp/ninebrains-setup}/install.sh
-  run curl -fsSL --output "$install_script" "$base_url/$version/install.sh"
+  run curl -fsSL --proto '=https,file' --proto-redir '=https' --output "$install_script" "$base_url/$version/install.sh"
   run sh "$install_script" --base-url "$base_url" --version "$version"
 fi
 

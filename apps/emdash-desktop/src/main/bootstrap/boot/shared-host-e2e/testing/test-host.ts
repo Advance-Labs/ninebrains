@@ -17,8 +17,19 @@ const REPOSITORY = path.resolve(
 const BUILT_SERVER = path.join(REPOSITORY, 'apps/workspace-server/dist/index.mjs');
 const VERSION = '9.9.9';
 
-/** Why the shared-host scenarios cannot run here, or null when they can. */
+/**
+ * Why the shared-host scenarios cannot run here, or null when they can. CI sets
+ * EMDASH_TEST_REQUIRE_SHARED_HOST=1, which turns any reason into a failure instead of a skip.
+ */
 export function sharedHostUnavailable(): string | null {
+  const reason = unavailableReason();
+  if (reason && process.env['EMDASH_TEST_REQUIRE_SHARED_HOST'] === '1') {
+    throw new Error(`The shared-host scenarios are required but cannot run: ${reason}`);
+  }
+  return reason;
+}
+
+function unavailableReason(): string | null {
   if (process.platform === 'win32') {
     return 'Windows has no Unix sockets for the workspace server. Run this in WSL or on Linux.';
   }

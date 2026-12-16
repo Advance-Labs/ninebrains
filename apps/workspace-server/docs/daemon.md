@@ -109,14 +109,18 @@ self-contained:
 ~/.ninebrains/workspace-server/run/workspace.sock.lock
 ~/.ninebrains/workspace-server/run/workspace.sock.log
 ~/.ninebrains/workspace-server/state/acp-attachments/
+~/.ninebrains/workspace-server/state/session-images/
 ~/.ninebrains/workspace-server/state/acp-session-intents.json
 ~/.ninebrains/workspace-server/state/tui-agent-session-intents.json
+~/.ninebrains/workspace-server/state/tui-agent-hook-endpoint.json
+~/.ninebrains/workspace-server/state/surviving-terminals.json
 ~/.ninebrains/workspace-server/state/automations.db
 ~/.ninebrains/workspace-server/state/catalog.db
 ~/.ninebrains/workspace-server/state/conversations.db
 ~/.ninebrains/workspace-server/state/file-search.db
 ~/.ninebrains/workspace-server/state/workspace-registry.db
 ~/.ninebrains/workspace-server/state/host-dependencies.json
+~/.ninebrains/workspace-server/state/host-settings.json
 ```
 
 - `.sock` is the Unix domain socket accepted by the foreground daemon.
@@ -125,6 +129,10 @@ self-contained:
 - `.log` receives stdout/stderr from the detached daemon process.
 - `state/` stores runtime-owned databases, intents, attachments, and dependency selections. ACP
   attachments are laid out per conversation.
+- `tui-agent-hook-endpoint.json` holds the port and token that agents use to report their status. They
+  are saved because agents in tmux outlive the server. **The token is a credential:** anything that has
+  it can post status events. The file is written with mode `0600` and ignored if other users can read
+  it. Never log it, attach it to a bug report or copy it to another host.
 
 `catalog.db` holds the projects, tasks and terminal names shared by every desktop, together with the
 host id. The server creates it only when it is absent. If the file is present but unreadable, the

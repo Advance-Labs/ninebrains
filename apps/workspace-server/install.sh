@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-# Ninebrains: Emdash's R2 bucket is not used; no workspace-server release is published yet.
+# Ninebrains: releases are on GitHub, not in Emdash's R2 bucket.
 default_base_url=https://github.com/Advance-Labs/ninebrains/releases/download/workspace-server
 base_url=$default_base_url
 version=
