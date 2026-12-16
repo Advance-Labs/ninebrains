@@ -94,6 +94,22 @@ describe('release-workspace-server.yml', () => {
     for (const action of uses) expect(action).toMatch(/^[\w./-]+@[a-f0-9]{40} # v/);
   });
 
+  it('gives write access and a token only to the steps that publish', async () => {
+    const workflow = (await readFile(workflowPath, 'utf8')).replaceAll('\r\n', '\n');
+    const jobs = workflow.slice(workflow.indexOf('\njobs:\n')).split(/^ {2}(?=[\w-]+:\n)/m);
+    const writers = jobs.filter((job) => job.includes(': write'));
+    const checkouts = workflow.match(/uses: actions\/checkout@.*\n.*\n.*/g) ?? [];
+
+    expect(writers.map((job) => job.split(':')[0])).toEqual(['publish']);
+    expect(writers[0]).not.toMatch(/checkout@|pnpm|\bnode /);
+    expect(checkouts.length).toBeGreaterThan(0);
+    for (const checkout of checkouts) expect(checkout).toContain('persist-credentials: false');
+    // A step's env is indented by ten spaces; a job's by six.
+    for (const line of workflow.match(/^.*GH_TOKEN:.*$/gm) ?? []) {
+      expect(line).toMatch(/^ {10}GH_TOKEN/);
+    }
+  });
+
   it('never marks a release Latest and publishes the pointer after the version', async () => {
     const workflow = await readFile(workflowPath, 'utf8');
     const publishing = workflow
