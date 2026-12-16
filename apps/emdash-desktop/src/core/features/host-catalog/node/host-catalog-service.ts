@@ -438,11 +438,12 @@ export class HostCatalogService implements HostCatalog {
     try {
       result = await attachment.catalog.importBatch(batch);
     } catch (error) {
-      this.options.onError?.('host catalog import', error);
+      // No string here may end in "import": electron-vite's build takes it for an import statement.
+      this.options.onError?.('importing into the host catalog', error);
       return null;
     }
     if (!result.success) {
-      this.options.onError?.('host catalog import', result.error);
+      this.options.onError?.('importing into the host catalog', result.error);
       return null;
     }
     const { projectIds, skippedDeleted } = result.data;
