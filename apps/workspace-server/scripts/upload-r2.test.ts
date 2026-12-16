@@ -23,8 +23,6 @@ describe('workspace-server R2 upload helpers', () => {
       'emdash-workspace-server-1.2.3-linux-x64.tar.gz.sha256',
       'emdash-workspace-server-1.2.3-linux-arm64.tar.gz',
       'emdash-workspace-server-1.2.3-linux-arm64.tar.gz.sha256',
-      'emdash-workspace-server-1.2.3-darwin-arm64.tar.gz',
-      'emdash-workspace-server-1.2.3-darwin-arm64.tar.gz.sha256',
     ]);
   });
 

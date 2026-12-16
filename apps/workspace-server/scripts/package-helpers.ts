@@ -32,10 +32,10 @@ const releaseRunners: Record<PackageTargetId, string> = {
   'linux-x64': 'ubuntu-latest',
 };
 
+// Ninebrains: only Linux hosts are supported, and install.sh refuses anything else.
 export const releaseTargets = [
   targetDefinitions['linux-x64'],
   targetDefinitions['linux-arm64'],
-  targetDefinitions['darwin-arm64'],
 ] as const satisfies readonly PackageTarget[];
 
 const ripgrepReleaseTargets: Record<
@@ -60,6 +60,8 @@ export type PackageCliOptions = {
   targets: PackageTarget[];
   version?: string;
   verify: boolean;
+  /** Build Linux native modules and verify on this machine instead of in Docker. */
+  native: boolean;
   help: boolean;
 };
 
@@ -94,12 +96,17 @@ export function parsePackageArgs(args: string[]): PackageCliOptions {
   const targets: PackageTarget[] = [];
   let version: string | undefined;
   let verify = false;
+  let native = false;
   let help = false;
 
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (argument === '--verify') {
       verify = true;
+      continue;
+    }
+    if (argument === '--native') {
+      native = true;
       continue;
     }
     if (argument === '--help' || argument === '-h') {
@@ -137,6 +144,7 @@ export function parsePackageArgs(args: string[]): PackageCliOptions {
     ),
     version,
     verify,
+    native,
     help,
   };
 }

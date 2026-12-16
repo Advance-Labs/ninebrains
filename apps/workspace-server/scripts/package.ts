@@ -81,7 +81,7 @@ async function main(): Promise<void> {
     throw new Error('At least one --target is required');
   }
 
-  validateTargetHosts(options.targets);
+  validateTargetHosts(options.targets, options.native);
 
   const packageMetadata = await readPackageMetadata(options.version);
   process.stdout.write(`Workspace-server package version: ${packageMetadata.version}\n`);
@@ -118,6 +118,7 @@ async function main(): Promise<void> {
       bundleNames,
       adapterAssets,
       verify: options.verify,
+      native: options.native,
     });
   }
 }
@@ -130,6 +131,7 @@ async function packageTarget(options: {
   bundleNames: string[];
   adapterAssets: readonly PackageAdapterAssetInfo[];
   verify: boolean;
+  native: boolean;
 }): Promise<void> {
   const {
     target,
@@ -139,7 +141,9 @@ async function packageTarget(options: {
     bundleNames,
     adapterAssets,
     verify,
+    native,
   } = options;
+  const onHost = native || target.os === 'darwin';
   const temporaryDirectory = await mkdtemp(join(tmpdir(), `emdash-ws-package-${target.id}-`));
 
   try {
@@ -148,10 +152,9 @@ async function packageTarget(options: {
       extractNodeDistribution(nodeVersion, target, temporaryDirectory),
       extractRipgrepDistribution(target, temporaryDirectory),
     ]);
-    const runtimeNodeModules =
-      target.os === 'darwin'
-        ? await installDarwinRuntimeDependencies(nodeDistributionDirectory, temporaryDirectory)
-        : await buildLinuxRuntimeDependencies(nodeVersion, target, temporaryDirectory);
+    const runtimeNodeModules = onHost
+      ? await installHostRuntimeDependencies(nodeDistributionDirectory, temporaryDirectory)
+      : await buildLinuxRuntimeDependencies(nodeVersion, target, temporaryDirectory);
     const artifactDirectory = await assembleArtifact({
       target,
       packageMetadata,
@@ -184,7 +187,7 @@ async function packageTarget(options: {
 
     if (verify) {
       process.stdout.write(`Smoke-verifying ${target.id} artifact...\n`);
-      await verifyArtifact(archivePath, target);
+      await verifyArtifact(archivePath, target, onHost);
       process.stdout.write(`Verified ${target.id} artifact\n`);
     }
   } finally {
@@ -288,9 +291,10 @@ async function validateBuiltAdapterDirectory(
   await validateAdapterBundleAssets({ adapterDirectory, assets });
 }
 
-function validateTargetHosts(targets: PackageTarget[]): void {
+function validateTargetHosts(targets: PackageTarget[], native: boolean): void {
   for (const target of targets) {
-    if (target.os === 'darwin' && (process.platform !== 'darwin' || process.arch !== target.arch)) {
+    const onHost = native || target.os === 'darwin';
+    if (onHost && (process.platform !== target.os || process.arch !== target.arch)) {
       throw new Error(
         `${target.id} native dependencies must be packaged on a ${target.id} host; ` +
           `current host is ${process.platform}-${process.arch}`
@@ -522,11 +526,11 @@ async function sha256File(path: string): Promise<string> {
   return hash.digest('hex');
 }
 
-async function installDarwinRuntimeDependencies(
+async function installHostRuntimeDependencies(
   nodeDistributionDirectory: string,
   temporaryDirectory: string
 ): Promise<string> {
-  const stagingDirectory = join(temporaryDirectory, 'darwin-runtime-deps');
+  const stagingDirectory = join(temporaryDirectory, 'host-runtime-deps');
   const nodeBinDirectory = join(nodeDistributionDirectory, 'bin');
   const nodePath = join(nodeBinDirectory, 'node');
   const npmPath = join(nodeDistributionDirectory, 'lib/node_modules/npm/bin/npm-cli.js');
@@ -665,15 +669,19 @@ async function assembleArtifact(options: {
   return artifactDirectory;
 }
 
-async function verifyArtifact(archivePath: string, target: PackageTarget): Promise<void> {
+async function verifyArtifact(
+  archivePath: string,
+  target: PackageTarget,
+  onHost: boolean
+): Promise<void> {
   const extractionDirectory = await mkdtemp(join(tmpdir(), `emdash-ws-verify-${target.id}-`));
   try {
     await runCommand('tar', ['-xzf', archivePath, '-C', extractionDirectory]);
     const extractedArtifact = join(extractionDirectory, artifactRootName);
-    if (target.os === 'linux') {
-      await verifyLinuxArtifact(extractedArtifact, target);
-    } else {
+    if (onHost) {
       await verifyLocalArtifact(extractedArtifact);
+    } else {
+      await verifyLinuxArtifact(extractedArtifact, target);
     }
   } finally {
     await rm(extractionDirectory, { recursive: true, force: true });
@@ -840,7 +848,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function printUsage(): void {
   process.stdout
-    .write(`Usage: pnpm run package --target <target> [--target <target> ...] [--version <version>] [--verify]
+    .write(`Usage: pnpm run package --target <target> [--target <target> ...] [--version <version>] [--verify] [--native]
+
+--native builds Linux native modules on this machine instead of in Docker. The target must match the
+host, which needs a C++ compiler, make and python3. The result requires this host's glibc or newer.
 
 Targets:
   linux-x64
