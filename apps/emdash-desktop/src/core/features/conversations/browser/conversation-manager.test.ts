@@ -1,4 +1,4 @@
-import { formatHostRef, LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
+import { formatHostRef, hostRef, LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
 import { observable, runInAction } from 'mobx';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as ConversationsClientModule from '@core/features/conversations/api/browser/client';
@@ -27,6 +27,10 @@ vi.mock('@core/features/conversations/api/browser/client', async (importOriginal
         : actual.getConversationsClient(),
   };
 });
+
+vi.mock('@core/features/terminals/api/browser/pty/session-viewer', () => ({
+  getSessionViewer: async () => ({ viewerId: 'me', label: 'Windows PC' }),
+}));
 
 vi.mock('@core/features/editor/api/browser/open-file-in-file-editor', () => ({
   makeFileLinkHandlers: () => ({
@@ -192,6 +196,65 @@ describe('ConversationManagerStore session hydration', () => {
     await Promise.resolve();
     expect(tuiResize).toHaveBeenCalledTimes(2);
 
+    store.dispose();
+  });
+
+  it('does not re-send sizes or input as a viewer until the user types', async () => {
+    const takeControl = vi.fn(async () => ({ success: true, data: undefined }));
+    const sendInput = vi.fn(async () => ({ success: true, data: undefined }));
+    const store = new ConversationManagerStore(
+      'project-1',
+      'task-1',
+      [
+        {
+          id: 'conversation-1',
+          projectId: 'project-1',
+          taskId: 'task-1',
+          providerId: 'claude',
+          title: 'Claude (1)',
+          lastInteractedAt: null,
+          isInitialConversation: true,
+        },
+      ],
+      () => formatHostRef(hostRef('remote', 'connection-1'))
+    );
+    conversationsClientOverride.current = { tui: { resize: tuiResize, takeControl, sendInput } };
+    const { connector } = store.sessions.get('conversation-1') as unknown as {
+      connector: {
+        resize(cols: number, rows: number): void;
+        sendInput(data: string, origin?: string): void;
+        control: { role: string; setVisible(visible: boolean): void };
+      };
+    };
+    (
+      store as unknown as { handleTuiSessionListChanged(list: Record<string, unknown>): void }
+    ).handleTuiSessionListChanged({
+      'conversation-1': {
+        status: 'running',
+        cols: 200,
+        rows: 60,
+        startedAt: 1,
+        controller: { viewerId: 'other', label: 'MacBook Pro', since: 1 },
+      },
+    });
+    await vi.waitFor(() => expect(connector.control.role).toBe('viewer'));
+    connector.control.setVisible(true);
+    connector.resize(190, 48);
+    connector.sendInput('reply', 'reply');
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(tuiResize).not.toHaveBeenCalled();
+    expect(sendInput).not.toHaveBeenCalled();
+
+    connector.sendInput('a');
+    await vi.waitFor(() =>
+      expect(sendInput).toHaveBeenCalledWith({ conversationId: 'conversation-1', data: 'a' })
+    );
+    expect(takeControl).toHaveBeenCalledExactlyOnceWith({
+      conversationId: 'conversation-1',
+      cols: 190,
+      rows: 48,
+      viewer: { viewerId: 'me', label: 'Windows PC' },
+    });
     store.dispose();
   });
 
