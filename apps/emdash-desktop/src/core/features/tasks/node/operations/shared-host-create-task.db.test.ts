@@ -1,10 +1,14 @@
-import { ok } from '@emdash/shared';
+import { err, ok } from '@emdash/shared';
 import { openFixture } from '@tooling/utils/db';
 import { seedSharedHost } from '@tooling/utils/shared-host';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createConversationRegistry } from '@core/features/conversations/api/node/registry';
 import { WorkspaceCreations } from '@core/features/workspaces/api/node/registry-verbs';
 import type { CreateTaskParams } from '@core/primitives/tasks/api';
+import { tasks, terminals } from '@core/services/app-db/node/schema';
+import { UnconfirmedTasks } from '../unconfirmed-tasks';
 import { createTask } from './createTask';
+import { deleteTask } from './deleteTask';
 
 describe('createTask on a shared host', () => {
   let fixture: Awaited<ReturnType<typeof openFixture>>;
@@ -140,6 +144,182 @@ describe('createTask on a shared host', () => {
     expect(snapshot().conversationLinks['conv-1']).toBeUndefined();
     expect(hostConversations.delete).toHaveBeenCalledWith({ conversationId: 'conv-1' });
     expect(workspaceRegistry.createWorktree).not.toHaveBeenCalled();
+  });
+
+  describe('when the answer of the host is lost', () => {
+    const loseAnswer = () => {
+      const createRecord = shared.gateway.createTask;
+      shared.gateway.createTask = async (host, input) => {
+        shared.gateway.createTask = createRecord;
+        await createRecord(host, input);
+        return err({ type: 'host-unreachable' });
+      };
+    };
+    /** What the host tells this computer once it is connected again. */
+    const sync = (options: { conversation?: boolean } = {}) => {
+      const registry = createConversationRegistry(fixture.db);
+      if (options.conversation !== false && !registry.getLive('conv-1')) {
+        registry.adopt({
+          id: 'conv-1',
+          title: '',
+          provider: 'claude',
+          type: 'acp',
+          location: 'remote',
+          sshConnectionId: 'zephyr',
+          workspacePath: '/worktrees/x',
+          lastObservedAt: '2026-01-01T00:00:00.000Z',
+          observedStatus: 'present',
+        });
+      }
+      for (const { id, projectId, name, status, workspaceId } of Object.values(snapshot().tasks)) {
+        fixture.db
+          .insert(tasks)
+          .values({ id, projectId, name, status, workspaceId })
+          .onConflictDoNothing()
+          .run();
+      }
+      for (const { id, projectId, taskId, name } of Object.values(snapshot().terminals)) {
+        fixture.db
+          .insert(terminals)
+          .values({ id, projectId, taskId, name })
+          .onConflictDoNothing()
+          .run();
+      }
+      if (registry.getLive('conv-1')) {
+        registry.annotate('conv-1', { projectId: 'project-1', taskId: 'task-1' });
+      }
+    };
+    /** A new instance knows only what the database does, as after a restart. */
+    const cleanUp = () =>
+      new UnconfirmedTasks({
+        db: fixture.db,
+        catalogs: shared.catalogs,
+        deleteTask: (input) =>
+          deleteTask(
+            {
+              db: fixture.db,
+              catalogs: shared.catalogs,
+              runtimes: { client: vi.fn() } as never,
+              sessionCleanup: {
+                resolve: async () => ({
+                  acpConversationIds: [],
+                  tuiConversationIds: [],
+                  terminalSessionIds: [],
+                  tmuxSessionIdentities: [],
+                }),
+                killAcp: async () => {},
+                killTerminals: async () => {},
+              },
+              getMementosRuntimeClient: async () =>
+                ({ deleteBySubject: async () => ok(undefined) }) as never,
+              telemetry: { capture: vi.fn() },
+              evictFileSearchRoot: vi.fn(),
+            },
+            input
+          ),
+      }).run();
+
+    beforeEach(async () => {
+      loseAnswer();
+      expect(await create()).toMatchObject({
+        success: false,
+        error: { type: 'shared-host-unreachable' },
+      });
+      expect(snapshot().tasks['task-1']).toBeDefined();
+      expect(markers()).toBe(1);
+    });
+
+    it('takes the task back for everyone once the host is here again', async () => {
+      shared.gateway.setMode(shared.host, 'unreachable');
+      await cleanUp();
+      expect(markers()).toBe(1);
+
+      shared.gateway.setMode(shared.host, 'shared');
+      sync();
+      await cleanUp();
+      expect(snapshot().tasks['task-1']).toBeUndefined();
+      expect(row()).toBeUndefined();
+      expect(
+        fixture.sqlite.prepare(`SELECT deletion_tombstone AS t FROM conversations`).get()
+      ).toEqual({ t: expect.any(String) });
+      expect(markers()).toBe(0);
+    });
+
+    it('waits until it can see what others added', async () => {
+      await cleanUp();
+      sync({ conversation: false });
+      await cleanUp();
+      expect(snapshot().tasks['task-1']).toBeDefined();
+      expect(markers()).toBe(1);
+    });
+
+    it.each([
+      [
+        'renamed',
+        () => shared.gateway.updateTask(shared.host, { id: 'task-1', patch: { name: 'Mine' } }),
+      ],
+      [
+        'given a terminal',
+        () =>
+          shared.gateway.createTerminal(shared.host, {
+            id: 'terminal-1',
+            createdAt: 1,
+            projectId: 'project-1',
+            taskId: 'task-1',
+            name: 'Terminal 1',
+            shellId: 'system',
+          }),
+      ],
+      [
+        'talked to',
+        async () => {
+          sync();
+          fixture.sqlite.exec(`UPDATE conversations SET last_session_activity_at = '2026-01-02'`);
+        },
+      ],
+      [
+        'opened here',
+        async () => {
+          sync();
+          fixture.sqlite.exec(`UPDATE tasks SET last_interacted_at = '2026-01-02'`);
+        },
+      ],
+    ])('keeps a task that was %s meanwhile', async (_use, use) => {
+      await use();
+      sync();
+      await cleanUp();
+      expect(snapshot().tasks['task-1']).toBeDefined();
+      expect(row()).toBeDefined();
+      expect(markers()).toBe(0);
+    });
+  });
+
+  it('leaves nothing to clean up when the request never arrived', async () => {
+    shared.gateway.failNext({ type: 'host-unreachable' });
+    expect((await create()).success).toBe(false);
+    expect(markers()).toBe(1);
+    const deleteTask = vi.fn();
+    await new UnconfirmedTasks({ db: fixture.db, catalogs: shared.catalogs, deleteTask }).run();
+    expect(deleteTask).not.toHaveBeenCalled();
+    expect(markers()).toBe(0);
+  });
+
+  it('never takes back a task that is still being created', async () => {
+    const createRecord = shared.gateway.createTask;
+    const deleteTask = vi.fn();
+    const unconfirmed = new UnconfirmedTasks({
+      db: fixture.db,
+      catalogs: shared.catalogs,
+      deleteTask,
+    });
+    shared.gateway.createTask = async (host, input) => {
+      const created = await createRecord(host, input);
+      await unconfirmed.run();
+      return created;
+    };
+    expect((await create()).success).toBe(true);
+    expect(deleteTask).not.toHaveBeenCalled();
+    expect(snapshot().tasks['task-1']).toBeDefined();
   });
 
   it('keeps the task local when the server has no catalog', async () => {

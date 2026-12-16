@@ -28,6 +28,8 @@ export type CatalogMode = 'shared' | 'local' | 'unsupported' | 'unreachable';
 export type CatalogGatewayError =
   | { type: 'host-unreachable' }
   | { type: 'already-deleted'; kind: CatalogKind; id: string }
+  /** The host never had it. Unlike `rejected`, trying again cannot help. */
+  | { type: 'not-found'; kind: CatalogKind; id: string }
   | { type: 'rejected'; message: string };
 
 export type CatalogGatewayResult<T> = Promise<Result<T, CatalogGatewayError>>;
@@ -54,7 +56,7 @@ export function toCatalogGatewayError(error: CatalogError): CatalogGatewayError 
     case 'deleted':
       return { type: 'already-deleted', kind: error.kind, id: error.id };
     case 'not-found':
-      return { type: 'rejected', message: `The host has no ${error.kind} '${error.id}'` };
+      return { type: 'not-found', kind: error.kind, id: error.id };
     case 'conflict':
       return {
         type: 'rejected',

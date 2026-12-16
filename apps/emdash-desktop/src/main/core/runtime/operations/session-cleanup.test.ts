@@ -1,11 +1,41 @@
 import { hostRef, hostRefKey } from '@emdash/core/primitives/host/api';
-import { ok } from '@emdash/shared';
+import { err, ok } from '@emdash/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  createSessionClientsResolver,
   killLifecycleAcpSessions,
   killLifecycleTerminalSessions,
   type SessionCleanupDependencies,
 } from './session-cleanup';
+
+describe('choosing the runtimes that hold a task', () => {
+  const host = hostRef('remote', 'zephyr');
+  const local = { name: 'local' };
+  const resolver = (mode: string, client: () => Promise<unknown>) =>
+    createSessionClientsResolver({
+      catalogs: { modeForHost: async () => mode },
+      runtimes: { client },
+      local,
+    } as never);
+
+  it.each(['local', 'unsupported'])('uses the workers of this app for a %s host', async (mode) => {
+    const client = vi.fn();
+    expect(await resolver(mode, client)(host)).toBe(local);
+    expect(client).not.toHaveBeenCalled();
+  });
+
+  it.each(['shared', 'unreachable'])('uses the runtimes of a %s host', async (mode) => {
+    const remote = { name: 'remote' };
+    expect(await resolver(mode, async () => ok(remote))(host)).toBe(remote);
+  });
+
+  it('fails, and asks nothing of this app, when the shared host is offline', async () => {
+    const offline = resolver('unreachable', async () =>
+      err({ type: 'host-unavailable', message: 'Zephyr is offline' })
+    );
+    await expect(offline(host)).rejects.toThrow('Zephyr is offline');
+  });
+});
 
 describe('stopping the sessions of a deleted task', () => {
   it('asks for the runtimes of the host the task is on', async () => {

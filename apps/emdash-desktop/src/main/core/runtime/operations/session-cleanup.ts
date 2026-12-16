@@ -4,6 +4,11 @@ import {
   type HostRef,
   type SerializedHostRef,
 } from '@emdash/core/primitives/host/api';
+import {
+  runtimeResolveErrorAsError,
+  type RuntimeResolveError,
+} from '@emdash/core/services/runtime-broker/api';
+import type { Result } from '@emdash/shared';
 import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import { hostFileRefFromNativePath } from '@core/primitives/desktop-runtime/api';
 import { makePtySessionId } from '@core/primitives/pty/api';
@@ -43,6 +48,29 @@ export type SessionCleanupDependencies = {
   getTerminalsRuntimeClient(host: HostRef): Promise<TerminalsRuntimeClient>;
   getTuiAgentsRuntimeClient(host: HostRef): Promise<TuiAgentsRuntimeClient>;
 };
+
+/**
+ * Picks the runtimes that hold a task's sessions. A shared host runs its own, also while it is
+ * offline: then this throws instead of reporting sessions as stopped that are still running.
+ * Every other task's sessions run in this app's workers.
+ */
+export function createSessionClientsResolver<Local, Remote>(dependencies: {
+  catalogs: {
+    modeForHost(host: HostRef): Promise<'local' | 'unsupported' | 'shared' | 'unreachable'>;
+  };
+  runtimes: {
+    client(host: HostRef): Promise<Result<Remote, RuntimeResolveError>>;
+  };
+  local: Local;
+}): (host: HostRef) => Promise<Local | Remote> {
+  return async (host) => {
+    const mode = await dependencies.catalogs.modeForHost(host);
+    if (mode === 'local' || mode === 'unsupported') return dependencies.local;
+    const runtime = await dependencies.runtimes.client(host);
+    if (!runtime.success) throw runtimeResolveErrorAsError(runtime.error);
+    return runtime.data;
+  };
+}
 
 type SessionTargetSets = {
   [K in keyof LifecycleSessionTargets]: Set<string>;

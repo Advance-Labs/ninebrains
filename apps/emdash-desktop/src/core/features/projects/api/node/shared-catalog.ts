@@ -3,6 +3,7 @@ import type {
   CatalogConversationLink,
   CatalogKind,
   CatalogProject,
+  CatalogTask,
   CreateProjectInput,
   CreateTaskInput,
   CreateTerminalInput,
@@ -32,6 +33,8 @@ export interface SharedHostCatalog {
   updateProject(id: string, patch: UpdateProjectInput['patch']): Write;
   createTask(input: CreateTaskInput): Write;
   updateTask(id: string, patch: UpdateTaskInput['patch']): Write;
+  /** What the host has right now, which the rows mirrored here may not show yet. */
+  readTask(id: string): Write<CatalogTask>;
   createTerminal(input: CreateTerminalInput): Write;
   updateTerminal(id: string, patch: UpdateTerminalInput['patch']): Write;
   linkConversation(link: CatalogConversationLink): Write;
@@ -90,6 +93,11 @@ export function createSharedCatalogResolver(dependencies: {
           type: 'shared-host-deleted',
           message: `This ${kindLabel(error.kind)} was already deleted on ${await hostName(db, host)}.`,
         };
+      case 'not-found':
+        return {
+          type: 'shared-host-deleted',
+          message: `This ${kindLabel(error.kind)} is not on ${await hostName(db, host)} anymore.`,
+        };
       case 'rejected':
         return { type: 'shared-host-rejected', message: error.message };
     }
@@ -110,6 +118,8 @@ export function createSharedCatalogResolver(dependencies: {
       updateProject: (id, patch) => runVoid(gateway.updateProject(host, { id, patch })),
       createTask: (input) => runVoid(gateway.createTask(host, input)),
       updateTask: (id, patch) => runVoid(gateway.updateTask(host, { id, patch })),
+      // A change of nothing writes nothing and answers with the record.
+      readTask: (id) => run(gateway.updateTask(host, { id, patch: {} })),
       createTerminal: (input) => runVoid(gateway.createTerminal(host, input)),
       updateTerminal: (id, patch) => runVoid(gateway.updateTerminal(host, { id, patch })),
       linkConversation: (link) => runVoid(gateway.linkConversation(host, link)),
