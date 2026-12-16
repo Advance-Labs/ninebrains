@@ -1,8 +1,14 @@
 import type { ILink } from '@xterm/xterm';
 
-// Lookbehind on `:` keeps URLs (`https://...`) with WebLinksAddon.
-const FILE_PATH_PATTERN =
-  '(?<![\\w\\-./@:])(~/|/|\\.{1,2}/)?(?:[\\w\\-.@]+/)+[\\w\\-.@]+\\.[a-zA-Z][a-zA-Z0-9]{0,9}\\b';
+// A path character, or a shell-escaped one (`\ `, `\(`) as pasted and dropped paths have.
+const PATH_CHAR = '(?:[\\w\\-.@]|\\\\[^\\w\\\\/"])';
+const FILE_EXTENSION = '\\.[a-zA-Z][a-zA-Z0-9]{0,9}\\b';
+// Lookbehind on `:` keeps URLs (`https://...`) with WebLinksAddon. A path never starts with an
+// escape, so `\(src/a.ts\)` still links `src/a.ts`.
+const FILE_PATH_PATTERN = `(?<![\\w\\-./@:])(?!\\\\)(~/|/|\\.{1,2}/)?(?:${PATH_CHAR}+/)+${PATH_CHAR}+${FILE_EXTENSION}`;
+const PATH_CONTINUATION_START = new RegExp(`^${PATH_CHAR}+(?:/|${FILE_EXTENSION})`);
+// A line broken at an escaped space ends in the backslash; the space itself may be trimmed.
+const ESCAPED_LINE_END = /[^\s\\]\\\s*$/;
 const URL_PROTOCOL_PATTERN = /[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
 const MAX_WRAPPED_LINE_LENGTH = 4096;
 
@@ -52,7 +58,7 @@ export function findFileLinks(buffer: BufferLike, bufferLineNumber: number): Fil
       if (!rangeContainsBufferLine(linkRange, bufferLineNumber)) continue;
       links.push({
         range: linkRange,
-        text: matched,
+        text: matched.replace(/\\(.)/g, '$1'),
         isExternal: matched.startsWith('~/') || matched.startsWith('/'),
       });
     }
@@ -102,66 +108,74 @@ function getWrappedLogicalLine(buffer: BufferLike, bufferIndex: number): Logical
   });
 }
 
+/**
+ * Joins lines a TUI broke itself (so `isWrapped` is unset). A plain break is ambiguous, so at most
+ * one is joined each way; a break at an escaped space can only be mid-path and always joins.
+ */
 function expandHardLineBreakPathContinuations(
   buffer: BufferLike,
   logicalLine: LogicalLine
 ): LogicalLine {
-  let expanded = logicalLine;
-  const firstLine = expanded.lineTexts[0];
-  const previousBufferLine = buffer.getLine(expanded.startBufferIndex - 1);
-  const previousLine = previousBufferLine?.isWrapped
-    ? undefined
-    : previousBufferLine?.translateToString(true);
-  if (
-    firstLine !== undefined &&
-    previousLine !== undefined &&
-    endsWithPathContinuation(previousLine) &&
-    startsWithPathContinuation(firstLine)
-  ) {
-    expanded = {
-      startBufferIndex: expanded.startBufferIndex - 1,
-      lineTexts: [
-        previousLine,
-        trimPathContinuationStart(firstLine),
-        ...expanded.lineTexts.slice(1),
-      ],
-      lineStartColumns: [
-        0,
-        countLeadingWhitespace(firstLine),
-        ...expanded.lineStartColumns.slice(1),
-      ],
-      text: '',
-    };
-    expanded.text = expanded.lineTexts.join('');
+  let startBufferIndex = logicalLine.startBufferIndex;
+  const lineTexts = [...logicalLine.lineTexts];
+  const lineStartColumns = [...logicalLine.lineStartColumns];
+
+  for (let joinedPlainBreak = false; ; ) {
+    const firstLine = lineTexts[0];
+    const previousBufferLine = buffer.getLine(startBufferIndex - 1);
+    if (firstLine === undefined || !previousBufferLine || previousBufferLine.isWrapped) break;
+    const previousLine = restoreEscapedLineEnd(previousBufferLine.translateToString(true));
+    const isEscapedBreak = ESCAPED_LINE_END.test(previousLine);
+    if (!isEscapedBreak && joinedPlainBreak) break;
+    if (!continuesPath(previousLine, firstLine)) break;
+
+    joinedPlainBreak ||= !isEscapedBreak;
+    startBufferIndex -= 1;
+    lineStartColumns[0] = countLeadingWhitespace(firstLine);
+    lineTexts[0] = trimPathContinuationStart(firstLine);
+    lineTexts.unshift(previousLine);
+    lineStartColumns.unshift(0);
+    if (exceedsMaxLength(lineTexts)) return logicalLine;
   }
 
-  const lastLineIndex = expanded.startBufferIndex + expanded.lineTexts.length - 1;
-  const nextLine = buffer.getLine(lastLineIndex + 1)?.translateToString(true);
-  if (
-    nextLine !== undefined &&
-    endsWithPathContinuation(expanded.text) &&
-    startsWithPathContinuation(nextLine)
-  ) {
-    const trimmedNextLine = trimPathContinuationStart(nextLine);
-    expanded = {
-      startBufferIndex: expanded.startBufferIndex,
-      lineTexts: [...expanded.lineTexts, trimmedNextLine],
-      lineStartColumns: [...expanded.lineStartColumns, countLeadingWhitespace(nextLine)],
-      text: expanded.text + trimmedNextLine,
-    };
+  for (let joinedPlainBreak = false; ; ) {
+    const lastIndex = lineTexts.length - 1;
+    const nextLine = buffer.getLine(startBufferIndex + lineTexts.length)?.translateToString(true);
+    if (nextLine === undefined) break;
+    const lastLine = restoreEscapedLineEnd(lineTexts[lastIndex] ?? '');
+    const isEscapedBreak = ESCAPED_LINE_END.test(lastLine);
+    if (!isEscapedBreak && joinedPlainBreak) break;
+    if (!continuesPath([...lineTexts.slice(0, -1), lastLine].join(''), nextLine)) break;
+
+    joinedPlainBreak ||= !isEscapedBreak;
+    lineTexts[lastIndex] = lastLine;
+    lineTexts.push(trimPathContinuationStart(nextLine));
+    lineStartColumns.push(countLeadingWhitespace(nextLine));
+    if (exceedsMaxLength(lineTexts)) return logicalLine;
   }
 
-  return expanded.text.length > MAX_WRAPPED_LINE_LENGTH ? logicalLine : expanded;
+  return { startBufferIndex, lineTexts, lineStartColumns, text: lineTexts.join('') };
 }
 
-function endsWithPathContinuation(text: string): boolean {
+function exceedsMaxLength(lineTexts: string[]): boolean {
+  return lineTexts.join('').length > MAX_WRAPPED_LINE_LENGTH;
+}
+
+function restoreEscapedLineEnd(text: string): string {
+  return ESCAPED_LINE_END.test(text) ? `${text.trimEnd()} ` : text;
+}
+
+function continuesPath(text: string, nextLine: string): boolean {
+  const next = trimPathContinuationStart(nextLine);
+  if (ESCAPED_LINE_END.test(text)) {
+    return PATH_CONTINUATION_START.test(next) || ESCAPED_LINE_END.test(next);
+  }
   const fragment = trailingToken(text);
-  return fragment.includes('/') && !isEmbeddedInUrl(text, text.length - fragment.length);
-}
-
-function startsWithPathContinuation(text: string): boolean {
-  const trimmed = trimPathContinuationStart(text);
-  return /^[\w.\-@]+(?:\/|[\w.\-@]*\.[a-zA-Z][a-zA-Z0-9]{0,9}\b)/.test(trimmed);
+  return (
+    fragment.includes('/') &&
+    !isEmbeddedInUrl(text, text.length - fragment.length) &&
+    PATH_CONTINUATION_START.test(next)
+  );
 }
 
 function trimPathContinuationStart(text: string): string {
@@ -173,7 +187,7 @@ function countLeadingWhitespace(text: string): number {
 }
 
 function trailingToken(text: string): string {
-  const match = /[^\s([{"'`<]+$/.exec(text);
+  const match = /(?:\\.|[^\s\\([{"'`<])+$/.exec(text);
   return match?.[0] ?? '';
 }
 

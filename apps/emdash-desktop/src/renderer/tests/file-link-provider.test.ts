@@ -122,6 +122,60 @@ describe('file link provider', () => {
     ]);
   });
 
+  // macOS puts U+202F, not a space, before AM/PM in screenshot names.
+  const SCREENSHOT = '/var/T/NSIRD_x/Screenshot 2026-12-16 at 4.43.57\u202fPM.png';
+
+  it('links a shell-escaped path and unescapes it for opening', () => {
+    const escaped = SCREENSHOT.replace(/\s/g, '\\$&');
+    const buffer = makeBuffer([new MockBufferLine(`see ${escaped}  like this`)]);
+
+    expect(findFileLinks(buffer, 1)).toEqual([
+      {
+        range: { start: { x: 5, y: 1 }, end: { x: 4 + escaped.length, y: 1 } },
+        text: SCREENSHOT,
+        isExternal: true,
+      },
+    ]);
+  });
+
+  it.each([
+    [
+      'at an escaped space',
+      ['/var/T/NSIRD_x/Screenshot\\ 2026-12-16\\ at\\', '  4.43.57\\\u202fPM.png'],
+    ],
+    [
+      'after an escaped space',
+      ['/var/T/NSIRD_x/Screenshot\\ 2026-', '  12-16\\ at\\ 4.43.57\\\u202fPM.png'],
+    ],
+    [
+      'mid-segment and at escaped spaces',
+      [
+        'see /var/T/NSI',
+        '  RD_x/Screenshot\\ ',
+        '  2026-12-16\\ at\\   ',
+        '  4.43.57\\\u202fPM.png  like this',
+      ],
+    ],
+  ])('links every line of an escaped path broken %s', (_name, lines) => {
+    const buffer = makeBuffer(lines.map((line) => new MockBufferLine(line)));
+
+    for (let line = 1; line <= lines.length; line += 1) {
+      const links = findFileLinks(buffer, line);
+      expect(links.map((link) => link.text)).toEqual([SCREENSHOT]);
+      expect(links[0]?.range.start.y).toBe(line);
+    }
+  });
+
+  it('keeps escapes around a path and shell line continuations out of the link', () => {
+    const buffer = makeBuffer([
+      new MockBufferLine('match \\(src/a.ts\\) with cp \\'),
+      new MockBufferLine('  src/b.ts'),
+    ]);
+
+    expect(findFileLinks(buffer, 1).map((link) => link.text)).toEqual(['src/a.ts']);
+    expect(findFileLinks(buffer, 2).map((link) => link.text)).toEqual(['src/b.ts']);
+  });
+
   it('keeps URL paths delegated to the web links addon', () => {
     const buffer = makeBuffer([new MockBufferLine('see https://example.com/src/file.ts')]);
 
