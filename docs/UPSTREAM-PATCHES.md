@@ -1521,3 +1521,22 @@ the exit step spawned a file that was gone. The spawn's ENOENT arrives asynchron
 | File | Change | Why |
 |---|---|---|
 | `agents/README.md` | Docs map links `plans/shared-host/` | The plan for working on one host from several computers must be findable |
+
+## 108. Workspace server on an always-on host (`shared-host/a`)
+
+`install.sh` wrote `~/.emdash/workspace-server` while the desktop looked in
+`~/.ninebrains/workspace-server`, so a managed install could never succeed, and nothing published
+the server.
+
+| File | Change | Why |
+|---|---|---|
+| `apps/workspace-server/install.sh` | Install root `~/.ninebrains/workspace-server` | Matches the desktop's `workspaceServerLayout()` |
+| `apps/workspace-server/src/daemon/paths.ts` | Default socket under the same root; `managedLauncherPath` added | Same. `layout-agreement.test.ts` (new) fails if the three diverge |
+| `apps/workspace-server/src/config.ts`, `apps/workspace-server/src/config.test.ts` | `service install`, `service uninstall` and `service status` commands | Entry point for the systemd service |
+| `apps/workspace-server/src/index.ts` | Runs `service`; `start`, `stop` and `status` go through `systemctl --user` when the unit serves that socket | The desktop's lifecycle buttons must not start a second server beside the service |
+| `apps/workspace-server/scripts/package.ts` | `--native` builds Linux native modules and verifies on the host | Builds a host artifact without Docker |
+| `apps/workspace-server/scripts/package-helpers.ts` | Parses `--native`; `releaseTargets` is Linux only | `install.sh` refuses other systems, and macOS hosts are not planned |
+| `apps/workspace-server/scripts/package.test.ts`, `apps/workspace-server/scripts/upload-r2.test.ts`, `apps/workspace-server/scripts/install.test.ts` | Expectations for the above | Keep tests in step |
+| `.github/workflows/release-workspace-server.yml` | Restored as a manual workflow that publishes GitHub releases instead of R2 objects | The desktop already builds these URLs. Never marks a release Latest |
+| `apps/workspace-server/docs/packaging.md`, `apps/workspace-server/docs/daemon.md`, `apps/workspace-server/docs/client-connection.md`, `apps/workspace-server/docs/docker-remote.md`, `agents/workflows/remote-development.md` | GitHub publishing, the service, and the new root | Docs match the code |
+| `.gitignore` | Ignores `apps/workspace-server/dist-release/` | Staged release files |
