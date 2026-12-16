@@ -1765,3 +1765,9 @@ matcher stopped at the first backslash, and agent TUIs break such a path across 
 |---|---|---|
 | `apps/emdash-desktop/src/core/features/terminals/browser/pty/file-link-detection.ts` | Paths may contain backslash-escaped characters, and the link text is unescaped. A line ending in an escaped space always joins the next; other hard breaks still join at most once each way | Links the whole path from any of its lines, for both Command-click and the context menu |
 | `apps/emdash-desktop/src/renderer/tests/file-link-provider.test.ts` | Escaped, hard-wrapped and line-continuation cases | Guards the above |
+
+## 120. Release 0.3.1 (`chore/release-0.3.1`)
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/package.json` | `version` 0.3.0 → 0.3.1 | Written by `pnpm run release:prepare 0.3.1`; `release.yml` refuses a version that does not match |
