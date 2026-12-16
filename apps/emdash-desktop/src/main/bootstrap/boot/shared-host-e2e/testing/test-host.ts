@@ -147,8 +147,8 @@ export async function createTestHost(options: { serverEntry?: string } = {}) {
 async function startOpenSsh(sshd: string, env: NodeJS.ProcessEnv) {
   const directory = path.join(env['HOME'] ?? '', 'sshd');
   await mkdir(directory, { mode: 0o700 });
-  const hostKey = ssh2.utils.generateKeyPairSync('ed25519');
-  const userKey = ssh2.utils.generateKeyPairSync('ed25519');
+  const hostKey = generateKey();
+  const userKey = generateKey();
   await writeFile(path.join(directory, 'host'), hostKey.private, { mode: 0o600 });
   await writeFile(path.join(directory, 'user.pub'), userKey.public);
   const port = await freePort();
@@ -209,8 +209,16 @@ async function waitForPort(port: number): Promise<void> {
   throw new Error(`Nothing is listening on port ${port}`);
 }
 
+/** ssh2 now and then writes an ed25519 key that it cannot read back. */
+function generateKey(): { private: string; public: string } {
+  for (;;) {
+    const key = ssh2.utils.generateKeyPairSync('ed25519');
+    if (!(ssh2.utils.parseKey(key.private) instanceof Error)) return key;
+  }
+}
+
 async function startSshServer(env: NodeJS.ProcessEnv) {
-  const hostKey = ssh2.utils.generateKeyPairSync('ed25519').private;
+  const hostKey = generateKey().private;
   const clients = new Set<ssh2.Connection>();
   const server = new ssh2.Server({ hostKeys: [hostKey] }, (client) => {
     clients.add(client);

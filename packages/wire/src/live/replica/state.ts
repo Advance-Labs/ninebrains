@@ -65,9 +65,10 @@ export class ReplicaState<T> implements LiveSource {
     this.detachPromise = handle.attach((update) => this.applyUpdate(update), {
       onReattach: () => this.client.invalidate(),
     });
-    this.ready = Promise.all([handle.snapshot(), this.detachPromise]).then(([snapshot]) =>
-      this.seed(snapshot)
-    );
+    // Subscribe first. A change between a snapshot and a later subscription is in neither.
+    this.ready = this.detachPromise
+      .then(() => handle.snapshot())
+      .then((snapshot) => this.seed(snapshot));
   }
 
   current(): T {
