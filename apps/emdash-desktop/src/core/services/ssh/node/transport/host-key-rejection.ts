@@ -3,6 +3,7 @@ import { SshConnectionFailure } from '@core/primitives/ssh/api/node/connection-c
 import { SshHostKeyChangedError } from '../host-keys/host-key';
 
 const CHANGED = /Host key for (\S+) has changed and you have requested strict checking/;
+const UNKNOWN = /No \S+ host key is known for (\S+) and you have requested strict checking/;
 const REFUSED = /Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/;
 const OFFENDING = /Offending (\S+) key in (.+):\d+/;
 const FINGERPRINT = /SHA256:[A-Za-z0-9+/]{43}/;
@@ -13,15 +14,20 @@ const FINGERPRINT = /SHA256:[A-Za-z0-9+/]{43}/;
  */
 export function hostKeyRejectionFromStderr(
   lines: readonly string[],
-  managedKnownHosts?: string
+  managedKnownHosts?: string,
+  /** What `JumpHostTrust` could not check. */
+  unchecked: readonly string[] = []
 ): SshConnectionFailure | undefined {
   const text = lines.join('\n');
   if (!REFUSED.test(text)) return undefined;
   const name = CHANGED.exec(text)?.[1];
   if (!name) {
+    const unknown = UNKNOWN.exec(text)?.[1];
+    const why =
+      unchecked.length > 0 ? ` New keys are not accepted because ${unchecked.join(', and ')}.` : '';
     return new SshConnectionFailure(
       'host-key',
-      `OpenSSH could not verify the host key of a jump or proxy host, so ${BRAND_NAME} did not connect. Connect to it once with ssh in a terminal, then try again.`
+      `OpenSSH could not verify the host key of ${unknown ? `jump host ${unknown}` : 'a jump or proxy host'}, so ${BRAND_NAME} did not connect.${why} In a terminal, connect to that host once with "ssh -o StrictHostKeyChecking=ask", check its fingerprint and accept it. Then try again.`
     );
   }
   const bracketed = /^\[(.+)\]:(\d+)$/.exec(name);
