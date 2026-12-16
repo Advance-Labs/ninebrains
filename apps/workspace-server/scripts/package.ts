@@ -43,13 +43,19 @@ const expectedEntryBundleNames = [
   'acp-runtime.mjs',
   'agent-config-runtime.mjs',
   'automations-runtime.mjs',
+  'catalog-runtime.mjs',
+  'conversations-runtime.mjs',
   'file-search-runtime.mjs',
   'files-runtime.mjs',
   'fs-watch-runtime.mjs',
   'git-runtime.mjs',
+  'host-settings-runtime.mjs',
   'index.mjs',
+  'resource-usage-runtime.mjs',
+  'scripts-runtime.mjs',
   'terminals-runtime.mjs',
   'tui-agents-runtime.mjs',
+  'workspace-registry-runtime.mjs',
 ] as const;
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const appDirectory = resolve(scriptDirectory, '..');

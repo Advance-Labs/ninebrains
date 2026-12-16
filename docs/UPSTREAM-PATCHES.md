@@ -1693,3 +1693,18 @@ New files are `packages/core/src/services/session-images/`,
 | `packages/core/src/runtimes/acp/node/runtime/{conversation-handle,conversation-handle.test,session-manager.test}.ts` | Attaching keeps the host's model, mode, effort and collaboration mode | A second desktop's older values replaced them |
 | `apps/workspace-server/src/gateway/workspace-workers.ts`, `apps/workspace-server/src/runtime/{paths,paths.test}.ts` | Terminals no longer end 5 minutes after the last viewer leaves; `shared` config and its state paths | Work continues on another computer |
 | `agents/risky-areas/pty.md` | "Shared Sessions" section | The identity and cleanup rules are easy to break |
+
+## 116. Shared host integration (`shared-host/i`)
+
+Two desktops run against one real workspace server in
+`apps/emdash-desktop/src/main/bootstrap/boot/shared-host-e2e/`. These are the fixes that came out of
+it. New files are that folder, `apps/workspace-server/src/api/worktree-guard.ts` and
+`apps/workspace-server/src/daemon/failure-reason.ts` with its test.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/runtimes/workspace-registry/api/{errors,index}.ts`, `packages/core/src/runtimes/workspace-registry/api/schemas/operations.ts` | Optional `exceptTaskId` when deleting a worktree; `WORKTREE_IN_USE_STAGE` and `isWorktreeInUse` | The host must know which task is giving the worktree up, and desktops must recognise its refusal |
+| `apps/workspace-server/src/api/{controller,controller.test}.ts` | Deleting a worktree first reads the host's catalog. It is refused while another task uses the worktree, or when the catalog cannot be read | A desktop that was offline deleted a worktree another desktop was working in |
+| `apps/emdash-desktop/src/core/features/workspaces/node/sweep/{workspace-deletion-sweep,workspace-deletion-sweep.db.test}.ts`, `apps/emdash-desktop/src/core/features/workspaces/api/node/{registry/workspace-registry,operations/workspace-removal}.ts` | An in-use refusal clears the pending deletion instead of retrying it | The worktree belongs to somebody else's task now |
+| `apps/emdash-desktop/src/core/features/tasks/api/node/{task-session-cleanup,task-service}.ts`, `apps/emdash-desktop/src/core/features/{tasks/node/operations/deleteTask,projects/node/operations/deleteProject}.ts` | Sessions are found before the host is asked and stopped only after it agrees | A refused or unreachable deletion had already stopped running work |
+| `apps/workspace-server/src/daemon/{start,start.test}.ts` | A failed start names the cause and the log file | A damaged catalog only said the server did not become healthy |

@@ -203,6 +203,15 @@ describe.skipIf(unavailable !== null)('two desktops on one workspace server', ()
     const directory = w.row('workspaces', workspaceId)?.['path'] as string;
     await until(() => expect(existsSync(directory)).toBe(true));
 
+    // Recreating a worktree removes it first, which is fine while only this task uses it.
+    const marker = path.join(directory, 'unsaved');
+    await host.sh(`touch '${marker}'`);
+    expect(await w.tasks.reprovisionWorkspace(workspaceId, { removeFirst: true })).toMatchObject({
+      success: true,
+    });
+    expect(existsSync(marker)).toBe(false);
+    await host.sh(`touch '${marker}'`);
+
     // Another computer starts a task in the same worktree after W last heard from the host.
     const catalog = await m.catalog();
     w.hostCatalog.detachHost(w.host);
@@ -224,6 +233,11 @@ describe.skipIf(unavailable !== null)('two desktops on one workspace server', ()
     expect(created.success).toBe(true);
     expect(w.ids('tasks')).toEqual([first.id]);
 
+    expect(await w.tasks.reprovisionWorkspace(workspaceId, { removeFirst: true })).toMatchObject({
+      success: false,
+      error: { type: 'delete-failed' },
+    });
+    expect(existsSync(marker)).toBe(true);
     expect(
       await w.tasks.delete({ taskId: first.id, deleteWorktree: true, deleteBranch: true })
     ).toEqual({ success: true, data: undefined });
