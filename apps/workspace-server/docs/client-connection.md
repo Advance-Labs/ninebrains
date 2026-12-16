@@ -40,7 +40,7 @@ port on the remote host.
 wire controller over stdin/stdout and exists as a test and debugging harness.
 
 The daemon runs every core runtime in a required supervised subprocess in both socket and stdio
-modes. Clients reach ACP, agent config, automations, conversations, file search, files, Git,
+modes. Clients reach ACP, agent config, automations, catalog, conversations, file search, files, Git,
 resource usage, terminals, TUI agents, and the workspace registry through the corresponding
 aggregate client domains. Live state, jobs, event streams,
 mutations, terminal logs, and file blob channels all use the same reconnectable workspace wire

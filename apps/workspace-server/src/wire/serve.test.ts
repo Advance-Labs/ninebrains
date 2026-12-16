@@ -3,9 +3,18 @@ import { createConnection, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
+import { catalogContract } from '@emdash/core/runtimes/catalog/api';
+import {
+  CatalogRuntime,
+  createCatalogController,
+  createInMemoryCatalogStore,
+} from '@emdash/core/runtimes/catalog/node';
 import { PROTOCOL_VERSION, workspaceWireContract } from '@emdash/core/workspace-server';
+import { createScope } from '@emdash/shared/concurrency';
 import { client as createClient, connect, streamTransport } from '@emdash/wire/rpc';
-import { afterEach, describe, expect, it } from 'vitest';
+import { observe, remote, snapshot } from '@emdash/wire/state';
+import { createTestWire } from '@emdash/wire/testing';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestWorkspaceWireController } from '../testing/controller';
 import { serveSocket, type SocketServeHandle } from './serve-socket';
 import { serveStdio } from './serve-stdio';
@@ -48,6 +57,53 @@ describe('serveSocket', () => {
 
     first.dispose();
     second.dispose();
+  });
+
+  it('counts open connections in health', async () => {
+    const handle = await serveTestSocket();
+    const first = await connectToSocket(handle.socketPath);
+    await expect(first.client.health(undefined)).resolves.toMatchObject({ connectedClients: 1 });
+
+    const second = await connectToSocket(handle.socketPath);
+    await expect(second.client.health(undefined)).resolves.toMatchObject({ connectedClients: 2 });
+
+    second.dispose();
+    await vi.waitFor(async () =>
+      expect(await first.client.health(undefined)).toMatchObject({ connectedClients: 1 })
+    );
+    first.dispose();
+  });
+
+  it('shows one client the catalog change another made', async () => {
+    const runtime = new CatalogRuntime({ store: createInMemoryCatalogStore() });
+    const catalog = createTestWire(catalogContract, createCatalogController(runtime));
+    const handle = await serveTestSocket({ catalog: catalog.client });
+    const mac = await connectToSocket(handle.socketPath);
+    const windows = await connectToSocket(handle.socketPath);
+    const scope = createScope({ label: 'catalog-client' });
+    const records = remote(workspaceWireContract.catalog.records, windows.client.catalog.records);
+
+    try {
+      const state = records(undefined).states.snapshot;
+      observe(state, () => {}, { scope });
+      await vi.waitFor(() => expect(snapshot(state).value?.projects).toEqual({}));
+      await mac.client.catalog.createProject({
+        id: 'p1',
+        createdAt: 1,
+        repositoryWorkspaceId: 'repo-1',
+        name: 'Ninebrains',
+      });
+      await vi.waitFor(() =>
+        expect(snapshot(state).value?.projects['p1']?.name).toBe('Ninebrains')
+      );
+    } finally {
+      await scope.dispose();
+      await records.dispose();
+      mac.dispose();
+      windows.dispose();
+      await catalog.dispose();
+      runtime.dispose();
+    }
   });
 
   it('replaces a stale socket file before listening', async () => {
@@ -93,11 +149,14 @@ describe('serveStdio', () => {
       success: true,
       data: { protocolVersion: PROTOCOL_VERSION },
     });
+    expect(await wireClient.health(undefined)).not.toHaveProperty('connectedClients');
   });
 });
 
-async function serveTestSocket(): Promise<SocketServeHandle> {
-  const handle = await serveSocket(createTestWorkspaceWireController(), {
+async function serveTestSocket(
+  runtimes: Parameters<typeof createTestWorkspaceWireController>[0] = {}
+): Promise<SocketServeHandle> {
+  const handle = await serveSocket(createTestWorkspaceWireController(runtimes), {
     socketPath: await tempSocketPath(),
   });
   handles.push(handle);
