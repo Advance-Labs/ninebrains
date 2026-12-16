@@ -70,7 +70,7 @@ lane's code, because C0 supplies fakes.
 | `WS/install.sh`, `WS/scripts/`, `WS/src/daemon/`, `WS/src/index.ts`, `WS/host-setup/` *(new)*, `WS/docs/` | A |
 | `.github/workflows/release-workspace-server.yml` *(new)* | A |
 | `C/runtimes/catalog/node/`, `WS/src/wire/`, `WS/src/api/controller.ts` | B |
-| `F/catalog/` *(new)*, `D/core/services/app-db/node/schema.ts`, `apps/emdash-desktop/drizzle/`, `D/main/bootstrap/boot/phases/services.ts` | C |
+| `F/host-catalog/`, `D/core/services/app-db/node/schema.ts`, `apps/emdash-desktop/drizzle/`, `D/main/bootstrap/boot/phases/services.ts` | C |
 | `C/runtimes/{terminals,tui-agents,acp}/node/`, `C/services/pty/` | D |
 | `WS/src/gateway/workspace-workers.ts`: terminal and TUI worker blocks only | D |
 | `F/terminals/{browser,api/browser,contributions}/`, `F/conversations/{browser,api/browser}/` | E |
@@ -79,11 +79,11 @@ lane's code, because C0 supplies fakes.
 | `agents/architecture/`, `docs/guide/` | R |
 
 **Frozen after C0:** `C/runtimes/catalog/api/`, `C/primitives/session-control/`,
-`C/runtimes/{terminals,tui-agents}/api/`, `C/workspace-server/`, `F/catalog/api/node/catalog-gateway.ts`.
+`C/runtimes/{terminals,tui-agents}/api/`, `C/workspace-server/`, `F/host-catalog/api/`.
 
 **Known overlaps, settled here:**
 
-- C-02 needs to move project ids across tables. It writes that transaction inside `F/catalog/`, not
+- C-02 needs to move project ids across tables. It writes that transaction inside `F/host-catalog/`, not
   in another slice.
 - E and F both work in the terminals slice, split at `node/`.
 - F edits `F/conversations/node/tui-conversation-provider.ts`, which is security-sensitive, only if

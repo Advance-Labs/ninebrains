@@ -1521,3 +1521,24 @@ the exit step spawned a file that was gone. The spawn's ENOENT arrives asynchron
 | File | Change | Why |
 |---|---|---|
 | `agents/README.md` | Docs map links `plans/shared-host/` | The plan for working on one host from several computers must be findable |
+
+## 108. Shared host contracts (`ninebrains/sync-gjlth`)
+
+Contracts, fakes and wiring for using one host from several computers (`agents/plans/shared-host/`).
+Nothing changes for users yet: every new field is optional and the new procedures return a typed
+"unavailable" error until the host side lands. New files are `packages/core/src/runtimes/catalog/`,
+`packages/core/src/primitives/session-control/` and `src/core/features/host-catalog/`.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/workspace-server/versions/index.ts`, `versions/versions.test.ts`, `releases.test.ts`, `agents/architecture/workspace-server.md` | `PROTOCOL_VERSION` 9.0.0 → 9.1.0 | Additive minor. `versions/features.ts` (new) decides who may use it |
+| `packages/core/src/workspace-server/index.ts`, `wire/contract.ts`, `wire/schemas.ts`, `wire/contract.test.ts` | `catalog` mounted beside `portForwards`; health gains optional `connectedClients` | Server-only, so local desktop workers never carry the catalog |
+| `packages/core/src/runtimes/terminals/api/{contract,schemas,index,schemas.test}.ts`, `packages/core/src/runtimes/tui-agents/api/{contract,schemas}.ts` | Optional `viewer` and `controller`; new `takeControl` and `uploadImage`; `session-key.ts` and tests (new); `viewer` left out of persisted TUI intents | Two desktops on one session must agree on who owns its size and keyboard |
+| `packages/core/src/runtimes/{terminals,tui-agents}/node/api/controller.ts`, `packages/core/src/runtimes/tui-agents/node/runtime/runtime.ts` | Typed-error stubs for the two procedures; `viewer` dropped when an intent is stored | The host implementation is separate work |
+| `packages/core/package.json`, `packages/core/tsdown.config.ts` | Exports and build entries for the catalog and session control | The server and desktop import them |
+| `apps/workspace-server/src/gateway/{worker-manifest,worker-manifest.test,workspace-workers}.ts`, `src/runtime/{paths,paths.test}.ts`, `src/api/{controller,controller.test}.ts`, `src/testing/controller.ts` (all in `apps/workspace-server/`) | Catalog worker spawned, forwarded and given `catalog.db` in the state directory | Runs the host catalog |
+| `src/core/services/hosts/api/node/host-runtime.ts`, `src/core/services/hosts/node/{host-service,hosts.test}.ts`, `src/main/gateway/host-availability.test.ts` | `HostRuntimeAccess.agreedMinor()` | The desktop must know per host what the server supports |
+| `src/core/primitives/desktop-host/api/host-contract.ts`, `src/main/bootstrap/boot/wiring.ts` | `getViewerIdentity`, from `src/main/core/runtime/viewer-identity.ts` (new) | The renderer says who is viewing |
+| `src/core/features/terminals/api/wire-contract.ts`, `src/core/features/terminals/node/{wire-controller,wire-controller.test}.ts` | `viewer`, `sessionKey`, `takeControl`, `uploadImage` and a `sessions` live model, all forwarded | The renderer could not see a terminal's controller or size |
+| `src/core/features/conversations/api/{contract,node/types}.ts`, `src/core/features/conversations/node/{controller,createConversation,hydrateConversation,launch-tui-conversation,tui-conversation-provider,tui-conversation-provider.test,wire-controller,wire-controller.test}.ts`, `src/core/primitives/conversations/api/conversations.ts` | The same for agent terminals; `viewer` passed through to start and resume only when given | Starting a session gives the starter control |
+| `src/main/core/preview-servers/{dev-server-bridge,dev-server-bridge.test}.ts` | The host comes from the bridge's own connection, not from the terminal key | On a shared host the key carries the other desktop's connection id, so the preview was never found. Same result for local and single-desktop hosts |
