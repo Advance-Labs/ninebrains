@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { gitCredentialsSessionSpecSchema } from '#primitives/git-credentials/api';
 import { hostFileRefSchema } from '#primitives/path/api';
+import { sessionControllerSchema, sessionViewerSchema } from '#primitives/session-control/api';
 import { terminalShellIdSchema } from '#primitives/terminal-shell/api';
 
 export const terminalSizeSchema = z.object({
@@ -102,6 +103,8 @@ export type StartTerminalSpec = z.infer<typeof startTerminalSpecSchema>;
 export const startTerminalInputSchema = z.object({
   key: terminalKeySchema,
   spec: startTerminalSpecSchema,
+  /** Who is starting. Becomes the controller only if this call spawns the session. */
+  viewer: sessionViewerSchema.optional(),
 });
 
 export type StartTerminalInput = z.infer<typeof startTerminalInputSchema>;
@@ -125,6 +128,8 @@ export const terminalSessionStateSchema = z.object({
   lastInputAt: z.number().int().optional(),
   lastOutputAt: z.number().int().optional(),
   exit: terminalExitSchema.optional(),
+  /** Who owns size and keyboard. Null: nobody yet. Absent: this host has no session control. */
+  controller: sessionControllerSchema.nullable().optional(),
 });
 
 export type TerminalSessionState = z.infer<typeof terminalSessionStateSchema>;
@@ -141,8 +146,26 @@ export const terminalDataInputSchema = z.object({
 export const terminalResizeInputSchema = z
   .object({
     key: terminalKeySchema,
+    /** Absent from clients that predate session control; see `decideResize`. */
+    viewer: sessionViewerSchema.optional(),
   })
   .merge(terminalSizeSchema);
+
+export const terminalTakeControlInputSchema = z
+  .object({
+    key: terminalKeySchema,
+    viewer: sessionViewerSchema,
+  })
+  .merge(terminalSizeSchema);
+
+export type TerminalTakeControlInput = z.infer<typeof terminalTakeControlInputSchema>;
+
+export const terminalTakeControlErrorSchema = z.discriminatedUnion('type', [
+  terminalNotFoundErrorSchema,
+  terminalRuntimeErrorSchema,
+]);
+
+export type TerminalTakeControlError = z.infer<typeof terminalTakeControlErrorSchema>;
 
 export const terminalControlInputSchema = z.object({
   key: terminalKeySchema,

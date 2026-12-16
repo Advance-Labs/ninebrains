@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION, negotiateProtocol, protocolUpgradeMessage } from '.';
+import { supportsSharedHost } from './features';
 
 describe('negotiateProtocol', () => {
   describe('compatible cases', () => {
@@ -81,7 +82,7 @@ describe('negotiateProtocol', () => {
     });
 
     it('rejects the previous protocol major with upgrade-client', () => {
-      expect(PROTOCOL_VERSION).toBe('9.0.0');
+      expect(PROTOCOL_VERSION).toBe('9.1.0');
       expect(negotiateProtocol('7.1.0')).toEqual({
         compatible: false,
         action: 'upgrade-client',
@@ -124,5 +125,18 @@ describe('protocolUpgradeMessage', () => {
     const msg = protocolUpgradeMessage('upgrade-server');
     expect(msg).toContain('workspace server');
     expect(msg.length).toBeGreaterThan(0);
+  });
+});
+
+describe('supportsSharedHost', () => {
+  it('needs both sides to speak 9.1', () => {
+    for (const [client, server, expected] of [
+      ['9.0.0', '9.1.0', false],
+      ['9.1.0', '9.0.0', false],
+      ['9.1.0', '9.1.0', true],
+    ] as const) {
+      const negotiated = negotiateProtocol(client, server);
+      expect(negotiated.compatible && supportsSharedHost(negotiated.agreedMinor)).toBe(expected);
+    }
   });
 });

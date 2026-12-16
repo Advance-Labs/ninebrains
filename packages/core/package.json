@@ -40,6 +40,11 @@
       "types": "./dist/primitives-path-api.d.mts",
       "default": "./dist/primitives-path-api.mjs"
     },
+    "./primitives/session-control/api": {
+      "development": "./src/primitives/session-control/api/index.ts",
+      "types": "./dist/primitives-session-control-api.d.mts",
+      "default": "./dist/primitives-session-control-api.mjs"
+    },
     "./primitives/host/api": {
       "development": "./src/primitives/host/api/index.ts",
       "types": "./dist/primitives-host-api.d.mts",
@@ -264,6 +269,16 @@
       "development": "./src/runtimes/automations/node/index.ts",
       "types": "./dist/runtimes-automations-node.d.mts",
       "default": "./dist/runtimes-automations-node.mjs"
+    },
+    "./runtimes/catalog/api": {
+      "development": "./src/runtimes/catalog/api/index.ts",
+      "types": "./dist/runtimes-catalog-api.d.mts",
+      "default": "./dist/runtimes-catalog-api.mjs"
+    },
+    "./runtimes/catalog/node": {
+      "development": "./src/runtimes/catalog/node/index.ts",
+      "types": "./dist/runtimes-catalog-node.d.mts",
+      "default": "./dist/runtimes-catalog-node.mjs"
     },
     "./runtimes/conversations/api": {
       "development": "./src/runtimes/conversations/api/index.ts",

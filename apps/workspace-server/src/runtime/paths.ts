@@ -8,6 +8,7 @@ export type WorkspaceServerRuntimePaths = {
   acpIntentsFile: string;
   tuiAgentsIntentsFile: string;
   automationsDatabase: string;
+  catalogDatabase: string;
   conversationsDatabase: string;
   fileSearchDatabase: string;
   workspaceRegistryDatabase: string;
@@ -28,6 +29,7 @@ export function workspaceServerRuntimePaths(socketPath?: string): WorkspaceServe
     acpIntentsFile: join(stateDirectory, 'acp-session-intents.json'),
     tuiAgentsIntentsFile: join(stateDirectory, 'tui-agent-session-intents.json'),
     automationsDatabase: join(stateDirectory, 'automations.db'),
+    catalogDatabase: join(stateDirectory, 'catalog.db'),
     conversationsDatabase: join(stateDirectory, 'conversations.db'),
     fileSearchDatabase: join(stateDirectory, 'file-search.db'),
     workspaceRegistryDatabase: join(stateDirectory, 'workspace-registry.db'),

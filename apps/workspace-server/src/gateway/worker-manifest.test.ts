@@ -6,6 +6,7 @@ const runtimeIds = [
   'acp',
   'agent-config',
   'automations',
+  'catalog',
   'conversations',
   'file-search',
   'files',

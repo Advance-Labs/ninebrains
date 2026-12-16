@@ -1,5 +1,19 @@
-import { defineContract, fallible, liveLog, liveModel, liveState } from '@emdash/wire/rpc';
+import {
+  defineContract,
+  fallible,
+  liveLog,
+  liveModel,
+  liveState,
+  uploadFile,
+} from '@emdash/wire/rpc';
 import { z } from 'zod';
+import {
+  SESSION_IMAGE_MAX_BYTES,
+  SESSION_IMAGE_MIME_TYPES,
+  sessionImageUploadErrorSchema,
+  sessionImageUploadResultSchema,
+  sessionViewerSchema,
+} from '#primitives/session-control/api';
 import {
   tuiAgentStartInputSchema,
   tuiAgentStateListSchema,
@@ -10,6 +24,7 @@ import {
   tuiSessionListSchema,
   tuiStartErrorSchema,
   tuiStartOutcomeSchema,
+  tuiTakeControlInputSchema,
 } from './schemas';
 
 const conv = z.object({ conversationId: z.string() });
@@ -85,9 +100,35 @@ export const tuiAgentsContract = defineContract({
    * Resizes the PTY window. Should be called whenever the terminal UI is resized.
    */
   resize: fallible({
-    input: conv.extend({ cols: z.number().int(), rows: z.number().int() }),
+    input: conv.extend({
+      cols: z.number().int(),
+      rows: z.number().int(),
+      /** Absent from clients that predate session control; see `decideResize`. */
+      viewer: sessionViewerSchema.optional(),
+    }),
     data: z.void(),
     error: tuiInputErrorSchema,
+  }),
+
+  /**
+   * Makes the viewer the controller and resizes to its size, as one step. Never refused.
+   */
+  takeControl: fallible({
+    input: tuiTakeControlInputSchema,
+    data: z.void(),
+    error: tuiInputErrorSchema,
+  }),
+
+  /**
+   * Stores an image pasted into this session's terminal and returns its absolute path on the
+   * host. The host picks the file name and removes the file with the session.
+   */
+  uploadImage: uploadFile({
+    input: conv,
+    accept: SESSION_IMAGE_MIME_TYPES,
+    maxSize: SESSION_IMAGE_MAX_BYTES,
+    result: sessionImageUploadResultSchema,
+    error: sessionImageUploadErrorSchema,
   }),
 
   /**

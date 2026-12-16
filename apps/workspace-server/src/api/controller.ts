@@ -61,6 +61,7 @@ export function createWorkspaceWireController(deps: WorkspaceWireControllerDeps)
     },
     agentConfig: forwardContractImpl(workspaceWireContract.agentConfig, deps.runtimes.agentConfig),
     automations: forwardContractImpl(workspaceWireContract.automations, deps.runtimes.automations),
+    catalog: forwardContractImpl(workspaceWireContract.catalog, deps.runtimes.catalog),
     conversations: forwardContractImpl(
       workspaceWireContract.conversations,
       deps.runtimes.conversations

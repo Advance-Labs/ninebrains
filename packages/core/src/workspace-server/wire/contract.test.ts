@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { hostRuntimesDefinitions } from '#services/runtime-broker/api';
 import { workspaceWireContract } from './contract';
+import { wireHealthSchema } from './schemas';
 
 describe('workspaceWireContract', () => {
   it('mounts every worker-backed runtime expected by the aggregate controller', () => {
@@ -34,6 +36,18 @@ describe('workspaceWireContract', () => {
   it('does not mount the retired workspace runtimes', () => {
     expect('workspace' in workspaceWireContract).toBe(false);
     expect('workspaceHost' in workspaceWireContract).toBe(false);
+  });
+
+  it('mounts the catalog on the server only', () => {
+    expect(workspaceWireContract.catalog.records.kind).toBe('liveModel');
+    expect(workspaceWireContract.catalog.records.id).toBe('catalog.records');
+    expect('catalog' in hostRuntimesDefinitions).toBe(false);
+  });
+
+  it('keeps health compatible with servers that do not count clients', () => {
+    const health = { status: 'ok', version: '1.0.0', uptimeMs: 1, protocolVersion: '9.0.0' };
+    expect(wireHealthSchema.parse(health)).toEqual(health);
+    expect(wireHealthSchema.parse({ ...health, connectedClients: 2 }).connectedClients).toBe(2);
   });
 
   it('mounts port forwards under the portForwards domain', () => {

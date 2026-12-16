@@ -1,5 +1,18 @@
-import { defineContract, fallible, liveLog, liveModel, liveState } from '@emdash/wire/rpc';
+import {
+  defineContract,
+  fallible,
+  liveLog,
+  liveModel,
+  liveState,
+  uploadFile,
+} from '@emdash/wire/rpc';
 import { z } from 'zod';
+import {
+  SESSION_IMAGE_MAX_BYTES,
+  SESSION_IMAGE_MIME_TYPES,
+  sessionImageUploadErrorSchema,
+  sessionImageUploadResultSchema,
+} from '#primitives/session-control/api';
 import { terminalShellAvailabilityListSchema } from '#primitives/terminal-shell/api';
 import {
   startTerminalInputSchema,
@@ -14,6 +27,8 @@ import {
   terminalRuntimeErrorSchema,
   terminalSessionListSchema,
   terminalStartFailedErrorSchema,
+  terminalTakeControlErrorSchema,
+  terminalTakeControlInputSchema,
 } from './schemas';
 
 export const terminalsContract = defineContract({
@@ -51,6 +66,23 @@ export const terminalsContract = defineContract({
     input: terminalResizeInputSchema,
     data: z.void(),
     error: terminalNotFoundErrorSchema,
+  }),
+  /** Makes the viewer the controller and resizes to its size, as one step. Never refused. */
+  takeControl: fallible({
+    input: terminalTakeControlInputSchema,
+    data: z.void(),
+    error: terminalTakeControlErrorSchema,
+  }),
+  /**
+   * Stores an image pasted into this session's terminal and returns its absolute path on the
+   * host. The host picks the file name and removes the file with the session.
+   */
+  uploadImage: uploadFile({
+    input: terminalControlInputSchema,
+    accept: SESSION_IMAGE_MIME_TYPES,
+    maxSize: SESSION_IMAGE_MAX_BYTES,
+    result: sessionImageUploadResultSchema,
+    error: sessionImageUploadErrorSchema,
   }),
   kill: fallible({
     input: terminalControlInputSchema,
