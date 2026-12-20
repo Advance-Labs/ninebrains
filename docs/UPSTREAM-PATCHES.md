@@ -1771,3 +1771,15 @@ matcher stopped at the first backslash, and agent TUIs break such a path across 
 | File | Change | Why |
 |---|---|---|
 | `apps/emdash-desktop/package.json` | `version` 0.3.0 → 0.3.1 | Written by `pnpm run release:prepare 0.3.1`; `release.yml` refuses a version that does not match |
+
+## 121. Claude's idle reminder no longer clears the spinner while subagents run (`ninebrains/status-mr3qn`)
+
+Claude sends its idle `Notification` ("Claude is waiting for your input") about 60 seconds after the
+main turn's `Stop`, even while background subagents are still working. Section 89 kept `Stop` from
+ending `working`, but the notification still turned the task to `awaiting-input`. Once the user had
+seen the task, the sidebar showed only its timestamp, as if nothing was running.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/runtimes/tui-agents/node/runtime/agent-state.ts` | An `idle_prompt` notification is ignored while the conversation has running subagents; permission prompts still apply | Keeps the spinner on until the last subagent finishes, and still shows when a subagent needs approval |
+| `packages/core/src/runtimes/tui-agents/node/runtime/agent-state.test.ts` | Test for both cases | Guards the regression |

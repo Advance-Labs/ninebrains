@@ -105,6 +105,16 @@ export class TuiAgentStates {
       return;
     }
 
+    // Claude's idle reminder ("waiting for your input") fires ~60s after the main turn's Stop
+    // even while background subagents are still running; it must not end 'working' any more
+    // than that Stop did. Permission prompts still surface: a subagent may need approval.
+    if (
+      event.notificationType === 'idle_prompt' &&
+      this.runningSubagents.get(conversationId)?.size
+    ) {
+      return;
+    }
+
     const status =
       event.notificationType && ATTENTION_NOTIFICATION_TYPES.has(event.notificationType)
         ? 'awaiting-input'
