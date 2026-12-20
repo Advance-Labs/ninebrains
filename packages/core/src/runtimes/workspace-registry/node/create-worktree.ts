@@ -71,6 +71,10 @@ export async function executeCreateWorktree(
     if (!safe.success) {
       return { status: 'failed', stage: 'inspect', message: safe.error.message };
     }
+    // A worktree deleted with rm -rf (Finder, another agent) leaves an admin entry that
+    // would read as `existing` here and still claim its branch for the re-add. Prune drops
+    // only entries whose directories are gone; locked ones are kept.
+    await exec.exec(['worktree', 'prune']);
     existing = (await listWorktreePaths(exec)).has(
       nativePathIdentityKey(await canonicalOrResolved(execution.worktreePath))
     );
