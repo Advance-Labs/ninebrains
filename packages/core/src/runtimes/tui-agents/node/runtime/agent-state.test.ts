@@ -247,6 +247,30 @@ describe('TuiAgentStates', () => {
     expect(status()).toBe('completed');
   });
 
+  it('ignores the idle reminder while background subagents run, not a permission prompt', () => {
+    const { tracker, agentStates } = createTracker();
+    const status = () => peek(agentStates.states.list)['conv-1']?.status;
+    const notify = (notificationType: 'idle_prompt' | 'permission_prompt') =>
+      tracker.applyCanonicalEvent('conv-1', 'claude', {
+        kind: 'status',
+        type: 'notification',
+        notificationType,
+      });
+
+    tracker.applyCanonicalEvent('conv-1', 'claude', { kind: 'status', type: 'start' });
+    tracker.applyCanonicalEvent('conv-1', 'claude', {
+      kind: 'subagent',
+      phase: 'start',
+      agentId: 'a',
+    });
+    tracker.applyCanonicalEvent('conv-1', 'claude', { kind: 'status', type: 'stop' });
+    notify('idle_prompt');
+    expect(status()).toBe('working');
+
+    notify('permission_prompt');
+    expect(status()).toBe('awaiting-input');
+  });
+
   it('a subagent start restores working after the main turn completed', () => {
     const { tracker, agentStates } = createTracker();
     tracker.applyCanonicalEvent('conv-1', 'claude', { kind: 'status', type: 'stop' });
