@@ -1783,3 +1783,15 @@ seen the task, the sidebar showed only its timestamp, as if nothing was running.
 |---|---|---|
 | `packages/core/src/runtimes/tui-agents/node/runtime/agent-state.ts` | An `idle_prompt` notification is ignored while the conversation has running subagents; permission prompts still apply | Keeps the spinner on until the last subagent finishes, and still shows when a subagent needs approval |
 | `packages/core/src/runtimes/tui-agents/node/runtime/agent-state.test.ts` | Test for both cases | Guards the regression |
+
+## 122. A Task whose worktree was deleted offers to restore it (`ninebrains/random-close-x9ll8`)
+
+Another agent's cleanup removed a running Task's worktree. The registry marked it `missing`, but the
+Task view only shows that state for unprovisioned Tasks, so the open Task stayed "ready" and every new
+session failed with `spawn ENOENT` in the dead directory.
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/src/core/features/tasks/browser/main-panel.tsx` | The missing-workspace state, with Re-provision, also covers provisioned Tasks, with copy that says the worktree was deleted | Explains the failure and gives a one-click restore |
+| `packages/core/src/runtimes/workspace-registry/node/create-worktree.ts` | `git worktree prune` before the inspect stage lists worktrees | A worktree removed with `rm -rf` left an admin entry that read as existing and claimed its branch, so the re-provision failed |
+| `packages/core/src/runtimes/workspace-registry/node/create-worktree.test.ts` | Recreates a worktree deleted from disk on its surviving branch | Guards the above |

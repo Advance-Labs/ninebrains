@@ -84,9 +84,17 @@ const TaskMainPanelContent = observer(function TaskMainPanelContent() {
     );
   }
 
-  if (taskStore?.state === 'unprovisioned' && taskStore.workspaceObservedStatus === 'missing') {
+  // Ninebrains: a provisioned Task whose worktree vanished on disk (another agent's cleanup,
+  // Finder) would otherwise render as ready and spawn every session into a dead cwd.
+  if (taskStore?.state !== 'unregistered' && taskStore?.workspaceObservedStatus === 'missing') {
     return (
       <MissingWorkspaceState
+        {...(taskStore.state === 'provisioned' && {
+          title: 'Worktree was deleted',
+          description:
+            'Its folder no longer exists, so sessions cannot start. Re-provision recreates it ' +
+            "from the Task's branch.",
+        })}
         actionDisabledReason={hostActionDisabledReason}
         reprovision={() => reprovisionWorkspace(projectId, taskId, workspaceId!, false)}
         removeAndReprovision={() => reprovisionWorkspace(projectId, taskId, workspaceId!, true)}

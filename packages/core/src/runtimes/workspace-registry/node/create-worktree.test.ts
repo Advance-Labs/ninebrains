@@ -87,6 +87,26 @@ describe('executeCreateWorktree resolve-base', () => {
     expect(stages).toEqual(['inspect', 'resolve-base', 'add-worktree', 'verify']);
   });
 
+  it('recreates a worktree deleted from disk without git worktree remove', async () => {
+    const repoPath = await makeRepo(root, 'repo');
+    const worktreePath = path.join(root, 'vanished-wt');
+    git(repoPath, 'worktree', 'add', '-b', 'feature/vanished', worktreePath, 'main');
+    // rm -rf (Finder, another agent): the branch survives, still registered to the dead path.
+    await fs.rm(worktreePath, { recursive: true, force: true });
+
+    const result = await executeCreateWorktree({
+      git: gitContext,
+      repositoryPath: repoPath,
+      worktreePath,
+      branch: 'feature/vanished',
+      baseRef: 'main',
+      onStage: () => {},
+    });
+
+    expect(result).toMatchObject({ status: 'succeeded', createdWorktree: true });
+    expect(git(worktreePath, 'branch', '--show-current')).toBe('feature/vanished');
+  });
+
   it('fetches only the missing remote-shaped base ref — no tags, no other branches', async () => {
     const seed = await makeRepo(root, 'seed');
     git(seed, 'checkout', '-b', 'feature/base');
