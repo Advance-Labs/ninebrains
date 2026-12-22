@@ -1795,3 +1795,13 @@ session failed with `spawn ENOENT` in the dead directory.
 | `apps/emdash-desktop/src/core/features/tasks/browser/main-panel.tsx` | The missing-workspace state, with Re-provision, also covers provisioned Tasks, with copy that says the worktree was deleted | Explains the failure and gives a one-click restore |
 | `packages/core/src/runtimes/workspace-registry/node/create-worktree.ts` | `git worktree prune` before the inspect stage lists worktrees | A worktree removed with `rm -rf` left an admin entry that read as existing and claimed its branch, so the re-provision failed |
 | `packages/core/src/runtimes/workspace-registry/node/create-worktree.test.ts` | Recreates a worktree deleted from disk on its surviving branch | Guards the above |
+
+## 123. A cloud server as the shared host (`docs/cloud-host`)
+
+Workspace server 0.1.5 is now published, so any Ubuntu server can install it. This adds a cloud-init
+file that sets one up in one paste, and the guide for it. Tested on the Ubuntu 24.04 cloud image with
+a NoCloud seed: server healthy after a reboot, `dev` without sudo, socket reachable over SSH. The
+Tailscale branch was not run.
+
+New Ninebrains-only files: `apps/workspace-server/host-setup/cloud-init.yaml`, `docs/guide/cloud-host.md`.
+Also changed: `docs/guide/README.md` and `docs/guide/several-computers.md` link to the guide.

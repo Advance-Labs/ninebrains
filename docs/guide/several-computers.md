@@ -10,7 +10,7 @@ computer then shows the same projects, tasks, terminals and agent sessions, live
 or turning off a computer does not stop anything running on that machine.
 
 The machine can be Linux, or Windows with WSL2. To prepare one, follow `docs/zephyr-host.md` in the
-Ninebrains repository.
+Ninebrains repository. No machine of your own? [Rent a cloud server](cloud-host.md).
 
 ## Connect your computers
 
