@@ -1,5 +1,6 @@
 import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
+import { connect as netConnect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -244,6 +245,21 @@ describe('gateway wire', () => {
       await attempt.closed;
       expect(attempt.refused()).toBe(403);
     }
+  });
+
+  it('destroys a refused upgrade even when the client never ends its side', async () => {
+    const gateway = await start();
+    const socket = netConnect({ path: socketPath, allowHalfOpen: true });
+    cleanups.push(() => socket.destroy());
+    socket.on('error', () => {});
+    let response = '';
+    socket.on('data', (chunk) => (response += chunk));
+    socket.write(
+      'GET /wire HTTP/1.1\r\nHost: evil.test\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n'
+    );
+    await new Promise((resolve) => socket.once('end', resolve));
+    expect(response).toContain('403');
+    await gateway.dispose();
   });
 
   it('closes a connection with no first frame in 5 s', async () => {

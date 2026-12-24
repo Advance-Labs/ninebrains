@@ -123,7 +123,11 @@ export async function startGateway(
         ? 403
         : null;
     if (status !== null) {
-      socket.end(`HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\n\r\n`);
+      // Destroy once flushed: the server allows half-open and no timeout applies after `upgrade`, so
+      // a client that never ends would keep the fd and hang `dispose`.
+      socket.end(`HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\n\r\n`, () =>
+        socket.destroy()
+      );
       return;
     }
     sockets.upgrade(request, socket, head, (ws) => {
