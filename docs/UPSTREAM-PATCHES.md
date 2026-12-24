@@ -2094,3 +2094,22 @@ changed:
   one case for that flag.
 - `packages/core/package.json`, `packages/core/tsdown.config.ts`: the `runtimes/factory/node` and
   `runtimes/factory/testing` entry points.
+
+## 148. Software factory N-02: WebSocket wire transport (`sf/n-02`)
+
+`websocketTransport` and `openWebSocketTransport` for Wire, written against the native `WebSocket`
+shape, and the server half (`apps/workspace-server/src/factory/gateway/websocket.ts`, on `ws@8.21.0`,
+MIT, already in the lockfile transitively). Nothing listens yet: N-03 wires it. New files are fork
+code. Files inherited from Emdash that changed:
+
+- `packages/wire/src/api/transports/stream.ts`: an optional `maxFrameBytes` (default unchanged).
+- `packages/wire/src/api/transports/reconnecting.ts`: a `SERIALIZATION` failure from `post` is
+  rethrown without dropping the link.
+- `packages/wire/src/api/serve.ts`: a result the transport refuses with `SERIALIZATION` is answered
+  with that error instead of leaving the caller to time out.
+- `packages/wire/src/api/transports/index.ts`, `packages/wire/src/api/index.ts`,
+  `packages/wire/src/rpc/index.ts`: exports.
+- `apps/workspace-server/package.json`, `pnpm-lock.yaml`: `ws` (Node has no WebSocket server) and
+  `@types/ws` (dev).
+- `apps/emdash-desktop/vitest.config.ts`: a `globalSetup` on the browser project that runs the
+  WebSocket peer (`apps/workspace-server/src/factory/gateway/websocket-test-peer.ts`).

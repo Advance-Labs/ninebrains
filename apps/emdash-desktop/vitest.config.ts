@@ -168,6 +168,13 @@ export default defineConfig({
               optimizeDeps: { include: ['react/jsx-dev-runtime', 'react/jsx-runtime'] },
               test: {
                 name: 'browser',
+                // Ninebrains: a WebSocket peer for the Wire transport's browser test.
+                globalSetup: [
+                  resolve(
+                    __dirname,
+                    '../workspace-server/src/factory/gateway/websocket-test-peer.ts'
+                  ),
+                ],
                 // Ninebrains: the browser-mode default, made explicit so the contract is visible
                 // and a root-level change cannot shrink it. Locator actions get the time left in
                 // this budget. Under full-suite load a test can spend most of it before a click;
