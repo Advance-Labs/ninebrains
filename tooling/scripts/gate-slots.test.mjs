@@ -38,7 +38,16 @@ describe('slotCount', () => {
 });
 
 describe('acquireGateSlot', () => {
-  const base = (dir, extra = {}) => ({ dir, slots: 2, isAlive: () => true, log: () => {}, ...extra });
+  // The pids here are made up, so no real process table: on Linux pid 3 is a child of pid 2
+  // (kthreadd), which would read as a gate nested in a held one and skip the wait.
+  const base = (dir, extra = {}) => ({
+    dir,
+    slots: 2,
+    isAlive: () => true,
+    info: () => undefined,
+    log: () => {},
+    ...extra,
+  });
 
   it('hands out up to the limit, and a released slot is free again', () => {
     const dir = freshDir();
