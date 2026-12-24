@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -55,6 +55,10 @@ describe.skipIf(process.platform === 'win32')('image/build.sh', () => {
     expect(userData).toContain('primary_group: admin');
     expect(userData).toContain(sshKey);
     expect(userData).toContain(`${'tskey'}-auth-abc-DEF123`);
+    // The seed holds the Tailscale key: owner-only here, and out of `dev`'s reach in the guest.
+    expect((await stat(join(root, 'out/seed/user-data'))).mode & 0o077).toBe(0);
+    expect(userData).toContain('install -d -m 0700 /root/nb-seed');
+    expect(userData).toMatch(/- umount \/root\/nb-seed\n/);
     expect(await readFile(join(root, 'out/seed/meta-data'), 'utf8')).toContain(
       'local-hostname: nb-host\n'
     );
@@ -124,6 +128,35 @@ describe('image units', () => {
 
     expect(enabled).toContain('ninebrains-backup.timer');
     expect(enabled.filter((unit) => !shipped.includes(unit))).toEqual([]);
+  });
+});
+
+describe('image custody', () => {
+  const read = (path: string) => readFile(join(image, path), 'utf8');
+  const unit = (name: string) => read(`rootfs/etc/systemd/system/ninebrains-${name}.service`);
+
+  it('lets the factory write its secret store and reach the triage socket', async () => {
+    const factory = await unit('factory');
+    const triage = await unit('triage');
+
+    expect(factory).toMatch(/^ReadWritePaths=.* \/var\/lib\/ninebrains-factory\/secrets( |$)/m);
+    // The factory joins triage's group: triage itself gains no access to anything of the factory's.
+    expect(factory).toContain('\nSupplementaryGroups=nbtriage\n');
+    expect(triage).toContain('\nRuntimeDirectory=ninebrains-triage\n');
+    expect(triage).toContain('\nRuntimeDirectoryMode=0750\n');
+    expect(triage).toContain('\nUMask=0007\n');
+    expect(triage).not.toContain('nbfactory');
+    expect(await read('provision.sh')).toContain(
+      'EMDASH_WS_TRIAGE_SOCKET_PATH=/run/ninebrains-triage/triage.sock'
+    );
+  });
+
+  it('keeps the audit log readable by the factory and rotated history immutable', async () => {
+    const rotate = await read('rootfs/usr/local/lib/ninebrains/audit-rotate.sh');
+
+    expect(await read('provision.sh')).toContain('install -m 0660 -o root -g nbfactory');
+    expect(rotate).toContain('install -m 0660 -o root -g nbfactory /dev/null audit.log');
+    expect(rotate).toMatch(/chmod 0440 "\$old"\nchattr \+i "\$old"\n/);
   });
 });
 

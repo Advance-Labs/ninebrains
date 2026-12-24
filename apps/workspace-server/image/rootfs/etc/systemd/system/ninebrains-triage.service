@@ -12,6 +12,10 @@ EnvironmentFile=/etc/ninebrains/factory.env
 Environment=HOME=/tmp DISABLE_AUTOUPDATER=1
 WorkingDirectory=/tmp
 ExecStart=/opt/ninebrains/versions/current/bin/emdash-workspace-server triage
+# Triage listens here. UMask makes the socket group-writable, so nbtriage members can connect.
+RuntimeDirectory=ninebrains-triage
+RuntimeDirectoryMode=0750
+UMask=0007
 Restart=always
 RestartSec=10
 MemoryMax=768M

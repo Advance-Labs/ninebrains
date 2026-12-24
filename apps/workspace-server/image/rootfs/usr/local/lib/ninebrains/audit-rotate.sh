@@ -5,6 +5,10 @@ set -eu
 cd /var/log/ninebrains-audit
 [ -s audit.log ] || exit 0
 chattr -a audit.log
-mv audit.log "audit.log.$(date -u +%Y%m%dT%H%M%SZ)"
-install -m 0620 -o root -g nbfactory /dev/null audit.log
+old=audit.log.$(date -u +%Y%m%dT%H%M%SZ)
+mv audit.log "$old"
+# History stays readable by the factory (it never resends a recorded send) and can never change.
+chmod 0440 "$old"
+chattr +i "$old"
+install -m 0660 -o root -g nbfactory /dev/null audit.log
 chattr +a audit.log

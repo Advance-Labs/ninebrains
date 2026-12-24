@@ -53,9 +53,9 @@ mount /var/log/ninebrains-audit
 install -d -m 0700 -o nbfactory -g nbfactory \
   /var/lib/ninebrains-factory/state /var/lib/ninebrains-factory/secrets
 install -d -m 0700 -o nbtriage -g nbtriage /var/lib/ninebrains-triage/secrets
-# Append-only, created by root: the factory can add lines and nothing else.
+# Append-only, created by root: the factory can read it and add lines, nothing else.
 if [ ! -e /var/log/ninebrains-audit/audit.log ]; then
-  install -m 0620 -o root -g nbfactory /dev/null /var/log/ninebrains-audit/audit.log
+  install -m 0660 -o root -g nbfactory /dev/null /var/log/ninebrains-audit/audit.log
 fi
 chattr +a /var/log/ninebrains-audit/audit.log
 
@@ -84,6 +84,7 @@ step "Factory config"
 install -d -m 0755 /etc/ninebrains
 {
   echo "EMDASH_WS_FACTORY_ENABLED=true"
+  echo "EMDASH_WS_TRIAGE_SOCKET_PATH=/run/ninebrains-triage/triage.sock"
   echo "EMDASH_WS_GATEWAY_HOST=$GATEWAY_HOST"
   echo "EMDASH_WS_RP_ID=$GATEWAY_HOST"
   echo "EMDASH_WS_PINNED_SERVER_VERSION=$SERVER_VERSION"
