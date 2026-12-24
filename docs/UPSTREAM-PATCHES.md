@@ -1956,3 +1956,22 @@ result.
 | `.github/workflows/code-consistency-check.yml` (patch) | Every action pinned to a SHA; `persist-credentials: false`; comment | G12, G8 |
 | `.github/workflows/workspace-server-package-check.yml` (patch) | Every action pinned to a SHA; `persist-credentials: false`; comment | G12, G8 |
 | `.github/workflows/release.yml` (patch) | `environment: release` on the `build` and `release` jobs, the two that read secrets | G10: a pushed branch's workflow cannot read release secrets once they live in the Environment |
+
+## 132. Software factory H-10: Electron fuses, remote-debugging refusal, presence (`sf/h-10`)
+
+Release builds fuse off the Node inspector and `NODE_OPTIONS`, load only an integrity-checked asar,
+and refuse `--remote-debugging-port`/`-pipe`. `runAsNode` stays on: workers, the ACP adapters and
+brain-mcp need it, so C11 stays open (H-11). New files (presence helper, release guard, fuses, profiling config, smoke) are
+not listed.
+
+| File (under `apps/emdash-desktop/`) | Change | Why |
+|---|---|---|
+| `electron-builder.config.ts`, `electron-builder.canary.config.ts` | `electronFuses: RELEASE_FUSES` | One fuse set for both channels |
+| `package.json` | `package:profiling` script | The only build with the inspector on |
+| `src/entry/main.ts`, `main.test.ts` | Exit before bootstrap on a remote-debugging switch | Same-user code could drive the renderer |
+| `src/main/bootstrap/boot/phases/apply-identity.ts` | Dev builds are named `… Dev` | Own safeStorage item |
+| `src/main/host/secrets/encrypted-app-secrets-store.ts`, `apps/emdash-desktop/src/main/host/secrets/encrypted-app-secrets-store.db.test.ts` | Optional key prefix, `dev:` in dev and profiling builds | They never load release secrets. Dev builds must re-add saved tokens once |
+| `src/main/host/updates/update-service.ts` | Profiling build never updates | It must not become a daily install |
+| `src/core/primitives/app-identity/api/app-identity.ts` | `profiling` variant | Own name and profile |
+| `src/core/features/gates/node/capabilities/tests-sandbox.ts`, `.test.ts` | Seatbelt denies signals outside the sandbox and the app's mach services | A tests command could signal the app |
+| `agents/workflows/flows.md` (repo root) | Profiling and fuse-smoke commands, and a note on the fused inspector | Maintainers need another way to profile main |

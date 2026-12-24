@@ -17,6 +17,7 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve as resolvePath, sep } from 'node:path';
 import { defaultSlotDir } from './command-slots';
+import { APP_ID } from '@core/primitives/app-identity/api/app-identity';
 
 export interface TestsGateSettings {
   allowNetwork?: boolean;
@@ -85,6 +86,11 @@ export function buildSeatbeltProfile(input: SandboxPaths): string {
   return [
     '(version 1)',
     '(allow default)',
+    // C11: a tests command may signal only its own sandbox (SIGUSR1/SIGKILL at the app), and may
+    // not look up the app's mach services. Claude's own sandbox already denies both by default.
+    '(deny signal)',
+    '(allow signal (target same-sandbox))',
+    `(deny mach-lookup (global-name-regex #"^${APP_ID.replaceAll('.', '[.]')}"))`,
     ...(denied.length ? [`(deny file-read* file-write* ${subpaths(denied)})`] : []),
     `(deny file-write* (require-not (require-any ${subpaths(writable)})))`,
     `(deny file-read* file-write* ${leases})`,
