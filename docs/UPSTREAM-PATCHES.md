@@ -2094,3 +2094,14 @@ changed:
   one case for that flag.
 - `packages/core/package.json`, `packages/core/tsdown.config.ts`: the `runtimes/factory/node` and
   `runtimes/factory/testing` entry points.
+
+## 148. Software factory O-01: host image (`sf/o-01`)
+
+One file inherited from Emdash changed:
+
+- `apps/workspace-server/scripts/package.ts`: builds `@ninebrains/brain-core` before
+  `@emdash/core`. Without it the server bundle is not self-contained (C0-C's factory contracts).
+
+`apps/workspace-server/image/`, its tests and
+`apps/workspace-server/docs/host-image.md` are new fork code. `host-setup/setup-wsl.sh`, itself fork
+code, is now `setup-linux.sh` (with `--sha256`); the old name stays as a wrapper.

@@ -1,0 +1,10 @@
+# `dev` user unit: daily `catalog.db` backup to the VirtualBox share (R5-11). The image (O-01)
+# installs it with its timer, root-owned, and mounts the share at /mnt/nb-backups for `dev`.
+[Unit]
+Description=Back up catalog.db to the host's shared folder
+ConditionPathIsMountPoint=/mnt/nb-backups
+
+[Service]
+Type=oneshot
+Environment=EMDASH_WS_BACKUP_TARGET=/mnt/nb-backups
+ExecStart=/opt/ninebrains/versions/current/bin/emdash-workspace-server backup --keep 14

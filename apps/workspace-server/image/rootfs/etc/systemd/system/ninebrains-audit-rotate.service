@@ -1,0 +1,7 @@
+[Unit]
+Description=Rotate the append-only audit log
+RequiresMountsFor=/var/lib/ninebrains-state /var/log/ninebrains-audit
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/ninebrains/audit-rotate.sh

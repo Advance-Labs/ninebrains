@@ -1,0 +1,28 @@
+[Unit]
+Description=Ninebrains triage
+RequiresMountsFor=/var/lib/ninebrains-state /var/lib/ninebrains-triage
+# Stays off until its token is entered.
+ConditionDirectoryNotEmpty=/var/lib/ninebrains-triage/secrets
+StartLimitIntervalSec=0
+
+[Service]
+User=nbtriage
+Group=nbtriage
+EnvironmentFile=/etc/ninebrains/factory.env
+Environment=HOME=/tmp DISABLE_AUTOUPDATER=1
+WorkingDirectory=/tmp
+ExecStart=/opt/ninebrains/versions/current/bin/emdash-workspace-server triage
+Restart=always
+RestartSec=10
+MemoryMax=768M
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ninebrains-triage
+InaccessiblePaths=/var/lib/ninebrains-factory
+ProtectHome=yes
+PrivateTmp=yes
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,6 @@
+// Added to Ubuntu's security origin. apt is not pinned.
+Unattended-Upgrade::Origins-Pattern {
+  "origin=Tailscale";
+  "origin=gh";
+};
+Unattended-Upgrade::Automatic-Reboot "false";

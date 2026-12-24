@@ -1,0 +1,45 @@
+#cloud-config
+# A Ninebrains host, grown from the file in docs/guide/cloud-host.md. Rendered by build.sh.
+hostname: @NB_HOSTNAME@
+ssh_pwauth: false
+disable_root: true
+
+users:
+  - name: admin
+    # Ubuntu images already have an `admin` group; without this useradd fails and no user is made.
+    primary_group: admin
+    shell: /bin/bash
+    lock_passwd: true
+    sudo: 'ALL=(ALL) NOPASSWD:ALL'
+    ssh_authorized_keys:
+      - '@ADMIN_SSH_KEY@'
+  # No sudo: agents run as this user.
+  - name: dev
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys:
+      - '@DEV_SSH_KEY@'
+  - name: nbfactory
+    system: true
+    shell: /usr/sbin/nologin
+    lock_passwd: true
+    no_create_home: true
+  - name: nbtriage
+    system: true
+    shell: /usr/sbin/nologin
+    lock_passwd: true
+    no_create_home: true
+
+swap:
+  filename: /swapfile
+  size: 4294967296
+
+write_files:
+  - path: /root/tailscale-authkey
+    permissions: '0600'
+    content: '@TS_AUTHKEY@'
+
+runcmd:
+  - mkdir -p /mnt/nb-seed
+  - mount -o ro /dev/disk/by-label/cidata /mnt/nb-seed
+  - bash /mnt/nb-seed/provision.sh /mnt/nb-seed 2>&1 | tee /var/log/nb-provision.log

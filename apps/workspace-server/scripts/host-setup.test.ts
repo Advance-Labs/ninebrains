@@ -5,12 +5,13 @@ import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const hostSetup = resolve(import.meta.dirname, '../host-setup');
-const wslScript = join(hostSetup, 'setup-wsl.sh');
+const linuxScript = join(hostSetup, 'setup-linux.sh');
+const wslScript = join(hostSetup, 'setup-wsl.sh'); // the old name, kept as a wrapper
 const windowsScript = join(hostSetup, 'setup-windows.ps1');
 
-describe('setup-wsl.sh', () => {
+describe('setup-linux.sh', () => {
   it('is valid POSIX shell with LF line endings', async () => {
-    const result = spawnSync('sh', ['-n', wslScript]);
+    const result = spawnSync('sh', ['-n', linuxScript]);
 
     expect(result.stderr.toString()).toBe('');
     expect(result.status).toBe(0);
@@ -27,11 +28,20 @@ describe('setup-wsl.sh', () => {
     [['--version', '1.2.3', '--base-url', 'HTTP://mirror.test'], 'must start with https://'],
     [['--version', '1.2.3', '--base-url', 'mirror.test'], 'must start with https://'],
     [['--nope'], "unknown option '--nope'"],
+    [['--version', '1.2.3', '--sha256', 'abc'], 'invalid --sha256'],
+    [['--tarball', 'a.tar.gz', '--sha256', 'a'.repeat(64)], '--sha256 goes with --version'],
   ])('rejects %j', (args, message) => {
-    const result = spawnSync('sh', [wslScript, ...args]);
+    const result = spawnSync('sh', [linuxScript, ...args]);
 
     expect(result.status).toBe(1);
     expect(result.stderr.toString()).toContain(message);
+  });
+
+  it('runs under its old name too', () => {
+    const result = spawnSync('sh', [wslScript, '--nope']);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr.toString()).toContain("setup-linux: unknown option '--nope'");
   });
 
   // Fakes stand in for the host, so this passes on CI images without a systemd user session.
@@ -62,7 +72,7 @@ describe('setup-wsl.sh', () => {
     }
 
     const dryRun = (...args: string[]) =>
-      spawnSync('sh', [wslScript, '--dry-run', ...args], {
+      spawnSync('sh', [linuxScript, '--dry-run', ...args], {
         encoding: 'utf8',
         env: {
           PATH: `${join(root, 'bin')}:/usr/bin:/bin`,
@@ -79,6 +89,8 @@ describe('setup-wsl.sh', () => {
       expect(result.status, result.stderr).toBe(0);
       expect(result.stdout).toContain('would run: sudo apt-get install -y tmux\n');
       expect(result.stdout).toContain('/workspace-server/1.2.3/install.sh\n');
+      const pinned = dryRun('--version', '1.2.3', '--sha256', 'a'.repeat(64));
+      expect(pinned.stdout).toContain(`--version 1.2.3 --sha256 ${'a'.repeat(64)}\n`);
       expect(result.stdout).toContain('would run: sudo loginctl enable-linger');
       expect(result.stdout).toContain('current/bin/emdash-workspace-server service install\n');
       expect(await readdir(join(root, 'home'))).toEqual([]);
