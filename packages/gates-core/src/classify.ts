@@ -28,6 +28,7 @@ export const landingTiers: LandingTiers = tiers;
 /**
  * A repo-relative glob as an anchored regex: `**` crosses directories, `*` does not, and dot files
  * match like any other (unlike minimatch's default, which would let `.x.test.ts` slip through).
+ * The `s` flag lets `**` cross newlines: git allows them in names, and `*` already matches them.
  */
 export function globToRegExp(glob: string, flags = ''): RegExp {
   const source = glob.replace(/\*\*\/|\*\*|\*|[.+?^${}()|[\]\\]/g, (token) => {
@@ -36,7 +37,7 @@ export function globToRegExp(glob: string, flags = ''): RegExp {
     if (token === '*') return '[^/]*';
     return `\\${token}`;
   });
-  return new RegExp(`^${source}$`, flags);
+  return new RegExp(`^${source}$`, `s${flags}`);
 }
 
 function matches(path: string, patterns: string[], flags?: string): boolean {
@@ -68,6 +69,8 @@ export interface TamperChange {
 }
 
 const TEST_FILES = ['**/*.test.*', '**/*.spec.*', '**/__tests__/**', '**/tests/**'];
+/** Names every runner picks up; renaming away from these can stop a test running. */
+const RUNNABLE_TEST = /\.test\.(?:ts|tsx|mjs)$/;
 const GATE_CONFIG = [
   '.github/**',
   'tooling/**',
@@ -98,7 +101,9 @@ export function detectTamper(changes: TamperChange[]): string[] {
     const reasons: string[] = [];
     const wasTest = matches(previousPath ?? path, TEST_FILES, 'i');
     const isTest = matches(path, TEST_FILES, 'i');
-    if (wasTest && (deleted || !isTest)) {
+    const unrun =
+      previousPath !== null && RUNNABLE_TEST.test(previousPath) && !RUNNABLE_TEST.test(path);
+    if (unrun || (wasTest && (deleted || !isTest))) {
       reasons.push(`test file removed: ${previousPath ?? path}`);
     }
     if (isTest && addedLines.some((line) => DISABLED_TEST.test(line))) {

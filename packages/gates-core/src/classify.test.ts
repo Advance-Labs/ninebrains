@@ -138,6 +138,19 @@ describe('detectTamper', () => {
     ).toHaveLength(1);
   });
 
+  it.each(['a.spec.ts', 'a.test.ts.bak', 'a.test.disabled.ts', '__tests__/a.ts', 'tests/a.ts'])(
+    'flags a test renamed to %s',
+    (to) => {
+      const renamed = { ...change(`src/${to}`), previousPath: 'src/a.test.ts' };
+      expect(detectTamper([renamed])).toEqual(['test file removed: src/a.test.ts']);
+    }
+  );
+
+  it('passes a test renamed to another runnable test name', () => {
+    const renamed = { ...change('src/b.test.tsx'), previousPath: 'src/a.test.ts' };
+    expect(detectTamper([renamed])).toEqual([]);
+  });
+
   it.each([
     "it.skip('x', f)",
     "  describe.only('x', f)",

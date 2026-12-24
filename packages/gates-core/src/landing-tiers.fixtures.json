@@ -1359,5 +1359,257 @@
     "name": "no changed paths",
     "expected": "standard",
     "paths": []
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/main/a\\nb.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/main/a\nb.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/main/x\\n.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/main/x\n.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/gates-core/src/x\\n.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/gates-core/src/x\n.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/features/github/x\\n.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/github/x\n.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/services/pty/a\\u2028.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/services/pty/a\u2028.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/primitives/app-identity/api/update-signing-key.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/primitives/app-identity/api/update-signing-key.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/primitives/ssh/api/node/ssh-connection-manager.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/primitives/ssh/api/node/ssh-connection-manager.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/primitives/secrets/api/secret-store.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/primitives/secrets/api/secret-store.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/shared/src/secret.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/shared/src/secret.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/shared/src/logger/redact.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/shared/src/logger/redact.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/services/exec/node/hardened-git.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/services/exec/node/hardened-git.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/primitives/exec/api/command.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/primitives/exec/api/command.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/services/shell-env/node/capture.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/services/shell-env/node/capture.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/runtimes/files/node/fs/path-policy.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/runtimes/files/node/fs/path-policy.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/runtimes/workspace-registry/node/worktree-path-safety.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/runtimes/workspace-registry/node/worktree-path-safety.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/runtimes/tui-agents/node/hooks/hook-server.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/runtimes/tui-agents/node/hooks/hook-server.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/runtimes/terminals/node/runtime/runtime.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/runtimes/terminals/node/runtime/runtime.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/features/account/node/services/credential-store.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/account/node/services/credential-store.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/features/integrations/node/integration-credential-store.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/integrations/node/integration-credential-store.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/services/provider-accounts/api/provider-account-store.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/services/provider-accounts/api/provider-account-store.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/features/packs/node/secrets.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/packs/node/secrets.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
   }
 ]
