@@ -26,6 +26,8 @@ ReadWritePaths=/var/lib/ninebrains-triage
 InaccessiblePaths=/var/lib/ninebrains-factory
 ProtectHome=yes
 PrivateTmp=yes
+# Its own socket; Claude's outgoing HTTPS.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 SystemCallFilter=@system-service
 
 [Install]

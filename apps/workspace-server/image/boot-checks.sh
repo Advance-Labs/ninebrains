@@ -13,6 +13,7 @@ not() { ! "$@"; }
 is() { [ "$($1 2>/dev/null)" = "$2" ]; }
 as_dev() { runuser -u dev -- "$@"; }
 owns() { is "stat -c %U:%G:%a $1" "$2"; }
+families() { systemctl show -p RestrictAddressFamilies --value "$1" | tr ' ' '\n' | sort | xargs; }
 prop() { is "systemctl show -p $2 --value $1" "$3"; }
 
 check 'four distinct uids' test "$(for u in admin dev nbfactory nbtriage; do id -u "$u"; done | sort -u | wc -l)" = 4
@@ -21,16 +22,28 @@ check 'factory secrets are 0700 nbfactory' owns /var/lib/ninebrains-factory/secr
 check 'triage secrets are 0700 nbtriage' owns /var/lib/ninebrains-triage/secrets nbtriage:nbtriage:700
 check 'factory.db belongs to nbfactory' is 'stat -c %U /var/lib/ninebrains-factory/state/factory.db' nbfactory
 check 'socket dir is 0700 nbfactory' owns /run/ninebrains-factory nbfactory:nbfactory:700
-check 'audit log is append-only' sh -c "lsattr /var/log/ninebrains-audit/audit.log | cut -d' ' -f1 | grep -q a"
+append_only() { lsattr /var/log/ninebrains-audit/audit.log | cut -d' ' -f1 | grep -q a; }
+check 'audit log is append-only' append_only
 check 'the factory can read the audit log' runuser -u nbfactory -- test -r /var/log/ninebrains-audit/audit.log
-# Rotate one line, then try the result as the factory.
-echo '{}' >>/var/log/ninebrains-audit/audit.log
+# The file the running factory was told to use, written the way it writes: its user, its mounts.
+factory_pid=$(systemctl show -p MainPID --value ninebrains-factory)
+audit=$(tr '\0' '\n' <"/proc/$factory_pid/environ" | sed -n 's/^EMDASH_WS_AUDIT_LOG_PATH=//p')
+as_factory() { nsenter -t "$factory_pid" -m -- runuser -u nbfactory -- "$@"; }
+check 'the factory is pointed at the append-only audit log' test "$audit" = /var/log/ninebrains-audit/audit.log
+check 'the factory can add an audit line' as_factory sh -c "echo '{\"check\":1}' >>'$audit'"
+check 'the line lands in the append-only log' grep -qx '{"check":1}' /var/log/ninebrains-audit/audit.log
+check 'the factory cannot truncate the audit log' not as_factory sh -c ": >'$audit'"
+check 'the factory cannot remove the audit log' not as_factory rm -f "$audit"
+# Without the setting, E-01's writer makes this directory as soon as the factory starts.
+check 'the factory keeps no audit log of its own' test ! -e /var/lib/ninebrains-factory/state/audit
+# Rotate that line, then try the result as the factory.
 /usr/local/lib/ninebrains/audit-rotate.sh
+check 'the audit log is append-only after a rotation' append_only
+check 'the factory can add an audit line after a rotation' as_factory sh -c "echo '{\"check\":2}' >>'$audit'"
 old=$(find /var/log/ninebrains-audit -name 'audit.log.*' | head -n 1)
 check 'the factory can read a rotated audit log' runuser -u nbfactory -- test -r "$old"
 check 'the factory cannot write a rotated audit log' not runuser -u nbfactory -- sh -c ": >>'$old'"
-check 'the factory unit can write its secret store' nsenter -t "$(systemctl show -p MainPID --value ninebrains-factory)" -m -- \
-  runuser -u nbfactory -- test -w /var/lib/ninebrains-factory/secrets
+check 'the factory unit can write its secret store' as_factory test -w /var/lib/ninebrains-factory/secrets
 check 'everything under /opt/ninebrains is root:root' is 'find /opt/ninebrains ! -user root -print -quit' ''
 check 'dev cannot write anything under /opt/ninebrains' is "runuser -u dev -- find -H /opt/ninebrains ! -type l -writable -print -quit" ''
 check 'dev cannot move the current link' not as_dev ln -sfn /tmp "$opt/current"
@@ -54,8 +67,11 @@ for unit in ninebrains-factory ninebrains-triage; do
   check "$unit: ProtectSystem=strict" prop "$unit" ProtectSystem strict
   check "$unit: ProtectHome" prop "$unit" ProtectHome yes
   check "$unit: PrivateTmp" prop "$unit" PrivateTmp yes
+  check "$unit: only Unix and IP sockets" is "families $unit" 'AF_INET AF_INET6 AF_UNIX'
   check "$unit: restarts forever" prop "$unit" StartLimitIntervalUSec 0
 done
+check 'the pinned claude runs with only those sockets' systemd-run --wait --quiet -p User=nbtriage -p PrivateTmp=yes \
+  -p 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6' -E HOME=/tmp -E DISABLE_AUTOUPDATER=1 "$opt/current/tools/bin/claude" --version
 check 'factory OOMScoreAdjust' prop ninebrains-factory OOMScoreAdjust -900
 check 'factory MemoryMax' prop ninebrains-factory MemoryMax 536870912
 check 'dev slice is RAM minus 2 GB' prop "user-$(id -u dev).slice" MemoryMax 2147483648

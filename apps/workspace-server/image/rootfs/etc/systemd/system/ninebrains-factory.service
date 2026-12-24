@@ -29,6 +29,8 @@ ProtectSystem=strict
 ReadWritePaths=/var/lib/ninebrains-factory/state /var/lib/ninebrains-factory/secrets /var/log/ninebrains-audit
 ProtectHome=yes
 PrivateTmp=yes
+# Status and triage sockets; the gateway and outgoing HTTPS.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 SystemCallFilter=@system-service
 # No MemoryDenyWriteExecute: V8's JIT needs writable and executable pages.
 

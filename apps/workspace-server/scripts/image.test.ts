@@ -159,11 +159,40 @@ describe('image custody', () => {
     );
   });
 
+  it('gives up on an ssh whose guest went away', async () => {
+    const opts = /^opts=\((.*)\)$/m.exec(await read('boot-test.sh'))?.[1];
+
+    expect(opts).toContain('-o ServerAliveInterval=5 -o ServerAliveCountMax=3');
+  });
+
+  it('limits both units to Unix and IP sockets, and checks it on the booted host', async () => {
+    const checks = await read('boot-checks.sh');
+
+    for (const name of ['factory', 'triage']) {
+      expect(await unit(name)).toContain('\nRestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\n');
+    }
+    expect(checks).toContain(`is "families $unit" 'AF_INET AF_INET6 AF_UNIX'`);
+  });
+
+  it('points the factory at the append-only audit log', async () => {
+    const provision = await read('provision.sh');
+    const checks = await read('boot-checks.sh');
+
+    expect(provision).toContain('chattr +a /var/log/ninebrains-audit/audit.log\n');
+    expect(provision).toContain(
+      'echo "EMDASH_WS_AUDIT_LOG_PATH=/var/log/ninebrains-audit/audit.log"\n'
+    );
+    expect(checks).toContain('s/^EMDASH_WS_AUDIT_LOG_PATH=//p');
+    expect(checks).toContain('test ! -e /var/lib/ninebrains-factory/state/audit');
+  });
+
   it('keeps the audit log readable by the factory and rotated history immutable', async () => {
     const rotate = await read('rootfs/usr/local/lib/ninebrains/audit-rotate.sh');
 
     expect(await read('provision.sh')).toContain('install -m 0660 -o root -g nbfactory');
-    expect(rotate).toContain('install -m 0660 -o root -g nbfactory /dev/null audit.log');
+    // The factory never creates the log, so the new one replaces the old in one rename.
+    expect(rotate).toContain('install -m 0660 -o root -g nbfactory /dev/null .audit.log.new\n');
+    expect(rotate).toMatch(/ln audit\.log "\$old"\nmv -f \.audit\.log\.new audit\.log\n/);
     expect(rotate).toMatch(/chmod 0440 "\$old"\nchattr \+i "\$old"\n/);
   });
 });

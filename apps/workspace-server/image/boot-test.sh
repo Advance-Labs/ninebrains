@@ -55,7 +55,8 @@ cloud-init schema --config-file "$work/out/seed/user-data" ||
 cp "$work/out/nb-host-$version.vdi" "$work/system.vdi"
 cp "$work/out/nb-host-state-$version.vdi" "$work/state.vdi"
 
-opts=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10)
+# Without the keepalives, an ssh whose guest reboots under it waits forever.
+opts=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=3)
 admin() { ssh "${opts[@]}" -i "$work/admin" -p "$port" admin@127.0.0.1 "$@"; }
 dev() { ssh "${opts[@]}" -i "$work/dev" -p "$port" dev@127.0.0.1 "$@"; }
 

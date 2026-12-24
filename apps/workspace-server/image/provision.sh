@@ -84,6 +84,8 @@ step "Factory config"
 install -d -m 0755 /etc/ninebrains
 {
   echo "EMDASH_WS_FACTORY_ENABLED=true"
+  # The chattr +a file above. The factory appends to it and never creates it.
+  echo "EMDASH_WS_AUDIT_LOG_PATH=/var/log/ninebrains-audit/audit.log"
   echo "EMDASH_WS_TRIAGE_SOCKET_PATH=/run/ninebrains-triage/triage.sock"
   echo "EMDASH_WS_GATEWAY_HOST=$GATEWAY_HOST"
   echo "EMDASH_WS_RP_ID=$GATEWAY_HOST"
