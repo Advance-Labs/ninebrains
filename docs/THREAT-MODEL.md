@@ -41,6 +41,10 @@ factory (SEC-48, SEC-49, SEC-55; SEC-50 to SEC-54 reserved). None of it has a pa
 Updated 2026-12-24 (lane N-01): §10 adds the phone gateway, pairing and push (SEC-50 to SEC-52,
 threats P1 to P16), written before their code. All three requirements are Open.
 
+Updated 2026-12-24 (lane P-01): §11 adds external text, monitor identities and outbound actions
+(SEC-53, SEC-54, threats X1 to X12). Only the host secret store, the Sentinel token minter and the
+send-identity check have code so far.
+
 Inputs: plan `2026-09-10-oss-agent-workbench.md` (D5, D6, Phase 6), `docs/SEAMS.md` (§3.6–3.8,
 §3.12–3.14, §3.16–3.17), `brain-remediation-spec.md` (a real RCE in our earlier voice orchestrator),
 the `gates-core` and `citations` READMEs, the brain-core/brain-mcp checkpoint (`06f5d8284`), and the
@@ -620,6 +624,8 @@ the agents or slices expected to close the gap.
 | SEC-47 | Done | The user role (M5). `user-role.test.ts`, `handshake.test.ts`, `brain-cli/test/cli.test.ts`. brain-mcp fails closed on a user token (`session.ts`), and typing `tools.ts`'s descriptions as `Record<Exclude<BrainOp, 'whoami' \| BrainHostOp>, …>` makes "agents never see host ops" a compile error rather than a convention. The Brain UI is gone, so the app's STOP surfaces are now the app menu and tray (main process, `Mod+Shift+Backspace`, still working when the window has hung) and `brain stop`; see SEC-30 |
 | SEC-48, SEC-49, SEC-55 | Open | Software factory landing, agent credentials and host custody. Jobs and scenarios are in §9 |
 | SEC-50, SEC-51, SEC-52 | Open | Phone gateway, pairing, verdicts and push. Jobs and tests are in §10 |
+| SEC-53 | Open | External text and triage isolation. Jobs and tests are in §11 |
+| SEC-54 | Partial [sf/p-01] | Secret store, token minter and send-identity check (`store.test.ts`, `github-app.test.ts`, `send-identity.test.ts`). Send on verdict is P-05. See §11 |
 
 ## 6. Where the current design already breaks a requirement
 
@@ -747,8 +753,8 @@ All three are **Open**: the jobs named under each one write the tests. `F<n>` is
 
   Proof: Open. F1 and F22 (H-05, U-1), F24 (K-02), H-10's packaged-build smoke test.
 - **SEC-50 to SEC-52** cover the phone gateway, pairing and push. They are in §10.
-- **SEC-53 and SEC-54** are reserved for external text, monitor identities and outbound actions
-  (lane P, job P-01).
+- **SEC-53 and SEC-54** cover external text, monitor identities and outbound actions. They are in
+  §11.
 - **SEC-55 Host custody.** The factory runtime, gateway, secrets, `factory.db` and socket belong to
   `nbfactory`, and triage belongs to `nbtriage`, on their own state filesystem. Every file their
   units execute (server, Node, Claude Code, PWA build) and the units are root-owned. A server
@@ -761,12 +767,6 @@ All three are **Open**: the jobs named under each one write the tests. `F<n>` is
   hosts the factory runs as the agents' user), and the disks are unencrypted on a host shared with
   the CI runner VMs, so that host's admin holds every host secret.
   Proof: Open. F1 host rows, F16, F21, F23, F25 (O-01, O-06, C0-C).
-
-### Limits recorded ahead of the SEC-53 and SEC-54 entries
-
-- **SEC-54, Sentinel Issues write.** The Sentinel GitHub App can edit, label or close issues on every
-  repo selected for it. A compromised host could do that. A bot edit only demotes a trusted job, so
-  it is a denial of service and not a grant of trust.
 
 ### Merge-gate gaps
 
@@ -907,3 +907,67 @@ A test is named in quotes, after the job that writes it and its scenario in
 - **Stolen token and push.** `devices.setPushSubscription` needs the phone role but no UV session, so
   a token thief inside the tailnet could move the device's pushes to another allowlisted endpoint and
   acknowledge test pushes. The pushes carry no content. Revoking the device ends it.
+
+## 11. External text and monitor identities
+
+Added for the [software factory plan](../agents/plans/software-factory/00-design.md#security) (lane
+P, job P-01). The monitor ("Sentinel") runs on the host, reads GitHub, Slack and Linear, and drafts
+replies. Anyone who can open an issue or send a message writes text that reaches a model, and the
+monitor holds credentials that can post. It reads, triages, drafts and proposes. It never sends on
+its own and never starts work. The shapes are in
+[contracts §3.2](../agents/plans/software-factory/01-contracts.md).
+
+### Requirements
+
+- **SEC-53 External text.**
+  - GitHub, Slack and Linear content is untrusted. It is fenced everywhere it reaches a model, kept
+    in its own `untrustedText` field and shown as plain text in a distinct container.
+  - Triage runs in its own unit as uid `nbtriage`, with no tools (`--tools=` empty and every
+    built-in and `mcp__*` disallowed), an empty strict MCP config, its own empty config directory,
+    no plugins, hooks or setting sources, the SEC-13 environment, and no read access to factory
+    state or secrets (the OS enforces this).
+  - Model output is data checked against a strict schema. It is never a source of tool calls or of
+    a send target. It never starts a job: a proposal waits for Start on the desktop, with presence.
+  - A send target is derived by code from the source event: the same source, container and thread.
+- **SEC-54 Monitor identities and outbound actions.**
+  - Secrets are files in a 0700 directory, mode 0600, owned by the running uid. Anything looser or
+    owned by another uid is refused. `$CREDENTIALS_DIRECTORY` is read first. The factory and triage
+    have separate directories. Values are never logged.
+  - No token of Lucas's is on the host. GitHub uses installation tokens narrowed per call to one
+    repo and the permissions of that call; write tokens are never reused. Slack sends need an
+    `xoxb-` token whose `auth.test` returns a `bot_id`. Linear sends need an OAuth app actor with
+    exactly `read` and `comments:create` that is not Lucas. Both are checked at start and on every
+    config change; a mismatch turns that source's sending off and raises a `host` escalation.
+  - Reading is the default. A send needs an applied verdict on a `draft` escalation, goes to the
+    source thread, never happens twice for one event, and is refused if the text, target or expiry
+    changed. Links and @-mentions are flagged before send.
+  - Every verdict, send, pairing, revocation and configuration change is logged with `deviceId` and
+    `bindingHash` to the append-only (`chattr +a`) audit log.
+
+### Threats
+
+| ID | Threat | Requirement | Proof |
+|---|---|---|---|
+| X1 | Injected text makes triage run a tool that reads secrets or acts | SEC-53: no tools, MCP, plugins, hooks or settings | Open (P-04, F23): argv snapshot and a real CLI run in the unit |
+| X2 | Triage or the CLI reads factory state or secrets from disk | SEC-53: separate uid, `InaccessiblePaths` | Open (P-04, O-01, F23) |
+| X3 | Injected text redirects a reply to another channel, repo or person | SEC-53: code derives the target from the event | Open (P-05, F13) |
+| X4 | Injected text starts a job or a merge | SEC-53: proposals only; Start needs presence | Open (P-04, J-05, F13, F14) |
+| X5 | A link or mention in a draft leaks data or pings people when sent | SEC-54: listed under the draft; drafts are not editable | Open (P-05, M-02) |
+| X6 | A send without a verdict, after expiry, with changed text, or twice (also after a rollback) | SEC-54: one `send(verdict)`, bound hash, audit log check | Open (P-05, F14) |
+| X7 | A user token on the host posts as Lucas | SEC-54: send-identity check | Partial (`packages/core/src/runtimes/factory/node/secrets/send-identity.test.ts`; P-02 wires it, F14) |
+| X8 | Another host user reads or plants a secret, or a symlink redirects a read | SEC-54: owner and mode checks on one descriptor, no symlinks | Test (`packages/core/src/runtimes/factory/node/secrets/store.test.ts`; uid separation is O-01) |
+| X9 | A Sentinel token reaches more repos or permissions than the call needs, or is reused to write | SEC-54: narrowed per call, empty permissions refused | Test (`packages/core/src/runtimes/factory/node/secrets/github-app.test.ts`) |
+| X10 | A token lands in a log | SEC-54: nothing in the store or minter logs; log redaction | Test (`packages/shared/src/logger/redact.test.ts`) |
+| X11 | A flood of events drains the subscription or buries real items | SEC-53: hourly and daily caps, digest grouping | Open (P-04, F19) |
+| X12 | A fork PR names its branch `factory/*` to be ignored | SEC-53: factory PRs matched by repo, author and published number | Open (P-02) |
+
+### Residual risks
+
+- **SEC-54, Sentinel Issues write.** The Sentinel GitHub App can edit, label or close issues on every
+  repo selected for it. A compromised host could do that. A bot edit only demotes a trusted job, so
+  it is a denial of service and not a grant of trust.
+- **SEC-54, Linear scopes are self-reported.** Linear offers no query for a token's scopes, so the
+  check reads the `scope` recorded with the token at install. It catches a wrong install, not an
+  admin who writes a false value. `viewer.app` is read live.
+- **SEC-53, text still reaches the model.** Injected text can shape a draft or a digest reason. The
+  controls bound what a draft can do; Lucas reads it before it is sent.

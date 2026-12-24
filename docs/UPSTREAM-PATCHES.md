@@ -2094,3 +2094,14 @@ changed:
   one case for that flag.
 - `packages/core/package.json`, `packages/core/tsdown.config.ts`: the `runtimes/factory/node` and
   `runtimes/factory/testing` entry points.
+
+## 148. Software factory P-01: monitor secrets and tokens (`sf/p-01`)
+
+The secret store, token minter and send-identity check (`runtimes/factory/node/secrets/`) are new
+fork code. Files inherited from Emdash that changed:
+
+| File | Change | Why |
+|---|---|---|
+| `packages/shared/src/logger/redact.ts`, `redact.test.ts` | Redacts Slack app and Linear tokens (`Ninebrains:` comment) | The host holds both (SEC-54) |
+| `apps/workspace-server/src/config.ts` | `sentinelAppId` factory key | The App JWT needs the Sentinel App's id |
+

@@ -1,0 +1,130 @@
+/**
+ * The send-identity check (SEC-54, R3-5): Slack and Linear may send only as a bot. A token of the
+ * wrong kind turns that source's sending off and raises one `host` escalation. An identity that
+ * cannot be read also turns sending off; the source itself reports why. GitHub needs no check: the
+ * only GitHub credential on the host mints installation tokens.
+ */
+import type { EscalationInput } from '../../api/escalations';
+import type { MonitorConfig } from '../../api/monitor';
+import type { SecretStore } from '../../api/ports';
+
+export type SendSource = 'slack' | 'linear';
+type Identity = 'bot' | 'mismatch' | 'unverified';
+
+export interface SendIdentityDeps {
+  secrets: SecretStore;
+  publish(input: EscalationInput): Promise<unknown>;
+  fetch?: typeof fetch;
+}
+
+const LINEAR_SCOPES = 'comments:create read';
+
+/**
+ * `linear-api-key` holds Linear's token response, `{"access_token", "scope"}`: Linear has no query
+ * for a token's scopes. A bare token has unknown scopes, so it can read but never send.
+ */
+export function parseLinearSecret(value: string): { token: string; scopes: string[] | null } {
+  try {
+    const parsed = JSON.parse(value) as { access_token?: unknown; scope?: unknown };
+    if (typeof parsed.access_token === 'string') {
+      const scope = Array.isArray(parsed.scope) ? parsed.scope.join(' ') : parsed.scope;
+      const scopes = typeof scope === 'string' ? scope.split(/[\s,]+/).filter(Boolean) : null;
+      return { token: parsed.access_token, scopes };
+    }
+  } catch {
+    // not JSON: a bare token
+  }
+  return { token: value, scopes: null };
+}
+
+async function postJson(request: typeof fetch, url: string, token: string, body: object) {
+  const response = await request(url, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    redirect: 'error',
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error(`identity check: HTTP ${response.status}`);
+  return (await response.json()) as Record<string, unknown>;
+}
+
+async function slackIdentity(request: typeof fetch, token: string): Promise<Identity> {
+  if (!token.startsWith('xoxb-')) return 'mismatch';
+  const reply = await postJson(request, 'https://slack.com/api/auth.test', token, {});
+  if (reply['ok'] !== true) return 'unverified';
+  return typeof reply['bot_id'] === 'string' ? 'bot' : 'mismatch';
+}
+
+async function linearIdentity(
+  request: typeof fetch,
+  secret: string,
+  userLogin: string | null
+): Promise<Identity> {
+  const { token, scopes } = parseLinearSecret(secret);
+  if (!scopes || [...new Set(scopes)].sort().join(' ') !== LINEAR_SCOPES) return 'mismatch';
+  const reply = await postJson(request, 'https://api.linear.app/graphql', token, {
+    query: 'query { viewer { app name displayName } }',
+  });
+  const viewer = (reply['data'] as { viewer?: Record<string, unknown> } | undefined)?.viewer;
+  if (!viewer) return 'unverified';
+  const login = userLogin?.toLowerCase();
+  const isUser = [viewer['name'], viewer['displayName']].some(
+    (name) => login !== undefined && String(name).toLowerCase() === login
+  );
+  return viewer['app'] === true && !isUser ? 'bot' : 'mismatch';
+}
+
+/** Run at start and on every config change. Returns the config that may be used. */
+export async function checkSendIdentities(
+  config: MonitorConfig,
+  { secrets, publish, fetch: request = fetch }: SendIdentityDeps
+): Promise<{ config: MonitorConfig; mismatched: SendSource[] }> {
+  const mismatched: SendSource[] = [];
+
+  async function verify(source: SendSource): Promise<boolean> {
+    if (!config[source]) return false;
+    const secret = await secrets.get(source === 'slack' ? 'slack-bot-token' : 'linear-api-key');
+    if (!secret.success) return false;
+    let identity: Identity;
+    try {
+      identity =
+        source === 'slack'
+          ? await slackIdentity(request, secret.data)
+          : await linearIdentity(request, secret.data, config.github?.user ?? null);
+    } catch {
+      identity = 'unverified';
+    }
+    if (identity === 'mismatch') {
+      mismatched.push(source);
+      const key = `send-identity:${source}`;
+      await publish({
+        kind: 'host',
+        title: `Sending is off for ${source === 'slack' ? 'Slack' : 'Linear'}`,
+        body:
+          source === 'slack'
+            ? 'The Slack token is not a bot token. Replace `slack-bot-token` with an `xoxb-` token.'
+            : 'The Linear token is not an app actor with exactly `read` and `comments:create`. ' +
+              "Replace `linear-api-key` with the app's token response.",
+        untrustedText: null,
+        subject: { projectId: null, taskId: null, jobId: null, conversationId: null, url: null },
+        bound: { type: 'subject', key },
+        recommended: null,
+        dedupeKey: `host:${key}`,
+      });
+    }
+    return identity === 'bot';
+  }
+
+  const gate = <T extends { sendAllowed: boolean }>(value: T | null, verified: boolean) =>
+    value && { ...value, sendAllowed: value.sendAllowed && verified };
+
+  return {
+    config: {
+      github: config.github,
+      linear: gate(config.linear, await verify('linear')),
+      slack: gate(config.slack, await verify('slack')),
+    },
+    mismatched,
+  };
+}

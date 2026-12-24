@@ -1,5 +1,23 @@
-/** Owner: P-01 (the secret store and App token minter). C0-C's placeholder exports the fake; replace this export. */
-import { createFakeSecretStore, createFakeTokenMinter } from '../../api/fakes/ports';
+/** Owner: P-01. The host secret store, the Sentinel token minter and the send-identity check. */
+import { join } from 'node:path';
+import type { SecretStore } from '../../api/ports';
+import type { HostDeps } from '../../api/services';
+import { createGitHubAppTokenMinter } from './github-app';
+import { createFileSecretStore } from './store';
 
-export const createSecrets = () => createFakeSecretStore();
-export const createTokenMinter = () => createFakeTokenMinter();
+export * from './github-app';
+export * from './send-identity';
+export * from './store';
+
+export const createSecrets = ({ config }: HostDeps): SecretStore =>
+  createFileSecretStore({
+    dir: join(config.stateDir, 'secrets'),
+    credentialsDirectory: process.env['CREDENTIALS_DIRECTORY'],
+  });
+
+export const createTokenMinter = ({ clock, config }: HostDeps) =>
+  createGitHubAppTokenMinter({
+    secrets: createSecrets({ clock, config }),
+    appId: config.sentinelAppId,
+    now: () => clock.now(),
+  });

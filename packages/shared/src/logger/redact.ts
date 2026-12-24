@@ -35,6 +35,9 @@ const SECRET_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
   [/\bsk-ant-[A-Za-z0-9_-]{20,}\b/g, '[REDACTED_ANTHROPIC_KEY]'],
   [/\bsk-[A-Za-z0-9_-]{20,}\b/g, '[REDACTED_OPENAI_KEY]'],
   [/\bxox[baprs]-[A-Za-z0-9-]{20,}\b/g, '[REDACTED_SLACK_TOKEN]'],
+  // Ninebrains: the software factory's Slack app and Linear tokens.
+  [/\bxapp-[A-Za-z0-9-]{20,}\b/g, '[REDACTED_SLACK_TOKEN]'],
+  [/\blin_(?:api|oauth)_[A-Za-z0-9]{32,}\b/g, '[REDACTED_LINEAR_TOKEN]'],
   [/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_JWT]'],
 ];
 

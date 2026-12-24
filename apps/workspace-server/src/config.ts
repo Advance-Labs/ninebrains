@@ -55,6 +55,7 @@ const factoryShape = {
     .optional(),
   vapidSubject: text,
   deadManUrl: text,
+  sentinelAppId: text,
 };
 
 type FactoryKeys = Omit<z.infer<z.ZodObject<typeof factoryShape>>, 'factoryEnabled'>;

@@ -141,6 +141,8 @@ export interface HostConfig {
   pinnedServerSha256?: string;
   vapidSubject?: string;
   deadManUrl?: string;
+  /** The Sentinel GitHub App's id. */
+  sentinelAppId?: string;
 }
 
 export interface HostDeps {
