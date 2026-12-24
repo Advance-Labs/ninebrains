@@ -293,6 +293,18 @@ export function describeFactoryRules(options: FactoryRulesOptions = {}): void {
       expect(runtime.escalations.verdicts(desktop.id)).toEqual([]);
     });
 
+    it('never turns an expired, unanswered request into applied or stale', async () => {
+      const { id } = await publish();
+      await minutes(10);
+      for (const outcome of ['applied', 'stale'] as const) {
+        expect(runtime.escalations.settle(desktop.id, id, outcome)).toMatchObject({
+          error: { type: 'not_settleable' },
+        });
+      }
+      expect(get(id).state).toBe('expired');
+      expect(runtime.escalations.settle(desktop.id, id, 'expired').success).toBe(true);
+    });
+
     it('replays answered and expired-unsettled verdicts to each new subscriber', async () => {
       const a = await publish(permissionInput('t1'));
       const b = await publish(permissionInput('t2'));

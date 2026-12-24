@@ -15,6 +15,8 @@ import type {
   EscalationService,
   FleetService,
   HeartbeatService,
+  HostConfig,
+  HostDeps,
   MonitorService,
   ProposalService,
   ServiceDeps,
@@ -24,12 +26,12 @@ import type {
 export const HEARTBEAT_INTERVAL_MS = 30_000;
 
 export interface FactoryParts {
-  audit: () => AuditLog;
-  push: () => PushSender;
-  secrets: () => SecretStore;
-  tokenMinter: () => GitHubAppTokenMinter;
-  triage: () => TriageModel;
-  verifier: () => Verifier;
+  audit: (deps: HostDeps) => AuditLog;
+  push: (deps: HostDeps) => PushSender;
+  secrets: (deps: HostDeps) => SecretStore;
+  tokenMinter: (deps: HostDeps) => GitHubAppTokenMinter;
+  triage: (deps: HostDeps) => TriageModel;
+  verifier: (deps: HostDeps) => Verifier;
   escalations: (
     deps: ServiceDeps & { onDigest(item: Omit<DigestItem, 'id' | 'at'>): void }
   ) => EscalationService;
@@ -58,14 +60,18 @@ export interface FactoryParts {
 
 export type FactoryRuntime = ReturnType<typeof composeFactoryRuntime>;
 
-export function composeFactoryRuntime(parts: FactoryParts, clock: Clock = systemClock) {
-  const audit = parts.audit();
-  const base = { clock, audit };
-  const push = parts.push();
-  const secrets = parts.secrets();
-  const tokenMinter = parts.tokenMinter();
-  const triage = parts.triage();
-  const verifier = parts.verifier();
+export function composeFactoryRuntime(
+  parts: FactoryParts,
+  { clock = systemClock, config = { stateDir: '' } }: { clock?: Clock; config?: HostConfig } = {}
+) {
+  const host = { clock, config };
+  const audit = parts.audit(host);
+  const base = { ...host, audit };
+  const push = parts.push(host);
+  const secrets = parts.secrets(host);
+  const tokenMinter = parts.tokenMinter(host);
+  const triage = parts.triage(host);
+  const verifier = parts.verifier(host);
   const escalations = parts.escalations({ ...base, onDigest: (item) => fleet.addDigest(item) });
   const fleet = parts.fleet({ ...base, escalations });
   const devices = parts.devices({ ...base, verifier });
@@ -162,8 +168,11 @@ export function composeFactoryRuntime(parts: FactoryParts, clock: Clock = system
     tick,
     async dispose() {
       timer?.dispose();
-      delivery.dispose();
-      drafts.dispose();
+      // Producers first, then the stores they write to.
+      for (const service of [monitor, heartbeat, delivery, drafts, proposals]) {
+        await service.dispose?.();
+      }
+      for (const store of [fleet, devices, escalations]) await store.dispose?.();
       for (const dispose of disposables) await dispose();
     },
   };

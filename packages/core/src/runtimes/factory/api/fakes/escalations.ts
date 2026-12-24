@@ -321,6 +321,8 @@ export function createInMemoryEscalations({
       if (!found.success) return found;
       const e = found.data.escalation;
       if (e.settledAt !== null) return ok(); // idempotent
+      // Never answered: it can only be acknowledged as expired.
+      if (e.state === 'expired' && outcome !== 'expired') return fail('not_settleable');
       if (e.state === 'open') return fail('not_settleable');
       if (e.state === 'retracted') return ok();
       found.data.escalation = { ...e, state: outcome, settledAt: clock.now() };

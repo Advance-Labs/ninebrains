@@ -2,11 +2,14 @@ import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { run as runFactoryCommand } from '../commands/factory';
 import { loadWorkspaceServerConfig } from '../config';
+import { startGateway } from './gateway';
 import { factoryStatusContract, FACTORY_DB_SCHEMA_VERSION, startFactory } from './main';
 import { client, connect, socketTransportForPath } from './test-client';
+
+vi.mock('./gateway', () => ({ startGateway: vi.fn(async () => ({ dispose: vi.fn() })) }));
 
 let dir: string;
 beforeEach(async () => {
@@ -61,6 +64,20 @@ describe('factory process', () => {
       await factory.dispose();
     }
     expect(await exists(paths().socketPath)).toBe(false);
+  });
+
+  it('hands the config and state dir to the gateway and disposes it', async () => {
+    const env = { EMDASH_WS_FACTORY_ENABLED: 'true', EMDASH_WS_GATEWAY_HOST: 'host.test' };
+    vi.mocked(startGateway).mockClear();
+    const factory = await runFactoryCommand(config(env));
+    if (!factory) throw new Error('no handle');
+    expect(startGateway).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ gatewayHost: 'host.test', stateDir: paths().stateDir })
+    );
+    const gateway = await vi.mocked(startGateway).mock.results[0]!.value;
+    await factory.dispose();
+    expect(gateway.dispose).toHaveBeenCalledOnce();
   });
 
   it('refuses a factory.db from a newer version', async () => {

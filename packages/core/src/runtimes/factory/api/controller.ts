@@ -16,6 +16,8 @@ export interface FactorySession {
   connNonce: string;
   /** Phone: end of the UV session on this connection, host clock. */
   uvUntil: number;
+  /** `auth.uv` is once per connection: its challenge is fixed, so a second one is a replay. */
+  uvSpent?: boolean;
   /** A live read is only checked when it attaches: the transport must end with the UV session. */
   onUv?: (until: number) => void;
 }
@@ -62,6 +64,9 @@ export function createFactoryController(
         if (!(await checkAssertion(assertion, await challengeFor('uv')))) {
           return err({ type: 'bad_signature' as const });
         }
+        // Checked after the await, so two racing calls cannot both pass.
+        if (session.uvSpent) return err({ type: 'nonce_used' as const });
+        session.uvSpent = true;
         return ok({ expiresAt: openUv() });
       },
     },

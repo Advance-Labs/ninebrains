@@ -14,6 +14,7 @@ export const run: FactoryCommand = async ({ factory, appVersion }) => {
     stateDir: factory.factoryStateDir ?? DEFAULT_FACTORY_STATE_DIR,
     socketPath,
     appVersion,
+    config: factory,
   });
   process.stderr.write(`factory status socket listening at ${socketPath}\n`);
   return handle;

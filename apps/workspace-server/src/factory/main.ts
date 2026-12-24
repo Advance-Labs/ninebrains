@@ -1,13 +1,15 @@
 /**
  * The factory process: the host runtime plus its own status socket (contracts §3.6, R4-25). The
- * gateway (N-03) and the sources join here; nothing is reachable from the network yet.
+ * gateway (`./gateway`, N-03's) starts here; the placeholder leaves nothing reachable from the network.
  */
 import { chmod, mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { createFactoryRuntime } from '@emdash/core/runtimes/factory/node';
 import { createController, defineContract, procedure } from '@emdash/wire/rpc';
 import { z } from 'zod';
+import type { FactoryConfig } from '../config';
 import { serveSocket } from '../wire/serve-socket';
+import { startGateway } from './gateway';
 
 export const FACTORY_DB_SCHEMA_VERSION = 1;
 
@@ -27,6 +29,7 @@ export interface FactoryOptions {
   socketPath: string;
   appVersion: string;
   uid?: number;
+  config?: FactoryConfig;
 }
 
 export async function startFactory({
@@ -34,6 +37,7 @@ export async function startFactory({
   socketPath,
   appVersion,
   uid = process.getuid?.(),
+  config,
 }: FactoryOptions): Promise<{ dispose(): Promise<void> }> {
   if (uid === 0) throw new Error('the factory refuses to run as root; run it as nbfactory');
 
@@ -44,7 +48,8 @@ export async function startFactory({
   await mkdir(socketDir, { recursive: true, mode: 0o700 });
   await chmod(socketDir, 0o700); // before listening, so the socket is never reachable by others
 
-  const runtime = createFactoryRuntime();
+  const hostConfig = { ...config, stateDir };
+  const runtime = createFactoryRuntime({ config: hostConfig });
   const startedAt = Date.now();
   const health = () => ({ version: appVersion, uptimeMs: Date.now() - startedAt });
   const controller = createController(factoryStatusContract, {
@@ -58,9 +63,11 @@ export async function startFactory({
 
   const socket = await serveSocket(controller, { socketPath });
   await chmod(socketPath, 0o600);
+  const gateway = await startGateway(runtime, hostConfig);
 
   return {
     async dispose() {
+      await gateway.dispose();
       await socket.dispose();
       await runtime.dispose();
     },

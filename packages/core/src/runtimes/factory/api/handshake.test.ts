@@ -141,6 +141,27 @@ describe('factory handshake', () => {
     expect(await wire.digest.list({ since: 0 })).toEqual({ success: true, data: [] });
   });
 
+  it('accepts one auth.uv per connection, so an assertion cannot be replayed', async () => {
+    const { clock, runtime } = setup();
+    runtime.devices.createPairing(await sha256Hex('code'));
+    const registered = await runtime.devices.register(await registration());
+    if (!registered.success) throw new Error(registered.error.type);
+    runtime.devices.activate(registered.data.deviceId);
+    const { pair, frames, isClosed } = connectTo(runtime);
+    await flush();
+    const { connNonce } = frames[0] as ChallengeFrame;
+    const wire = client(factoryContract, connect(pair.left));
+    await wire.auth.hello({ role: 'phone', deviceToken: registered.data.token });
+    const signature = toBase64Url(await sha256(canonicalJson({ op: 'uv', connNonce })));
+    const assertion = { authenticatorData: 'a', clientDataJSON: 'c', signature };
+    await wire.auth.uv({ assertion });
+
+    await clock.advanceBy(10 * 60_000);
+    expect(await wire.auth.uv({ assertion })).toMatchObject({ error: { type: 'nonce_used' } });
+    await clock.advanceBy(5 * 60_000);
+    expect(isClosed()).toBe(true);
+  });
+
   it('closes a phone connection when its UV session lapses, so live reads stop', async () => {
     const { clock, runtime } = setup();
     runtime.devices.createPairing(await sha256Hex('code'));

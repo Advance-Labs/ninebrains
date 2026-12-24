@@ -32,7 +32,12 @@ export interface Answerer {
 /** Verifies a phone assertion over `challenge` against the device's pinned key. */
 export type AssertionCheck = (proof: VerdictProof, challenge: Uint8Array) => Promise<boolean>;
 
-interface Observable {
+/** An owner that holds a timer, socket or file releases it here; `runtime.dispose` calls it. */
+interface Disposable {
+  dispose?(): void | Promise<void>;
+}
+
+interface Observable extends Disposable {
   onChange(listener: () => void): Unsubscribe;
 }
 
@@ -108,12 +113,12 @@ export interface DeliveryService {
   dispose(): void;
 }
 
-export interface MonitorService {
+export interface MonitorService extends Disposable {
   status(): MonitorStatus;
   configure(config: MonitorConfig): void;
 }
 
-export interface ProposalService {
+export interface ProposalService extends Disposable {
   add(proposal: Proposal): void;
   list(): Proposal[];
   settle(id: string, state: 'consumed' | 'dismissed'): FactoryResult<Proposal>;
@@ -123,7 +128,26 @@ export interface DraftService {
   dispose(): void;
 }
 
-export interface ServiceDeps {
+/** The process's state dir and its config keys (`WS/src/config.ts`), for owners to read. */
+export interface HostConfig {
+  stateDir: string;
+  triageSocketPath?: string;
+  gatewayListen?: string;
+  gatewayHost?: string;
+  rpId?: string;
+  mobileDistDir?: string;
+  backupTarget?: string;
+  pinnedServerVersion?: string;
+  pinnedServerSha256?: string;
+  vapidSubject?: string;
+  deadManUrl?: string;
+}
+
+export interface HostDeps {
   clock: Clock;
+  config: HostConfig;
+}
+
+export interface ServiceDeps extends HostDeps {
   audit: AuditLog;
 }

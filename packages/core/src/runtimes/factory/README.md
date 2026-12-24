@@ -24,7 +24,7 @@ In `apps/workspace-server/src/`:
 | File | Owner |
 | --- | --- |
 | `factory/main.ts` (process entry, status socket) | C0-C |
-| `factory/gateway/` | N-03 |
+| `factory/gateway/` (`index.ts`, a no-op until N-03) | N-03 |
 | `commands/factory.ts` | C0-C |
 | `commands/authorize-desktop.ts` | N-04 |
 | `commands/triage.ts` | P-04 |

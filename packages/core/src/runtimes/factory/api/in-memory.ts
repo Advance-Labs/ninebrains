@@ -18,13 +18,14 @@ import {
   createInMemoryProposals,
 } from './fakes/services';
 import { composeFactoryRuntime, type FactoryParts, type FactoryRuntime } from './runtime';
+import type { HostConfig } from './services';
 
 export const inMemoryFactoryParts: FactoryParts = {
   audit: createFakeAuditLog,
   push: createFakePushSender,
-  secrets: createFakeSecretStore,
-  tokenMinter: createFakeTokenMinter,
-  triage: createFakeTriageModel,
+  secrets: () => createFakeSecretStore(),
+  tokenMinter: () => createFakeTokenMinter(),
+  triage: () => createFakeTriageModel(),
   verifier: () => fakeVerifier,
   escalations: createInMemoryEscalations,
   devices: createInMemoryDevices,
@@ -36,8 +37,9 @@ export const inMemoryFactoryParts: FactoryParts = {
   drafts: createInMemoryDrafts,
 };
 
-export function createInMemoryFactoryRuntime(
-  options: { clock?: Clock; parts?: Partial<FactoryParts> } = {}
-): FactoryRuntime {
-  return composeFactoryRuntime({ ...inMemoryFactoryParts, ...options.parts }, options.clock);
+export function createInMemoryFactoryRuntime({
+  parts,
+  ...options
+}: { clock?: Clock; config?: HostConfig; parts?: Partial<FactoryParts> } = {}): FactoryRuntime {
+  return composeFactoryRuntime({ ...inMemoryFactoryParts, ...parts }, options);
 }

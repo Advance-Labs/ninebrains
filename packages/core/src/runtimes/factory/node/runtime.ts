@@ -4,6 +4,7 @@
  */
 import type { Clock } from '@emdash/shared/scheduling';
 import { composeFactoryRuntime, type FactoryRuntime } from '../api/runtime';
+import type { HostConfig } from '../api/services';
 import { createAudit } from './audit';
 import { createVerifier } from './auth';
 import { createDelivery } from './delivery';
@@ -18,7 +19,10 @@ import { createPush } from './push';
 import { createSecrets, createTokenMinter } from './secrets';
 import { createTriage } from './triage';
 
-export function createFactoryRuntime(options: { clock?: Clock } = {}): FactoryRuntime {
+export function createFactoryRuntime(options: {
+  clock?: Clock;
+  config: HostConfig;
+}): FactoryRuntime {
   return composeFactoryRuntime(
     {
       audit: createAudit,
@@ -36,6 +40,6 @@ export function createFactoryRuntime(options: { clock?: Clock } = {}): FactoryRu
       proposals: createProposals,
       drafts: createDrafts,
     },
-    options.clock
+    options
   );
 }
