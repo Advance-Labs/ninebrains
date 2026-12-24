@@ -1849,7 +1849,17 @@ only the workspace server passes.
 | `apps/emdash-desktop/src/main/gateway/desktop-workers.ts` | Passes that path to the TUI worker | Turns the persistence on for the desktop |
 | `apps/workspace-server/src/gateway/workspace-workers.ts` | Passes its existing endpoint file as `hookEndpointFilePath` | Follows the field's move; behaviour unchanged |
 
-## 127. Software factory C0-A: flags, job types, fleet, budgets, stub slices (`sf/c0-a`)
+## 127. The e2e suites switch the Brain UI back on (`fix/e2e-brain-ui`)
+
+Patch 124 hid the Brain, Planner and Lanes entry points, and the release e2e job (which PR CI skips)
+failed: three suites open Lanes from the command palette.
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/src/core/primitives/app-identity/api/fork-flags.ts` | `BRAIN_UI_ENABLED` is on when localStorage `ninebrains.brainUi` is `on` | A switch the harness can set at runtime; also lets a user bring the Brain back |
+| `apps/emdash-desktop/e2e/harness.mjs` | `launchApp` sets that key and reloads | Every suite launches through it |
+
+## 128. Software factory C0-A: flags, job types, fleet, budgets, stub slices (`sf/c0-a`)
 
 Stage A contracts. Everything ships dark behind `MISSION_CONTROL_ENABLED` and `FACTORY_ENABLED`
 (both off). Only files inherited from Emdash are listed.
@@ -1863,7 +1873,7 @@ Stage A contracts. Everything ships dark behind `MISSION_CONTROL_ENABLED` and `F
 | `src/core/features/settings/contributions/{views,settings-pages}.ts`, `src/core/features/settings/browser/{components/SettingsPage.tsx,search/settings-search.ts}`, `src/core/features/settings/browser/factory` | `factory` settings tab, registered only with `FACTORY_ENABLED` | Placeholder so V-04 needs no manifest edit |
 | `src/core/manifests/browser/{browser-contributions,view-catalog,scope-catalog,settings-page-contributions,settings-page-contributions.test}.ts`, `src/core/manifests/shared/{command-catalog,domain-contracts}.ts`, `src/core/manifests/node/controllers.ts` | Register the empty `intake`, `landing`, `mission-control`, `escalations` slices and the `landing` wire domain | Later lanes only edit their own slice |
 
-## 128. Software factory V-01: Mission Control view (`sf/v-01`)
+## 129. Software factory V-01: Mission Control view (`sf/v-01`)
 
 Stage A view, dark behind `MISSION_CONTROL_ENABLED`. The view itself lives in the fork's
 `features/mission-control/` slice. Only files inherited from Emdash are listed.
@@ -1876,7 +1886,7 @@ Stage A view, dark behind `MISSION_CONTROL_ENABLED`. The view itself lives in th
 | `src/renderer/main.tsx` | Lands on Mission Control on the first launch with the flag on | R4-30 |
 | `src/core/primitives/conversations/api/conversations.ts`, `src/main/core/agent-status/agent-status-service.ts`, `src/core/features/conversations/api/browser/conversation-manager.ts` | `agent-status-changed` carries `notificationType`; the renderer keeps it | An `idle_prompt` is "your turn", not a blocker (R4-12). Not persisted: after a restart the type is unknown and counts as a blocker |
 
-## 129. Software factory E-05: local needs-you signals (`sf/e-05`)
+## 130. Software factory E-05: local needs-you signals (`sf/e-05`)
 
 Stall watchdog, pending ACP permissions and Mission Control's needs-you notification. Dark behind
 `MISSION_CONTROL_ENABLED`; with it off no timer runs and notifications behave as before. Only files
@@ -1894,7 +1904,7 @@ inherited from Emdash are listed.
 | `src/core/features/workbench/browser/window-scope.tsx` | Calls `useReportFocusedTask` | Main has no other view of the focused task |
 | `packages/core/src/runtimes/acp/node/session/permission-broker.test.ts` *(new)* | A pending permission never expires | The in-app band waits as before |
 
-## 130. Software factory I-A: harness and stage A scenarios (`sf/i-a`)
+## 131. Software factory I-A: harness and stage A scenarios (`sf/i-a`)
 
 F10 and F15's stage A part as end-to-end tests. The harness is new
 (`apps/emdash-desktop/tooling/factory-harness/`); only files inherited from Emdash are listed.
@@ -1904,7 +1914,7 @@ F10 and F15's stage A part as end-to-end tests. The harness is new
 | `vitest.config.ts` | `factory` project | Runs the scenarios in `pnpm run test`, so in CI too |
 | `package.json` | `test:factory` script | The one command that runs the harness |
 
-## 131. Software factory build plan (`ninebrains/next-steps-gv5ga`)
+## 132. Software factory build plan (`ninebrains/next-steps-gv5ga`)
 
 Docs only. Adds the multi-lane plan under `agents/plans/software-factory/` and lists it in the agent
 docs map.
@@ -1913,7 +1923,7 @@ docs map.
 |---|---|---|
 | `agents/README.md` | Adds the `software-factory/` plan to the `plans/` list | The docs map must list every plan |
 
-## 132. Software factory H-05: agent credentials (`sf/h-05`)
+## 133. Software factory H-05: agent credentials (`sf/h-05`)
 
 All of it is off unless `FACTORY_ENABLED` is on (SEC-49), except the longer secret deny list in
 `sandbox-settings.ts` (Ninebrains' own file). Paths are under `apps/emdash-desktop/`.
@@ -1933,7 +1943,7 @@ All of it is off unless `FACTORY_ENABLED` is on (SEC-49), except the longer secr
 | `src/core/features/conversations/node/wire-controller.ts` | `acp.attach` is refused. |
 | `src/core/primitives/agents/api/agent-payload.ts` | `agentSupportsAcp` is false, so the UI offers no Chat UI. |
 
-## 133. Software factory H-06: shared gate script and one host-wide lease set (`sf/h-06`)
+## 134. Software factory H-06: shared gate script and one host-wide lease set (`sf/h-06`)
 
 `tooling/scripts/gated.mjs` (new) and `gate-slots.mjs` now share one lease set with the app's tests
 gate (`gates/node/capabilities/command-slots.ts`). Those files are Ninebrains-only; only the file
@@ -1943,25 +1953,25 @@ inherited from Emdash is listed.
 |---|---|---|
 | `CONTRIBUTING.md` | Gate slot paragraph rewritten; new "Gated commands" section | Documents the shared slots, the config file, the 90-minute cap and how to point the `~/.claude` hook at `gated.mjs` |
 
-## 134. Software factory K-01: job worktrees and unattended factory runs (`sf/k-01`)
+## 135. Software factory K-01: job worktrees and unattended factory runs (`sf/k-01`)
 
 No file inherited from Emdash is edited. The job worktrees reach upstream's Task service only
 through the existing lanes `LaneTasksPort`. Everything is dark without `FACTORY_ENABLED`.
 
-## 135. Software factory K-01 review fixes (`sf/k-01`)
+## 136. Software factory K-01 review fixes (`sf/k-01`)
 
 - `packages/core/src/runtimes/workspace-registry/node/runtime.ts`: `resolveProjectConfigFor` drops
   the lifecycle scripts and `shellSetup` for worktrees created on a `factory/` branch, so a job's
   files are never run outside its sandbox.
   `packages/core/src/runtimes/workspace-registry/node/api/delete-worktree.contract.test.ts` covers it.
 
-## 136. Software factory K-01: STOP during verification, preserved files (`sf/k-01`)
+## 137. Software factory K-01: STOP during verification, preserved files (`sf/k-01`)
 
 - `packages/core/src/runtimes/workspace-registry/node/runtime.ts`: `finalizeWorktreeCreation` forces
   `preservePatterns` to `[]` for `factory/` branches, so no `.env` or other preserved file is copied
   into a factory worktree. `packages/core/src/runtimes/workspace-registry/node/api/delete-worktree.contract.test.ts` covers it.
 
-## 137. Software factory H-10: Electron fuses, remote-debugging refusal, presence (`sf/h-10`)
+## 138. Software factory H-10: Electron fuses, remote-debugging refusal, presence (`sf/h-10`)
 
 Release builds fuse off the Node inspector and `NODE_OPTIONS`, load only an integrity-checked asar,
 and refuse `--remote-debugging-port`/`-pipe`. `runAsNode` stays on: workers, the ACP adapters and
@@ -1980,7 +1990,7 @@ not listed.
 | `src/core/features/gates/node/capabilities/tests-sandbox.ts`, `.test.ts` | Seatbelt denies signals outside the sandbox and the app's mach services | A tests command could signal the app |
 | `agents/workflows/flows.md` (repo root) | Profiling and fuse-smoke commands, and a note on the fused inspector | Maintainers need another way to profile main |
 
-## 138. Software factory K-02: gates on headSha, squash commit, secret scan, draft PR (`sf/k-02`)
+## 139. Software factory K-02: gates on headSha, squash commit, secret scan, draft PR (`sf/k-02`)
 
 A factory job's gates now run on a clean checkout of the worker's HEAD; after they pass, main
 pushes one squash commit of its own with the builder PAT and opens a draft PR. All of it is dark
@@ -1993,7 +2003,7 @@ without `FACTORY_ENABLED`. New files (the landing slice's `node/`) are Ninebrain
 | `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Passes `builderToken` (the project's GitHub account token) | Main's push credential |
 | `apps/emdash-desktop/src/main/bootstrap/boot/wiring.ts` | Passes the landing service to the controllers | `landing.status` |
 
-## 139. Software factory K-03: landing state, requeues, merge detection (`sf/k-03`)
+## 140. Software factory K-03: landing state, requeues, merge detection (`sf/k-03`)
 
 Main polls each open factory PR, moves `Job.landing`, requeues on red CI or a conflict, takes a
 ready PR out of draft with the builder PAT and records merges made in the GitHub UI. All of it is
