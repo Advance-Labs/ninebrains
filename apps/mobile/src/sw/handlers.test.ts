@@ -79,4 +79,12 @@ describe('app shell', () => {
     expect(await (await respond(request('navigate'), cache, up)).text()).toBe('fresh');
     expect(await (await respond(request('cors'), cache, up)).text()).toBe('fresh');
   });
+
+  it('serves a cached asset when the host answers with an error', async () => {
+    const asset = 'https://h.test/assets/app.js';
+    const assets = { match: async () => new Response('cached') };
+    const bad = async () => new Response('', { status: 502 });
+    expect(await (await respond(request('cors', asset), assets, bad)).text()).toBe('cached');
+    expect((await respond(request('cors', asset), cache, bad)).status).toBe(502);
+  });
 });

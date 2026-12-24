@@ -2104,3 +2104,7 @@ changed:
 | File             | Change                                                                  | Why                     |
 | ---------------- | ----------------------------------------------------------------------- | ----------------------- |
 | `pnpm-lock.yaml` | New `apps/mobile` importer; every package is one the repo already uses | The app's dependencies |
+
+The app's browser tests are skipped under `CI`, as in `packages/chat-ui`. The `test-browser` matrix
+entry that runs them is not applied: it is in
+`agents/plans/software-factory/patches/M-01-mobile-browser-tests.patch` (swarm rule 12).

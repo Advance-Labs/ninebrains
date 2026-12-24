@@ -58,6 +58,16 @@ function host(runtime = createInMemoryFactoryRuntime()) {
   return { runtime, sent, openHost };
 }
 
+/** A host that accepts any token: these cases are about what happens after `hello`. */
+function accepting() {
+  const runtime = createInMemoryFactoryRuntime();
+  vi.spyOn(runtime.devices, 'authenticatePhone').mockResolvedValue({
+    id: 'd',
+    revokedAt: null,
+  } as never);
+  return host(runtime);
+}
+
 const deps = (over: Partial<AppDeps>): AppDeps => ({
   code: null,
   openHost: host().openHost,
@@ -136,5 +146,40 @@ describe('pairing screen', () => {
     await userEvent.click(page.getByRole('button', { name: 'Set up with Face ID' }));
     await expect.element(page.getByRole('alert')).toHaveTextContent('Scan a new code');
     expect(await loadDevice()).toBeNull();
+  });
+
+  it('stays connected on one socket when push setup fails', async () => {
+    await saveDevice({ deviceId: 'd', token: 't', fingerprint: '123 456', active: true });
+    const { openHost } = accepting();
+    const opened = vi.fn(openHost);
+    const applicationServerKey = () => Promise.reject(new Error('no key'));
+    root.render(<App deps={deps({ openHost: opened, applicationServerKey })} />);
+
+    await expect.element(page.getByRole('alert')).toHaveTextContent('notifications');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await expect.element(page.getByText('This phone is paired')).toBeVisible();
+    expect(opened).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the notifications button until the host takes the subscription', async () => {
+    await saveDevice({ deviceId: 'd', token: 't', fingerprint: '123 456', active: true });
+    vi.spyOn(Notification, 'permission', 'get').mockReturnValue('granted');
+    const subscription = {
+      toJSON: () => ({ endpoint: 'https://not-a-push-service.test/x', keys: {} }),
+    };
+    vi.spyOn(navigator.serviceWorker, 'ready', 'get').mockReturnValue(
+      Promise.resolve({
+        pushManager: { getSubscription: async () => null, subscribe: async () => subscription },
+      } as unknown as ServiceWorkerRegistration)
+    );
+    const applicationServerKey = async () => 'AAAA';
+    root.render(<App deps={deps({ openHost: accepting().openHost, applicationServerKey })} />);
+
+    const button = page.getByRole('button', { name: 'Turn on notifications' });
+    await expect.element(button).toBeVisible();
+    await userEvent.click(button);
+    await expect.element(page.getByRole('alert')).toHaveTextContent('notifications');
+    await expect.element(button).toBeVisible();
+    await expect.element(page.getByText('This phone is paired')).toBeVisible();
   });
 });

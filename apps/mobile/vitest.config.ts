@@ -1,8 +1,10 @@
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
 
-// The same escape hatch the desktop config has: CI skips browser projects.
-const skipBrowser = process.env.EMDASH_TEST_SKIP_BROWSER === 'true';
+// As in chat-ui: CI skips browser projects unless EMDASH_TEST_BROWSER=1 forces them on.
+const skipBrowser =
+  process.env.EMDASH_TEST_BROWSER !== '1' &&
+  Boolean(process.env.CI || process.env.EMDASH_TEST_SKIP_BROWSER);
 
 export default defineConfig({
   resolve: { conditions: ['development'] },

@@ -36,8 +36,9 @@ export async function handlePush(payload: unknown, deps: PushDeps): Promise<void
 }
 
 /**
- * The network first, so a new build is picked up; the cached shell when a navigation fails, so the
- * offline banner renders. Hashed assets the network cannot serve come from the cache too.
+ * The network first, so a new build is picked up. When it fails or answers with an error (a 502
+ * while the factory service is down), the cache: the shell for a navigation, so the offline banner
+ * renders, and the hashed asset itself otherwise.
  */
 export async function respond(
   request: Request,
@@ -47,7 +48,7 @@ export async function respond(
   const fallback = request.mode === 'navigate' ? '/index.html' : request;
   try {
     const response = await fetch(request);
-    if (response.ok || request.mode !== 'navigate') return response;
+    if (response.ok) return response;
     return (await cache.match(fallback)) ?? response;
   } catch (error) {
     const cached = await cache.match(fallback);

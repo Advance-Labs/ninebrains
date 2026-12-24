@@ -16,6 +16,7 @@ export interface AppDeps {
 
 const UNREACHABLE = "Can't reach nb-host: is Tailscale on?";
 
+type PhoneWire = Extract<Awaited<ReturnType<typeof hello>>, { refused: false }>['wire'];
 type Link = 'connecting' | 'online' | 'refused' | 'unreachable';
 
 export function App({ deps }: { deps: AppDeps }) {
@@ -123,6 +124,7 @@ function Paired({
 }) {
   const [link, setLink] = useState<Link>('connecting');
   const [notify, setNotify] = useState<() => Promise<void>>();
+  const [pushFailed, setPushFailed] = useState(false);
 
   // Until the desktop activates the token the host closes every hello, so keep asking.
   useEffect(() => {
@@ -130,8 +132,44 @@ function Paired({
     let timer: ReturnType<typeof setTimeout> | undefined;
     let close: (() => void) | undefined;
     const retry = () => {
+      // One socket and one pending retry, however many failures report the same loss.
+      const stale = close;
+      close = undefined;
+      stale?.();
+      clearTimeout(timer);
       if (!stopped) timer = setTimeout(() => void attempt(), deps.pollMs ?? 3000);
     };
+    // A push failure is not a lost link: nothing here touches `link` or retries.
+    async function setUpPush(wire: PhoneWire) {
+      try {
+        const key = await deps.applicationServerKey();
+        if (!key || !('PushManager' in window)) return;
+        const subscribe = async () => {
+          try {
+            // Asking needs a tap; once granted, resubscribing does not.
+            if (
+              Notification.permission !== 'granted' &&
+              (await Notification.requestPermission()) !== 'granted'
+            ) {
+              return;
+            }
+            const { pushManager } = await navigator.serviceWorker.ready;
+            const subscription = await ensurePush(pushManager, key);
+            const saved = await wire.devices.setPushSubscription(subscription);
+            if (!saved.success) throw new Error(saved.error.type);
+            setNotify(undefined);
+            setPushFailed(false);
+          } catch {
+            setPushFailed(true);
+            setNotify(() => subscribe);
+          }
+        };
+        if (Notification.permission === 'granted') await subscribe();
+        else if (Notification.permission === 'default') setNotify(() => subscribe);
+      } catch {
+        setPushFailed(true);
+      }
+    }
     async function attempt() {
       try {
         const result = await hello(deps.openHost, { role: 'phone', deviceToken: device.token });
@@ -153,20 +191,7 @@ function Paired({
           onActive(active);
         }
         setLink('online');
-        const key = await deps.applicationServerKey();
-        if (!key || !('PushManager' in window)) return;
-        const subscribe = async () => {
-          const { pushManager } = await navigator.serviceWorker.ready;
-          await wire.devices.setPushSubscription(await ensurePush(pushManager, key));
-          setNotify(undefined);
-        };
-        // Asking needs a tap; once granted, resubscribing does not.
-        if (Notification.permission === 'granted') await subscribe();
-        else if (Notification.permission === 'default') {
-          setNotify(() => async () => {
-            if ((await Notification.requestPermission()) === 'granted') await subscribe();
-          });
-        }
+        await setUpPush(wire);
       } catch {
         setLink('unreachable');
         retry();
@@ -207,6 +232,11 @@ function Paired({
       )}
       {link === 'connecting' && <Spinner />}
       {link === 'online' && <Text>This phone is paired</Text>}
+      {pushFailed && (
+        <p role="alert">
+          <Text>Could not turn on notifications.</Text>
+        </p>
+      )}
       {notify && <Button onClick={() => void notify()}>Turn on notifications</Button>}
     </Screen>
   );
