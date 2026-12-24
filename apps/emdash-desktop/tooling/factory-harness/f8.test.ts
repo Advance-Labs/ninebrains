@@ -4,7 +4,7 @@
  */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { mergedUnchanged } from '@ninebrains/brain-core';
+import { IllegalTransitionError, mergedUnchanged } from '@ninebrains/brain-core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { digestLines } from '@core/features/mission-control/browser/rows';
 import {
@@ -90,8 +90,16 @@ describe.skipIf(process.platform === 'win32')('F8 landing verdicts', () => {
     expect(await f.sync()).toMatchObject({ state: 'ready', requeueReason: 'ci_red' });
 
     const user = { role: 'brain', brainId: 'user' } as const;
-    const plain = world.app.brain.createJob(user, { projectId: 'p1', title: 'plain' });
-    expect(() => world.app.brain.requeueFactoryJob(user, plain.id, 'ci_red', 'x')).toThrow();
+    const { brain } = world.app;
+    const hand = { role: 'lane', laneId: 'hand', projectId: 'p1' } as const;
+    brain.upsertLane(user, { id: 'hand', projectId: 'p1', provider: 'claude', status: 'idle' });
+    const plain = brain.createJob(user, { projectId: 'p1', title: 'plain' });
+    brain.claimJob(hand, plain.id, { start: true });
+    brain.completeJob(hand, plain.id, { summary: 'by hand' });
+    expect(brain.recordGateResult(user, plain.id, { pass: true }).state).toBe('done');
+    expect(() => brain.requeueFactoryJob(user, plain.id, 'ci_red', 'x')).toThrow(
+      IllegalTransitionError
+    );
   });
 
   it.each<[string, (f: Open) => void]>([
