@@ -14,14 +14,17 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { acquireGateSlot, MAX_HOLD_MS } from './gate-slots.mjs';
 
-export function runGated(argv, { acquire = acquireGateSlot, maxHoldMs = MAX_HOLD_MS, killGraceMs = 10_000 } = {}) {
+export function runGated(
+  argv,
+  { acquire = acquireGateSlot, maxHoldMs = MAX_HOLD_MS, killGraceMs = 10_000, spawnOptions = {} } = {}
+) {
   if (argv.length === 0) {
     console.error('usage: node tooling/scripts/gated.mjs <command> [args...]');
     return Promise.resolve(2);
   }
   const release = acquire({ log: console.error });
   return new Promise((resolve) => {
-    const child = spawn(argv[0], argv.slice(1), { stdio: 'inherit', detached: true });
+    const child = spawn(argv[0], argv.slice(1), { stdio: 'inherit', detached: true, ...spawnOptions });
     const signalGroup = (signal) => {
       try {
         process.kill(-child.pid, signal); // the command and everything it started

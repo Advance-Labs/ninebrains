@@ -112,7 +112,7 @@ export function gateCommandSlots(
 }
 
 /** Not `os.tmpdir()`: that follows TMPDIR, and each value would be its own set of slots. */
-function defaultSlotDir(): string {
+export function defaultSlotDir(): string {
   const base = process.platform === 'win32' ? tmpdir() : '/tmp';
   return join(base, `ninebrains-gate-${process.getuid?.() ?? 'user'}`);
 }

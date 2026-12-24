@@ -1,7 +1,7 @@
 // Run: node --test tooling/scripts/gated.test.mjs
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
@@ -162,5 +162,50 @@ describe('host-wide leases', () => {
     assert.equal(slotCount({}, 64 * GIB, config), 1);
     assert.equal(slotCount({ NINEBRAINS_GATE_SLOTS: '99' }, 64 * GIB, config), 1);
     assert.equal(slotCount({ NINEBRAINS_GATE_SLOTS: '99' }, 16 * GIB, `${config}.missing`), 2);
+  });
+});
+
+describe('a lease directory it cannot write (a sandboxed worker)', () => {
+  /** One slot held by this process, in a directory nothing can be added to. */
+  const sealed = () => {
+    const dir = freshDir();
+    acquireGateSlot(quiet(dir, { owner: { pid: process.pid, cwd: '/w' } }));
+    chmodSync(dir, 0o500);
+    return dir;
+  };
+
+  it('waits while every slot is held, then says it runs without a lease', async () => {
+    const dir = sealed();
+    const logs = [];
+    let naps = 0;
+    const sleep = () => {
+      naps += 1;
+      chmodSync(dir, 0o700);
+      rmSync(join(dir, 'slot-0'));
+      chmodSync(dir, 0o500);
+    };
+    try {
+      const code = await runGated(['true'], {
+        acquire: gate(dir, { owner: { pid: 999_999, cwd: '/w' }, sleep, log: (m) => logs.push(m) }),
+      });
+      assert.equal(code, 0);
+      assert.equal(naps, 1);
+      assert.match(logs.join('\n'), /cannot write/);
+      assert.match(logs.join('\n'), /WITHOUT a lease/);
+    } finally {
+      chmodSync(dir, 0o700);
+    }
+  });
+
+  it('says so when the directory cannot even be created', () => {
+    const parent = freshDir();
+    chmodSync(parent, 0o500);
+    const logs = [];
+    try {
+      acquireGateSlot(quiet(join(parent, 'leases'), { log: (m) => logs.push(m) }))();
+      assert.match(logs.join('\n'), /WITHOUT a gate slot/);
+    } finally {
+      chmodSync(parent, 0o700);
+    }
   });
 });

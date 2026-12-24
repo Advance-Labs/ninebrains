@@ -11,11 +11,18 @@
  * A process inside a gate reuses its slot; that is proven by process ancestry, never by an
  * environment variable an agent could set.
  *
+ * A sandboxed process (a factory worker's Bash) can read the leases but not write them, on purpose:
+ * a lane that could write could delete others' leases or fake its own. It waits while every slot is
+ * held, then runs without a lease, and says so.
+ * ponytail: so it is not counted once running, and writes no waiting/ entry. Counting it needs the
+ * app to take the slot for the worker.
+ *
  * ponytail: polling every 2 s, no queue order. Fairness only matters if waits get long.
  */
 import { execFileSync } from 'node:child_process';
 import {
   closeSync,
+  existsSync,
   linkSync,
   lstatSync,
   mkdirSync,
@@ -182,11 +189,12 @@ export function acquireGateSlot({
 } = {}) {
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-  } catch {
+  } catch (error) {
+    log(`pre-push: cannot create ${dir} (${error.code}); running WITHOUT a gate slot.`);
     return () => {};
   }
   if (!slotDirIsSafe(dir)) {
-    log(`pre-push: ${dir} is not a private directory; running the checks without a gate slot.`);
+    log(`pre-push: ${dir} is not a private directory; running WITHOUT a gate slot.`);
     return () => {};
   }
   if (insideHeldGate(dir, owner.pid, info)) return () => {};
@@ -194,6 +202,15 @@ export function acquireGateSlot({
   const mine = { ...owner, start: info(owner.pid)?.start, startedAt: started, nest: true };
   // Read by others (K-01) to leave slot waits out of a job's wall clock.
   const waiting = path.join(dir, 'waiting', `${owner.pid}-${started}`);
+  let readOnly = false;
+  try {
+    const probe = path.join(dir, `.probe-${process.pid}-${started}`);
+    writeFileSync(probe, '', { flag: 'wx', mode: 0o600 });
+    unlinkSync(probe);
+  } catch (error) {
+    readOnly = true;
+    log(`pre-push: cannot write ${dir} (${error.code}, a sandbox?); can only wait for a free slot.`);
+  }
   let announced = false;
   const stopWaiting = () => {
     try {
@@ -213,6 +230,19 @@ export function acquireGateSlot({
     let reclaimed = false;
     for (let i = 0; i < slots; i += 1) {
       const file = path.join(dir, `slot-${i}`);
+      if (readOnly) {
+        const held = readOwner(file);
+        const free = held
+          ? leaseIsStale(held, { isAlive, info, now: now() })
+          : !existsSync(file) || fileAgeMs(file, now()) > UNREADABLE_GRACE_MS;
+        if (free) {
+          stopWaiting();
+          log('pre-push: a gate slot is free; running WITHOUT a lease of our own.');
+          return () => {};
+        }
+        holders.push(held ?? { pid: '?', cwd: '?' });
+        continue;
+      }
       // Written whole to a private temp name, then linked into place: the slot file is never
       // visible empty, so no waiter can mistake a slot being taken for a dead owner's.
       const temp = path.join(dir, `.slot-${i}-${process.pid}-${started}`);
@@ -220,7 +250,8 @@ export function acquireGateSlot({
         const fd = openSync(temp, 'wx', 0o600);
         writeSync(fd, JSON.stringify(mine));
         closeSync(fd);
-      } catch {
+      } catch (error) {
+        log(`pre-push: cannot write a lease (${error.code}); running WITHOUT a gate slot.`);
         return () => {};
       }
       try {
@@ -245,7 +276,10 @@ export function acquireGateSlot({
         } catch {
           // Nothing to clean.
         }
-        if (error.code !== 'EEXIST') return () => {};
+        if (error.code !== 'EEXIST') {
+          log(`pre-push: cannot take a lease (${error.code}); running WITHOUT a gate slot.`);
+          return () => {};
+        }
       }
       const held = readOwner(file);
       const stale = held

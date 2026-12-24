@@ -121,7 +121,12 @@ a 16 GB Mac). With many agents pushing at once, the extra pushes wait, and say w
 waiting on, instead of running side by side. Each run costs about 1 GB of swap, and a dozen at once
 can hang the machine (#158). A slot whose owner died is reclaimed, a CLI gate waits at most 30
 minutes, and a gate that holds a slot for 90 minutes stops its command. To set the limit, write a
-number to `~/.ninebrains/gate-slots`; `NINEBRAINS_GATE_SLOTS=<n>` can only lower it.
+number to `~/.ninebrains/gate-slots`; `NINEBRAINS_GATE_SLOTS=<n>` can only lower it. The 90 minutes
+cover all the pre-push checks together.
+
+A sandboxed process (a factory worker's Bash) may read the slots but not write them, so that it
+cannot delete or fake a lease. It waits while every slot is held, then runs without one and says so,
+so it is not counted while it runs.
 
 ### Gated commands
 
