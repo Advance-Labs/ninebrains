@@ -19,6 +19,7 @@ import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createBoundExec, hardenGitExec, type BoundExec } from '@emdash/core/services/exec/api';
 import { buildScrubbedCommandEnv } from '@core/features/exec-runs/api/node/run-env';
+import type { ChangedPath } from '../api';
 
 const MAX_DIFF = 64 * 1024 * 1024;
 const TIMEOUT_MS = 10 * 60_000;
@@ -82,19 +83,8 @@ const exists = (path: string) =>
     () => false
   );
 
-export async function openPushRepo(
-  options: LandingGitOptions,
-  fetch: BaseFetch
-): Promise<PushRepo> {
-  const { repo, baseBranch, jobId, token, workerObjects } = fetch;
-  if (!/^[\w-]+\/[\w.-]+$/.test(repo)) throw new Error(`Invalid repository name: ${repo}`);
-  if (!/^[\w][\w./-]*$/.test(baseBranch) || baseBranch.includes('..')) {
-    throw new Error(`Invalid base branch: ${baseBranch}`);
-  }
-  if (!/^[\w-]+$/.test(jobId)) throw new Error(`Invalid job id: ${jobId}`);
-  if (await exists(join(workerObjects, 'info', 'alternates'))) {
-    throw new Error("The worker's object store has alternates of its own; refusing to chain them.");
-  }
+/** git as main runs it: scrubbed env, no system or global config, token through askpass only. */
+async function mainGit(options: LandingGitOptions, token: string) {
   await mkdir(options.dir, { recursive: true });
   const askpass = join(options.dir, 'askpass.sh');
   await writeFile(askpass, ASKPASS);
@@ -124,9 +114,34 @@ export async function openPushRepo(
     ).stdout.trim();
   // GitHub repositories are sha1; a sha256 worker store fails closed at the first read.
   const init = (path: string) => run(options.dir, ['init', '-q', '--bare', '--template=', path]);
+  return { git, env, authed, run, init };
+}
+
+/** The bare mirror of `repo`, with `refspec` fetched from GitHub by main. */
+const mirrorPath = (options: LandingGitOptions, repo: string) =>
+  join(options.dir, 'mirrors', `${repo.replace('/', '__')}.git`);
+
+function assertNames(repo: string, baseBranch: string, jobId: string): void {
+  if (!/^[\w-]+\/[\w.-]+$/.test(repo)) throw new Error(`Invalid repository name: ${repo}`);
+  if (!/^[\w][\w./-]*$/.test(baseBranch) || baseBranch.includes('..')) {
+    throw new Error(`Invalid base branch: ${baseBranch}`);
+  }
+  if (!/^[\w-]+$/.test(jobId)) throw new Error(`Invalid job id: ${jobId}`);
+}
+
+export async function openPushRepo(
+  options: LandingGitOptions,
+  fetch: BaseFetch
+): Promise<PushRepo> {
+  const { repo, baseBranch, jobId, token, workerObjects } = fetch;
+  assertNames(repo, baseBranch, jobId);
+  if (await exists(join(workerObjects, 'info', 'alternates'))) {
+    throw new Error("The worker's object store has alternates of its own; refusing to chain them.");
+  }
+  const { git, env, authed, run, init } = await mainGit(options, token);
 
   const url = options.remoteUrlOf(repo);
-  const mirror = join(options.dir, 'mirrors', `${repo.replace('/', '__')}.git`);
+  const mirror = mirrorPath(options, repo);
   if (!(await exists(join(mirror, 'HEAD')))) await init(mirror);
   const ref = `refs/nb/${jobId}`;
   await run(
@@ -240,6 +255,8 @@ export async function openPushRepo(
     async push(sha, branch) {
       assertSha(sha);
       await run(path, ['push', '-q', '--no-verify', url, `+${sha}:refs/heads/${branch}`], authed);
+      // K-03 compares later heads and merges with this commit, after the branch has moved.
+      await run(path, ['push', '-q', '--no-verify', mirror, `+${sha}:refs/nb/pushed/${jobId}`]);
     },
     async setHead(sha) {
       assertSha(sha);
@@ -251,5 +268,93 @@ export async function openPushRepo(
       return run(path, ['cat-file', 'blob', `${baseSha}:${file}`]);
     },
     dispose: () => rm(path, { recursive: true, force: true }),
+  };
+}
+
+export interface SyncRepo {
+  /** The base branch as GitHub has it now, fetched by main. */
+  readonly baseTip: string;
+  /** The PR branch as GitHub has it now; null unless asked for. */
+  readonly head: string | null;
+  parents(sha: string): Promise<string[]>;
+  isAncestor(ancestor: string, sha: string): Promise<boolean>;
+  /** Whether `sha`'s tree is exactly that of a clean merge of `a` and `b`. */
+  isMergeOf(sha: string, a: string, b: string): Promise<boolean>;
+  changedPaths(from: string, to: string): Promise<ChangedPath[]>;
+}
+
+/** K-03: reads GitHub's side of one job's PR, in main's own mirror. Never the worker's objects. */
+export async function openSyncRepo(
+  options: LandingGitOptions,
+  fetch: Omit<BaseFetch, 'workerObjects'> & { withHead: boolean }
+): Promise<SyncRepo> {
+  const { repo, baseBranch, jobId, token, withHead } = fetch;
+  assertNames(repo, baseBranch, jobId);
+  const { authed, run, init } = await mainGit(options, token);
+  const mirror = mirrorPath(options, repo);
+  if (!(await exists(join(mirror, 'HEAD')))) await init(mirror);
+  const fetched = async (from: string, as: string) => {
+    const ref = `refs/nb/sync/${jobId}/${as}`;
+    await run(
+      mirror,
+      ['-c', 'gc.auto=0', 'fetch', '-q', '--no-tags', options.remoteUrlOf(repo), `+${from}:${ref}`],
+      authed
+    );
+    return run(mirror, ['rev-parse', '--verify', `${ref}^{commit}`]);
+  };
+  const baseTip = await fetched(`refs/heads/${baseBranch}`, 'base');
+  const head = withHead ? await fetched(`refs/heads/factory/${jobId}`, 'head') : null;
+  const check = (...shas: string[]) => {
+    for (const sha of shas) if (!SHA.test(sha)) throw new Error(`Invalid commit id: ${sha}`);
+  };
+  const succeeds = (args: string[]) =>
+    run(mirror, args).then(
+      () => true,
+      () => false
+    );
+
+  return {
+    baseTip,
+    head,
+    async parents(sha) {
+      check(sha);
+      return (await run(mirror, ['rev-list', '--parents', '-n', '1', sha])).split(' ').slice(1);
+    },
+    async isAncestor(ancestor, sha) {
+      check(ancestor, sha);
+      return succeeds(['merge-base', '--is-ancestor', ancestor, sha]);
+    },
+    async isMergeOf(sha, a, b) {
+      check(sha, a, b);
+      // A conflicting or impossible merge exits non-zero: not a match.
+      const merged = await run(mirror, ['merge-tree', '--write-tree', a, b]).catch(() => null);
+      return merged === (await run(mirror, ['rev-parse', `${sha}^{tree}`]));
+    },
+    async changedPaths(from, to) {
+      check(from, to);
+      const raw = await run(mirror, ['diff-tree', '-r', '-z', '-M', '--raw', from, to]);
+      const fields = raw.split('\0');
+      const paths: ChangedPath[] = [];
+      for (let i = 0; fields[i]?.startsWith(':'); ) {
+        const [oldMode, newMode, , , status] = fields[i]!.slice(1).split(' ');
+        const renamed = /^[RC]/.test(status!);
+        const mode = newMode === '000000' ? oldMode : newMode;
+        paths.push({
+          path: fields[i + (renamed ? 2 : 1)]!,
+          previousPath: renamed ? fields[i + 1]! : null,
+          mode:
+            mode === '120000'
+              ? 'symlink'
+              : mode === '160000'
+                ? 'submodule'
+                : mode === '100755'
+                  ? 'executable'
+                  : 'file',
+          modeChanged: oldMode !== newMode && oldMode !== '000000' && newMode !== '000000',
+        });
+        i += renamed ? 3 : 2;
+      }
+      return paths;
+    },
   };
 }

@@ -38,6 +38,7 @@ import { createMementoProjectPrefsStore } from '@core/features/gates/node/rigor/
 import type { GateLaneTarget, NotificationPublisher } from '@core/features/gates/node/runner/ports';
 import type { GatesWireService } from '@core/features/gates/node/wire-controller';
 import { createFactoryLanding } from '@core/features/landing/node/factory-landing';
+import { createLandingSync, type PullRequestReads } from '@core/features/landing/node/landing-sync';
 import type { LandingWireService } from '@core/features/landing/node/wire-controller';
 import { createJobWorktrees } from '@core/features/lanes/node/job-worktrees';
 import type { LaneService } from '@core/features/lanes/node/lane-service';
@@ -110,6 +111,8 @@ export type NinebrainsServicesDependencies = LaneServicesDependencies & {
   notifications: () => NotificationPublisher;
   /** Software factory K-02, late-bound too: the project's GitHub token, the builder PAT. */
   builderToken(projectId: string): Promise<string | null>;
+  /** K-03: synced PR data, read only. */
+  pullRequests: PullRequestReads;
 };
 
 export type NinebrainsServices = {
@@ -397,13 +400,14 @@ export async function createNinebrainsServices(
   };
 
   // Software factory (K-02): squash, scan, push and draft PR after the gates.
+  const landingGit = {
+    dir: join(userDataDir, 'ninebrains', 'landing'),
+    remoteUrlOf: (repo: string) => `https://github.com/${repo}.git`,
+  };
   const landing = gateRoot
     ? createFactoryLanding({
         brain,
-        git: {
-          dir: join(userDataDir, 'ninebrains', 'landing'),
-          remoteUrlOf: (repo) => `https://github.com/${repo}.git`,
-        },
+        git: landingGit,
         workerHead: (worktreePath) => readLaneHead(worktreePath),
         checkout: (repoPath, use, commit) =>
           prepareReviewCheckout({
@@ -429,6 +433,18 @@ export async function createNinebrainsServices(
         heldSecrets: () => encryptedAppSecretsStore.listSecretValues(),
       })
     : undefined;
+
+  // Software factory (K-03): follow the PR until it is merged or closed. Dark with `landing`.
+  if (landing) {
+    const sync = createLandingSync({
+      brain,
+      git: landingGit,
+      builderToken: deps.builderToken,
+      pullRequests: deps.pullRequests,
+      onError,
+    });
+    deps.scope.add(sync.start());
+  }
 
   const gates = createGatesServices({
     factory: landing,
