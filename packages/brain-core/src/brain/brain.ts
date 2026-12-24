@@ -19,6 +19,8 @@ import type {
   RunMode,
   Job,
   JobId,
+  JobLanding,
+  RequeueReason,
 } from '../types';
 import { LANE_STATUSES, PROVIDERS } from '../types';
 import { loadVisibleJob, requireBrain, scopeProject } from './authz';
@@ -114,6 +116,21 @@ export class Brain {
 
   requeueJob(identity: Identity, jobId: JobId): Job {
     return mutate(this.ctx, (tx) => jobs.requeueJob(this.ctx, tx, identity, jobId));
+  }
+
+  updateLanding(identity: Identity, jobId: JobId, landing: JobLanding): Job {
+    return mutate(this.ctx, (tx) => jobs.updateLanding(this.ctx, tx, identity, jobId, landing));
+  }
+
+  requeueFactoryJob(
+    identity: Identity,
+    jobId: JobId,
+    reason: RequeueReason,
+    feedback?: string
+  ): Job {
+    return mutate(this.ctx, (tx) =>
+      jobs.requeueFactoryJob(this.ctx, tx, identity, jobId, reason, feedback)
+    );
   }
 
   compilePlan(identity: Identity, input: PlanInput): CompileResult {
