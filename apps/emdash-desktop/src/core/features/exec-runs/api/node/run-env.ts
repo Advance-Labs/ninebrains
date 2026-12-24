@@ -1,3 +1,4 @@
+import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 /**
  * Child environments for unattended runs and the tests gate.
  *
@@ -14,7 +15,7 @@ import {
   type AgentEnvPlatform,
 } from '@emdash/core/primitives/agent-env/api';
 import { applyGitCredentialsToEnv } from '@emdash/core/primitives/git-credentials/api';
-import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
+import { agentGitHubCliEnv } from './factory-credentials';
 import type { ExecProvider, ProviderAuthEnv } from './types';
 
 type EnvRecord = Readonly<Record<string, string | undefined>>;
@@ -133,7 +134,7 @@ export function buildUnattendedEnv(
   const env = assertNoForbidden(merged, ROUTE_EXEMPT);
   if (!FACTORY_ENABLED) return env;
   // H-05: unattended and reviewer runs get no GitHub credential, from git or from `gh`.
-  return applyGitCredentialsToEnv({ ...env, GH_CONFIG_DIR: '/dev/null' }, { mode: 'none' });
+  return applyGitCredentialsToEnv({ ...env, ...agentGitHubCliEnv(env) }, { mode: 'none' });
 }
 
 /** SEC-20: the tests gate's env. No provider auth, no tokens, no app variables. */

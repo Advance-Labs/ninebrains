@@ -10,6 +10,7 @@
  * - `failIfUnavailable` makes the CLI refuse to run rather than silently run unsandboxed
  *   (documented for the Agent SDK's sandbox object, which is the same settings block).
  */
+import { readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { LaneGitPaths } from './lane-git-paths';
@@ -26,6 +27,8 @@ export interface SandboxSettingsInput {
   siblingWorktrees?: readonly string[];
   claudeConfigDir?: string;
   codexHome?: string;
+  /** The one SSH key to re-open inside the denied `~/.ssh`, with `known_hosts` and `config`. */
+  sshKey?: string;
   egressAllowedDomains?: readonly string[];
   /** Blocked even when allowed or approved at a prompt. Needs `egressAllowedDomains`. */
   egressDeniedDomains?: readonly string[];
@@ -133,6 +136,25 @@ const isInside = (child: string, parent: string): boolean => {
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 };
 
+/**
+ * Read denies for everything in `dir` but `keep`.
+ * ponytail: a file added to `~/.ssh` after launch is denied to Bash but not to the Read tool;
+ * the next launch names it.
+ */
+function otherEntries(dir: string, keep: readonly string[]): string[] {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    return [`Read(/${dir}/**)`];
+  }
+  return entries
+    .map((entry) => ({ path: join(dir, entry.name), isDirectory: entry.isDirectory() }))
+    .filter(({ path }) => !keep.includes(path))
+    .map(({ path, isDirectory }) => (isDirectory ? `Read(/${path}/**)` : `Read(/${path})`));
+}
+
 export function buildClaudeSandboxSettings(input: SandboxSettingsInput): ClaudeSandboxSettings {
   const home = input.homeDir ?? homedir();
   const worktree = resolve(input.worktree);
@@ -149,6 +171,11 @@ export function buildClaudeSandboxSettings(input: SandboxSettingsInput): ClaudeS
   if (clash) throw new Error(`Run directory ${worktree} lies inside a denied path ${clash}`);
 
   const unique = [...new Set(denyRead)];
+  // R4-3: `~/.ssh` stays denied to the sandbox; three files are re-opened, read only.
+  const ssh = join(home, '.ssh');
+  const sshAllow = input.sshKey
+    ? [resolve(input.sshKey), join(ssh, 'known_hosts'), join(ssh, 'config')]
+    : [];
   const gitDeny = input.git ? gitControlPaths(input.git) : [];
   const settings: ClaudeSandboxSettings = {
     sandbox: {
@@ -159,14 +186,18 @@ export function buildClaudeSandboxSettings(input: SandboxSettingsInput): ClaudeS
       autoAllowBashIfSandboxed: input.preset === 'worker',
       filesystem: {
         denyRead: unique,
-        allowRead: [worktree],
+        allowRead: [worktree, ...sshAllow],
         allowWrite: input.preset === 'worker' ? [worktree] : [],
-        denyWrite: [...(input.preset === 'reviewer' ? [worktree] : []), ...gitDeny],
+        denyWrite: [...(input.preset === 'reviewer' ? [worktree] : []), ...sshAllow, ...gitDeny],
       },
     },
     permissions: {
       deny: [
-        ...unique.flatMap((p) => [`Read(/${p}/**)`, `Edit(/${p}/**)`]),
+        ...unique.flatMap((p) => [
+          // A `~/.ssh/**` rule would also block the three files above, so name the others.
+          ...(p === ssh && sshAllow.length > 0 ? otherEntries(ssh, sshAllow) : [`Read(/${p}/**)`]),
+          `Edit(/${p}/**)`,
+        ]),
         // A reviewer may not modify even its own disposable checkout.
         ...(input.preset === 'reviewer' ? [`Edit(/${worktree}/**)`] : []),
         ...gitDeny.flatMap((p) => [`Edit(/${p})`, `Edit(/${p}/**)`]),

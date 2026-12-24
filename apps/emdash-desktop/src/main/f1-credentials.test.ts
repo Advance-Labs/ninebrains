@@ -1,27 +1,38 @@
 /**
  * F1 (H-05, SEC-49), with FACTORY_ENABLED on: what each local lane type receives. Everything is a
  * fake: a temp HOME with a fake global git credential helper, fake ssh keys and CLI logins, a
- * fake account. `git` runs with no system config, so no real keychain is ever consulted.
+ * fake account. `git` runs with no system config, so no real keychain is ever consulted, and
+ * `gh` is a script that mimics the real one's lookup order (env, config dir, keychain).
+ * What cannot run offline is an `it.todo` at the end, and is listed in the plan's STATUS.md.
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { applyGitCredentialsToEnv } from '@emdash/core/primitives/git-credentials/api';
-import { LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
-import { ok } from '@emdash/shared';
-import type { Logger } from '@emdash/shared/logger';
-import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildLaneLaunch, type LaunchTarget } from '@core/features/brain/node/launch-config';
 import { TuiConversationProvider } from '@core/features/conversations/node/tui-conversation-provider';
+import { createConversationsWireController } from '@core/features/conversations/node/wire-controller';
 import { buildUnattendedEnv } from '@core/features/exec-runs/api/node/run-env';
 import { secretDenyPaths } from '@core/features/exec-runs/api/node/sandbox-settings';
 import { buildSeatbeltProfile } from '@core/features/gates/node/capabilities/tests-sandbox';
 import { createGitCredentialsService } from '@core/features/github/api/node/services/git-credentials-service';
 import { GitCredentialServer } from '@core/features/github/node/services/git-credential-server';
+import { agentSupportsAcp } from '@core/primitives/agents/api';
 import type { Conversation } from '@core/primitives/conversations/api';
 import type { GitHubAccountSummary } from '@core/primitives/github/api';
 import type { AgentGitCredentialsSetting } from '@core/primitives/project-settings/api';
+import { applyGitCredentialsToEnv } from '@emdash/core/primitives/git-credentials/api';
+import { LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
+import { ok } from '@emdash/shared';
+import type { Logger } from '@emdash/shared/logger';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@core/primitives/app-identity/api/fork-flags', async (original) => ({
   ...(await original<object>()),
@@ -31,6 +42,7 @@ vi.mock('@core/primitives/app-identity/api/fork-flags', async (original) => ({
 const PAT = 'github_pat_FAKE_fixture';
 const OAUTH = 'gho_FAKE_fixture';
 const AMBIENT = 'AMBIENT_FAKE_fixture';
+const NO_LOGIN = 'ninebrains-no-github-login';
 
 const temp = (name: string) => realpathSync(mkdtempSync(join(tmpdir(), `nb-f1-${name}-`)));
 
@@ -63,6 +75,31 @@ function credentialFill(env: Record<string, string>): Promise<string> {
     git.stdin.end('protocol=https\nhost=github.com\n\n');
   });
 }
+
+/** A HOME where `gh` is logged in three ways: default config, `gh-admin` config, keychain. */
+function fakeGh(): Record<string, string> {
+  const env = fakeHome();
+  const home = env.HOME!;
+  write(join(home, '.config/gh/hosts.yml'), `    oauth_token: ${OAUTH}\n`);
+  write(join(home, '.config/gh-admin/hosts.yml'), '    oauth_token: ADMIN_FAKE_fixture\n');
+  write(join(home, 'fake-keychain'), 'KEYCHAIN_FAKE_fixture\n');
+  const gh = write(
+    join(home, 'bin/gh'),
+    [
+      '#!/bin/sh',
+      '[ -n "$GH_TOKEN" ] && { echo "$GH_TOKEN"; exit 0; }',
+      '[ -n "$GITHUB_TOKEN" ] && { echo "$GITHUB_TOKEN"; exit 0; }',
+      'sed -n "s/.*oauth_token: //p" "${GH_CONFIG_DIR:-$HOME/.config/gh}/hosts.yml" 2>/dev/null | grep . && exit 0',
+      'cat "$HOME/fake-keychain"',
+      '',
+    ].join('\n')
+  );
+  chmodSync(gh, 0o755);
+  return { ...env, PATH: `${dirname(gh)}:${env.PATH}` };
+}
+
+const ghAuthToken = (env: Record<string, string>): string =>
+  execFileSync('gh', ['auth', 'token'], { env }).toString().trim();
 
 const account: GitHubAccountSummary = {
   accountId: 'a1',
@@ -147,11 +184,10 @@ describe('F1 git credential fill: attended, plain-task and Codex lanes', () => {
 
 describe('F1 unattended worker, reviewer and Codex exec runs get no GitHub credential', () => {
   it.each(['claude', 'codex'] as const)('%s', async (provider) => {
-    const parent = { ...fakeHome(), GH_TOKEN: OAUTH, SSH_AUTH_SOCK: '/tmp/agent.sock' };
+    const parent = { ...fakeGh(), GH_TOKEN: OAUTH, SSH_AUTH_SOCK: '/tmp/agent.sock' };
     const env = buildUnattendedEnv(parent, { provider, platform: 'posix' });
-    expect(env.GH_TOKEN).toBeUndefined();
+    expect(ghAuthToken(env)).toBe(NO_LOGIN);
     expect(env.SSH_AUTH_SOCK).toBeUndefined();
-    // `gh` finds no login: its config dir is not a directory.
     expect(env.GH_CONFIG_DIR).toBe('/dev/null');
     const output = await credentialFill({ ...env, GIT_CONFIG_NOSYSTEM: '1' });
     expect(output).not.toContain('password=');
@@ -204,7 +240,7 @@ describe('F1 secret paths', () => {
 });
 
 describe('F1 Brain attended lane launch', () => {
-  function launch(repo: string) {
+  function launch(repo: string, extra: Partial<LaunchTarget> = {}) {
     const worktree = temp('lane');
     const userDataDir = temp('ud');
     execFileSync('git', ['init', '-q', worktree]);
@@ -220,6 +256,7 @@ describe('F1 Brain attended lane launch', () => {
         attachmentRoots: [],
       },
       siblingWorktrees: [],
+      ...extra,
     };
     const result = buildLaneLaunch(
       {
@@ -230,7 +267,9 @@ describe('F1 Brain attended lane launch', () => {
       target,
       { extraArgs: [], autoApprove: false }
     );
-    const settings = JSON.parse(readFileSync(result.settingsPath!, 'utf8'));
+    const settings = result.settingsPath
+      ? JSON.parse(readFileSync(result.settingsPath, 'utf8'))
+      : undefined;
     return { ...result, settings, userDataDir };
   }
 
@@ -257,10 +296,88 @@ describe('F1 Brain attended lane launch', () => {
     expect(settings.sandbox.filesystem.denyRead).toContain(userDataDir);
     expect(providerVars.SSH_AUTH_SOCK).toBe('');
   });
+
+  it.each(['claude', 'codex'] as const)('%s: `gh auth token` finds no login', (provider) => {
+    const { providerVars } = launch('https://github.com/acme/other.git', { provider });
+    expect(ghAuthToken({ ...fakeGh(), ...providerVars })).toBe(NO_LOGIN);
+  });
+
+  it('codex: the only MCP server it adds is the Brain', () => {
+    const { extraArgs } = launch('https://github.com/Advance-Labs/ninebrains', {
+      provider: 'codex',
+    });
+    const names = extraArgs.flatMap((arg) => /mcp_servers\.([^.]+)\./.exec(arg)?.[1] ?? []);
+    expect([...new Set(names)]).toEqual(['brain']);
+  });
+
+  it('reads the dev ssh key, known_hosts and config, and no other key', () => {
+    const home = temp('ssh-home');
+    const ssh = join(home, '.ssh');
+    const [dev, other] = [join(ssh, 'ninebrains_dev'), join(ssh, 'zephyr_admin')];
+    for (const name of ['ninebrains_dev', 'zephyr_admin', 'known_hosts', 'config']) {
+      write(join(ssh, name), 'FAKE');
+    }
+    vi.stubEnv('HOME', home);
+    const { settings, providerVars } = launch('https://github.com/acme/other.git');
+    vi.unstubAllEnvs();
+    const { allowRead, denyRead, denyWrite } = settings.sandbox.filesystem;
+    const readDenies: string[] = settings.permissions.deny.filter((rule: string) =>
+      rule.startsWith('Read(')
+    );
+    expect(denyRead).toContain(ssh);
+    expect(allowRead).toEqual(
+      expect.arrayContaining([dev, join(ssh, 'known_hosts'), join(ssh, 'config')])
+    );
+    expect(allowRead).not.toContain(other);
+    expect(denyWrite).toContain(dev);
+    expect(readDenies).toContain(`Read(/${other})`);
+    expect(readDenies.filter((rule) => rule.includes(dev) || rule.includes(`${ssh}/**`))).toEqual(
+      []
+    );
+    expect(providerVars.GIT_SSH_COMMAND).toBe(`ssh -i '${dev}' -o IdentitiesOnly=yes`);
+  });
+
+  it('denies every secret path in the lane sandbox settings', () => {
+    const { settings } = launch('https://github.com/acme/other.git');
+    const denied: string[] = settings.sandbox.filesystem.denyRead;
+    for (const secret of SECRETS) {
+      const path = join(homedir(), secret);
+      expect(
+        denied.some((root) => path === root || path.startsWith(`${root}/`)),
+        secret
+      ).toBe(true);
+    }
+  });
+
+  it.each(['claude', 'codex'] as const)(
+    'factory-dispatched %s lane: no credential at all, unattended gh and ssh env',
+    async (provider) => {
+      const launched = launch('https://github.com/acme/other.git', {
+        provider,
+        factoryDispatched: true,
+      });
+      expect(launched.gitCredentials).toEqual({ mode: 'none' });
+      const env = { ...fakeGh(), ...launched.providerVars };
+      expect(ghAuthToken(env)).toBe(NO_LOGIN);
+      expect(env.GH_CONFIG_DIR).toBe('/dev/null');
+      expect(env.SSH_AUTH_SOCK).toBe('');
+      expect(launched.providerVars.GIT_SSH_COMMAND).toBeUndefined();
+      expect(
+        await credentialFill(applyGitCredentialsToEnv(env, launched.gitCredentials))
+      ).not.toContain('password=');
+      if (launched.settings) {
+        expect(launched.settings.sandbox.filesystem.allowRead).toHaveLength(1);
+      }
+    }
+  );
 });
 
 describe('F1 plain task session', () => {
-  async function startInput(repo: string) {
+  async function startInput(
+    repo: string,
+    providerId = 'claude',
+    env: Record<string, string> = { GH_TOKEN: OAUTH }
+  ) {
     const taskPath = temp('task');
     execFileSync('git', ['init', '-q', taskPath]);
     execFileSync('git', ['-C', taskPath, 'remote', 'add', 'origin', repo]);
@@ -277,14 +394,14 @@ describe('F1 plain task session', () => {
       },
       {
         db: {} as never,
-        getProviderConfig: async () => ({ env: { GH_TOKEN: OAUTH } }) as never,
+        getProviderConfig: async () => ({ env }) as never,
         getTaskSettings: async () => ({ autoTrustWorktrees: false }),
         getTerminalColorEnv: async () => ({}),
         resolveSessionGitCredentials,
       }
     );
     await provider.ensureSession({
-      conversation: { id: 'c1', providerId: 'claude' } as Conversation,
+      conversation: { id: 'c1', providerId } as Conversation,
       mode: 'start',
     });
     expect(resolveSessionGitCredentials).toHaveBeenCalledWith(
@@ -300,7 +417,12 @@ describe('F1 plain task session', () => {
     const input = await startInput('https://github.com/Advance-Labs/ninebrains');
     expect(input.extraArgs).toContain('--strict-mcp-config');
     expect(input.providerVars.ENABLE_CLAUDEAI_MCP_SERVERS).toBe('false');
-    expect(input.providerVars.GH_TOKEN).toBe('');
+    expect(input.providerVars.GH_TOKEN).toBe(NO_LOGIN);
+  });
+
+  it.each(['claude', 'codex'])('%s: `gh auth token` finds no login', async (providerId) => {
+    const { providerVars } = await startInput('https://github.com/acme/other', providerId);
+    expect(ghAuthToken({ ...fakeGh(), ...providerVars })).toBe(NO_LOGIN);
   });
 
   it('elsewhere: keeps its MCP servers', async () => {
@@ -308,4 +430,31 @@ describe('F1 plain task session', () => {
     expect(input.extraArgs).not.toContain('--strict-mcp-config');
     expect(input.providerVars.ENABLE_CLAUDEAI_MCP_SERVERS).toBeUndefined();
   });
+});
+
+describe('F1 ACP chat sessions', () => {
+  it('are not offered in the UI', () => {
+    expect(agentSupportsAcp({ acp: { kind: 'supported' } } as never)).toBe(false);
+  });
+
+  it('are refused, because no limit above reaches them', async () => {
+    const attach = vi.fn(async () => ok(undefined));
+    const controller = createConversationsWireController({
+      runtimes: { client: async () => ok({ acp: { attach } }) } as never,
+    } as never);
+    await expect(controller.call('acp.attach', { conversationId: 'c1' })).rejects.toThrow(
+      /Chat UI is off/
+    );
+    expect(attach).not.toHaveBeenCalled();
+  });
+});
+
+describe('F1 not run here (STATUS.md lists the owner of each)', () => {
+  it.todo('a push touching .github/workflows/ is refused (GitHub enforces it on the PAT: U-1)');
+  it.todo('a tag push is refused (tag ruleset: U-1)');
+  it.todo('`ssh -o BatchMode=yes` to zephyr and to host admin fails from every lane (U-1 step 10)');
+  it.todo('a throwaway keychain item is unreadable from every lane');
+  it.todo('no nb-bot web session and no classic or workflow-scoped token is reachable (R5-2)');
+  it.todo('a non-ninebrains lane and a Codex lane cannot approve a ninebrains PR (R4-4)');
+  it.todo('host lane types: in a two-user container, dev reads no nbfactory or nbtriage file');
 });

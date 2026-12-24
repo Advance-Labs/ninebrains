@@ -4,23 +4,41 @@
  * cooperating CLI. The boundary against a hostile one is the sandbox and U-1.
  */
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { resolveLaneGitPaths } from './lane-git-paths';
 
 /** Only fine-grained PATs reach an agent: not the app's OAuth token, not a classic one. */
 export const isFineGrainedPat = (token: string): boolean => token.startsWith('github_pat_');
 
-/** Blanks every broader GitHub token the launch env would otherwise inherit. */
-export function blankBroadGitHubTokens(
+/** What `gh` sees instead of a login: a token that authenticates nobody. */
+export const NO_GITHUB_LOGIN = 'ninebrains-no-github-login';
+
+/**
+ * The env that leaves `gh` with the session's fine-grained PAT or nothing. An empty config dir is
+ * not enough, because `gh` also reads the OS keychain; only a non-empty `GH_TOKEN` outranks it.
+ */
+export function agentGitHubCliEnv(
   env: Readonly<Record<string, string | undefined>>
 ): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const key of ['GH_TOKEN', 'GITHUB_TOKEN']) {
-    const value = env[key];
-    if (value && !isFineGrainedPat(value)) out[key] = '';
-  }
-  return out;
+  const pat = [env.GH_TOKEN, env.GITHUB_TOKEN].find((token) => token && isFineGrainedPat(token));
+  return {
+    GH_CONFIG_DIR: '/dev/null',
+    GH_TOKEN: pat ?? NO_GITHUB_LOGIN,
+    ...(env.GITHUB_TOKEN && !isFineGrainedPat(env.GITHUB_TOKEN) ? { GITHUB_TOKEN: '' } : {}),
+  };
 }
+
+/**
+ * The one SSH key a sandboxed lane may read (R4-3). `NINEBRAINS_DEV_SSH_KEY` in the app's env
+ * names another file. Missing file: the lane has no SSH identity.
+ */
+export const devSshKeyPath = (): string =>
+  process.env.NINEBRAINS_DEV_SSH_KEY || join(homedir(), '.ssh', 'ninebrains_dev');
+
+/** `GIT_SSH_COMMAND` for that key, and only that key. */
+export const devGitSshCommand = (key: string): string =>
+  `ssh -i '${key.replaceAll("'", `'\\''`)}' -o IdentitiesOnly=yes`;
 
 const NINEBRAINS_REMOTE = /github\.com[:/]+advance-labs\/ninebrains(\.git)?\/?\s*$/im;
 

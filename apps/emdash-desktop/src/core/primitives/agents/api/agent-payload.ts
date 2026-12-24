@@ -1,6 +1,7 @@
+import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
+import type { ProviderCustomConfig } from '@core/primitives/app-settings/api';
 import type { HostDependencyError } from '@emdash/core/primitives/host-dependencies/api';
 import type { PluginIconAsset } from '@emdash/shared/plugins';
-import type { ProviderCustomConfig } from '@core/primitives/app-settings/api';
 
 // ---------------------------------------------------------------------------
 // Install methods — mirrors INSTALL_METHODS in @emdash/core/services/host-dependencies/api/capability.ts
@@ -211,7 +212,8 @@ export type AgentCapabilities = {
 };
 
 export function agentSupportsAcp(capabilities: AgentCapabilities | undefined | null): boolean {
-  return capabilities?.acp.kind === 'supported';
+  // Ninebrains: H-05. Chat UI sessions are refused while the factory is on.
+  return !FACTORY_ENABLED && capabilities?.acp.kind === 'supported';
 }
 
 export function agentSupportsInitialPromptDelivery(

@@ -1,7 +1,3 @@
-import type { GitCredentialsSessionSpec } from '@emdash/core/primitives/git-credentials/api';
-import type { HostRef } from '@emdash/core/primitives/host/api';
-import type { TuiAgentStartInput } from '@emdash/core/runtimes/tui-agents/api';
-import { and, eq } from 'drizzle-orm';
 import { conversationRegistryTable as conversations } from '@core/features/conversations/api/node/registry';
 import type {
   ConversationProvider,
@@ -10,7 +6,7 @@ import type {
 } from '@core/features/conversations/api/node/types';
 import { pluginSkipArgs } from '@core/features/conversations/api/plugin-skip';
 import {
-  blankBroadGitHubTokens,
+  agentGitHubCliEnv,
   isNinebrainsRepo,
 } from '@core/features/exec-runs/api/node/factory-credentials';
 import type { TaskSessionLaunchContextSource } from '@core/features/tasks/api/node/task-session-launch-context';
@@ -20,6 +16,10 @@ import type { Conversation } from '@core/primitives/conversations/api';
 import { makePtySessionId } from '@core/primitives/pty/api';
 import type { AppDb } from '@core/services/app-db/node/db';
 import type { TuiAgentsRuntimeClient } from '@core/services/runtime-broker/api/clients';
+import type { GitCredentialsSessionSpec } from '@emdash/core/primitives/git-credentials/api';
+import type { HostRef } from '@emdash/core/primitives/host/api';
+import type { TuiAgentStartInput } from '@emdash/core/runtimes/tui-agents/api';
+import { and, eq } from 'drizzle-orm';
 
 const DEFAULT_COLS = 80;
 const DEFAULT_ROWS = 24;
@@ -65,7 +65,13 @@ export type TuiConversationProviderDependencies = {
   resolveLaneLaunch?(
     conversationId: string,
     upstream: { extraArgs: readonly string[]; autoApprove: boolean; cwd: string }
-  ): { extraArgs: string[]; providerVars: Record<string, string> } | undefined;
+  ):
+    | {
+        extraArgs: string[];
+        providerVars: Record<string, string>;
+        gitCredentials?: GitCredentialsSessionSpec;
+      }
+    | undefined;
 };
 
 function parseExtraArgs(value: string | undefined): string[] {
@@ -211,10 +217,10 @@ export class TuiConversationProvider implements ConversationProvider {
       ],
       providerVars: {
         ...providerVars,
-        ...(FACTORY_ENABLED ? blankBroadGitHubTokens({ ...process.env, ...providerVars }) : {}),
+        ...(FACTORY_ENABLED ? agentGitHubCliEnv({ ...process.env, ...providerVars }) : {}),
         ...(noMcp ? { ENABLE_CLAUDEAI_MCP_SERVERS: 'false' } : {}),
       },
-      gitCredentials,
+      gitCredentials: laneLaunch?.gitCredentials ?? gitCredentials,
       cols: initialSize.cols,
       rows: initialSize.rows,
       shellSetup: launchContext.data.shellSetup,
