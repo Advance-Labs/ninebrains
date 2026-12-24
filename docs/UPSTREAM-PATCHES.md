@@ -1843,3 +1843,12 @@ only the workspace server passes.
 | `apps/emdash-desktop/src/main/core/runtime/session-intent-stores.ts` | `tuiAgentsHookEndpoint` path in `userData` | Where the desktop keeps the endpoint |
 | `apps/emdash-desktop/src/main/gateway/desktop-workers.ts` | Passes that path to the TUI worker | Turns the persistence on for the desktop |
 | `apps/workspace-server/src/gateway/workspace-workers.ts` | Passes its existing endpoint file as `hookEndpointFilePath` | Follows the field's move; behaviour unchanged |
+
+## 127. Software factory build plan (`ninebrains/next-steps-gv5ga`)
+
+Docs only. Adds the multi-lane plan under `agents/plans/software-factory/` and lists it in the agent
+docs map.
+
+| File | Change | Why |
+|---|---|---|
+| `agents/README.md` | Adds the `software-factory/` plan to the `plans/` list | The docs map must list every plan |
