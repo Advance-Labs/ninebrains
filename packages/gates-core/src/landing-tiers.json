@@ -97,7 +97,22 @@
     "apps/emdash-desktop/src/core/features/account/**",
     "apps/emdash-desktop/src/core/features/integrations/node/integration-credential-store*",
     "apps/emdash-desktop/src/core/services/provider-accounts/**",
-    "apps/emdash-desktop/src/core/features/packs/node/secrets.ts"
+    "apps/emdash-desktop/src/core/features/packs/node/secrets.ts",
+    "apps/emdash-desktop/src/core/primitives/project-settings/**",
+    "apps/emdash-desktop/src/core/features/projects/node/settings/**",
+    "apps/emdash-desktop/src/core/features/projects/api/node/settings/**",
+    "packages/plugins/src/agents/**",
+    "packages/core/src/services/agent-plugins/**",
+    "packages/core/src/runtimes/scripts/**",
+    "packages/core/src/runtimes/git/**",
+    "packages/core/src/runtimes/agent-config/**",
+    "packages/core/src/runtimes/workspace-registry/**",
+    "packages/core/src/runtimes/automations/**",
+    "apps/emdash-desktop/src/core/services/hosts/**",
+    "apps/workspace-server/src/wire/**",
+    "apps/workspace-server/src/api/**",
+    "apps/workspace-server/src/runtime/**",
+    "packages/core/src/workspace-server/**"
   ],
   "protectedPatterns": [
     "packages/brain-core/**",

@@ -1611,5 +1611,185 @@
         "modeChanged": false
       }
     ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/primitives/project-settings/api/effective-settings.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/primitives/project-settings/api/effective-settings.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/features/projects/node/settings/providers/db-project-settings-provider.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/projects/node/settings/providers/db-project-settings-provider.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/features/projects/api/node/settings/effective-settings.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/projects/api/node/settings/effective-settings.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/plugins/src/agents/impl/claude/index.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/plugins/src/agents/impl/claude/index.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/services/agent-plugins/host.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/services/agent-plugins/host.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/runtimes/scripts/node/runtime.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/runtimes/scripts/node/runtime.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/runtimes/git/node/exec/git-exec.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/runtimes/git/node/exec/git-exec.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/runtimes/agent-config/node/runtime/install.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/runtimes/agent-config/node/runtime/install.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/runtimes/workspace-registry/node/runtime.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/runtimes/workspace-registry/node/runtime.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/runtimes/automations/node/runtime.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/runtimes/automations/node/runtime.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/services/hosts/node/workspace-server/provision/installer.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/services/hosts/node/workspace-server/provision/installer.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/workspace-server/src/wire/serve-socket.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/workspace-server/src/wire/serve-socket.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/workspace-server/src/api/worktree-guard.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/workspace-server/src/api/worktree-guard.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/workspace-server/src/runtime/x.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/workspace-server/src/runtime/x.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/workspace-server/x.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/workspace-server/x.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
   }
 ]

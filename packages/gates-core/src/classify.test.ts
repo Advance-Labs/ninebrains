@@ -63,6 +63,7 @@ const OWNED = [
   `${C}/primitives/agent-env/`,
   `${F}/github/`,
   `${F}/gates/`,
+  `${DS}/core/primitives/project-settings/api/effective-settings.ts`,
   `${D}/electron-builder.config.ts`,
   `${DS}/main/`,
   'packages/gates-core/src/',
@@ -94,6 +95,27 @@ describe('lane-owned and security paths are never low', () => {
     for (const probe of probes) {
       expect(classify([file(probe)], landingTiers), probe).not.toBe('low');
     }
+  });
+});
+
+describe('security trees outside lane ownership are never low', () => {
+  it.each([
+    'apps/emdash-desktop/src/core/features/projects/node/settings/providers/db-project-settings-provider.ts',
+    'apps/emdash-desktop/src/core/features/projects/api/node/settings/effective-settings.ts',
+    'packages/plugins/src/agents/impl/claude/index.ts',
+    'packages/core/src/services/agent-plugins/host.ts',
+    'packages/core/src/runtimes/scripts/node/runtime.ts',
+    'packages/core/src/runtimes/git/node/exec/git-exec.ts',
+    'packages/core/src/runtimes/agent-config/node/runtime/install.ts',
+    'packages/core/src/runtimes/workspace-registry/node/runtime.ts',
+    'packages/core/src/runtimes/automations/node/runtime.ts',
+    'apps/emdash-desktop/src/core/services/hosts/node/workspace-server/provision/installer.ts',
+    'apps/workspace-server/src/wire/serve-socket.ts',
+    'apps/workspace-server/src/api/worktree-guard.ts',
+    'apps/workspace-server/src/runtime/x.ts',
+    'packages/core/src/workspace-server/x.ts',
+  ])('%s', (path) => {
+    expect(classify([file(path)], landingTiers)).toBe('human_only');
   });
 });
 
