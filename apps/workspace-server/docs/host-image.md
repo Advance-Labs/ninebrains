@@ -45,6 +45,10 @@ root-owned `current` link: the server, `tools/node`, `tools/bin/claude`, `tools/
 phone app when `build.sh --mobile <dir>` was given. Factory and triage state and the audit log are
 on the state disk. Without that disk the factory, triage and tailnet-status units do not start.
 
+The factory appends its audit lines to `/var/log/ninebrains-audit/audit.log`, named by
+`EMDASH_WS_AUDIT_LOG_PATH` in `/etc/ninebrains/factory.env`. Root owns the file and it is
+`chattr +a`; the factory never creates it and does not start without it.
+
 ## Boot test
 
 ```sh
@@ -70,15 +74,16 @@ kernel panics now and then under multi-threaded emulation; run it again.
 
 ### Last full run
 
-2026-12-24, at `2a420d978`, in the image above on an arm64 Mac (emulated, about 30 minutes): the
-schema check, first boot, reboot and the boot without the state disk all passed. Server artifact
-`0.1.6-o01.2` (`pnpm run package --target linux-x64`), SHA-256
-`c69ca5ce3cb50aad97babf85098a898b02c07dc88da35a46f40afb518205eca3`. What `build.sh` wrote, with
-throwaway keys (the hashes differ on every build):
+2026-12-24, at `0cdc9174f`, in the image above on an arm64 Mac (emulated, 12 minutes): the schema
+check, first boot, reboot and the boot without the state disk all passed. The server artifact
+`0.1.6-o01.3`, SHA-256 `99dd7890751b1210732f281cea3a42a1414bf6fe5160287277f9f940d5afcb05`, was built
+from this branch merged with `sf/e-01` (`c85ae0f1a`), so the factory was the one that opens
+`EMDASH_WS_AUDIT_LOG_PATH`. Its Linux `node_modules` were taken from `0.1.6-o01.2`. What `build.sh`
+wrote, with throwaway keys (the hashes differ on every build):
 
-| File                              |         Bytes | SHA-256                                                            |
-| --------------------------------- | ------------: | ------------------------------------------------------------------ |
-| `nb-host-0.1.6-o01.2.vdi`         | 1,896,645,120 | `f424670c2269ad38c6d2e56918af748aa5fb668d2e1fcbde5aa354e7e3b68d67` |
-| `nb-host-state-0.1.6-o01.2.vdi`   |    13,648,384 | `d009d3e97bc446dddcd652b2f696611e44e2aeead5ca678755f9a6ab123d6e12` |
-| `seed.iso`                        |   547,647,488 | `adec2bfd77827da5777a2762eac7d592354e235e648df1ff30d8dd66dfb276aa` |
-| `SHA256SUMS`                      |           261 | `7c53ceec9c932ec995f60ab94f9efdf5f50037a58f1b8caf7314ab286747f129` |
+| File                            |         Bytes | SHA-256                                                            |
+| ------------------------------- | ------------: | ------------------------------------------------------------------ |
+| `nb-host-0.1.6-o01.3.vdi`       | 1,896,645,120 | `7063b09863d3f17fbbb1385c300b9e068cf7268a56fbf809e6637a00ac5dc346` |
+| `nb-host-state-0.1.6-o01.3.vdi` |    13,648,384 | `94c1e82cf47cc359a74583e6eb9989f4dc9832abf779ffe8c552d240c760ef73` |
+| `seed.iso`                      |   547,651,584 | `7f2a06c05eb85e9d8714b278f4fd86c31761c2c920b290af3aabcce413d0ed5e` |
+| `SHA256SUMS`                    |           261 | `78919adcb7a81e70190a063facc4aef9e4e390bb5407d0f57db22dccd13d5a1c` |
