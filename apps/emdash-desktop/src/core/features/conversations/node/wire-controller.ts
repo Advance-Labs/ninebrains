@@ -1,3 +1,15 @@
+import {
+  LOCAL_HOST_REF,
+  parseHostRef,
+  type HostRef,
+  type SerializedHostRef,
+} from '@emdash/core/primitives/host/api';
+import { acpErr } from '@emdash/core/runtimes/acp/api/client';
+import { err, ok, toSerializedError, type Result } from '@emdash/shared';
+import type { Logger } from '@emdash/shared/logger';
+import type { LiveSource } from '@emdash/wire/rpc';
+import { createController, type CallMeta, type Controller } from '@emdash/wire/rpc';
+import { and, eq } from 'drizzle-orm';
 import { conversationRegistryTable as conversations } from '@core/features/conversations/api/node/registry';
 import { createConversationOperations } from '@core/features/conversations/node/controller';
 import type { CompensationRunner } from '@core/features/conversations/node/createConversation';
@@ -19,18 +31,6 @@ import type { TelemetryService } from '@core/primitives/telemetry/api/telemetry'
 import type { AppDb } from '@core/services/app-db/node/db';
 import { tasks } from '@core/services/app-db/node/schema';
 import { forwardLiveModel } from '@core/services/runtime-clients/node/forward-live-model';
-import {
-  LOCAL_HOST_REF,
-  parseHostRef,
-  type HostRef,
-  type SerializedHostRef,
-} from '@emdash/core/primitives/host/api';
-import { acpErr } from '@emdash/core/runtimes/acp/api/client';
-import { err, ok, toSerializedError, type Result } from '@emdash/shared';
-import type { Logger } from '@emdash/shared/logger';
-import type { LiveSource } from '@emdash/wire/rpc';
-import { createController, type CallMeta, type Controller } from '@emdash/wire/rpc';
-import { and, eq } from 'drizzle-orm';
 import { conversationsContract } from '../api';
 import {
   throwConversationsRuntimeResolveError,
@@ -182,7 +182,7 @@ export function createConversationsWireController(
     acp: {
       attach: async ({ conversationId }, meta) => {
         // Ninebrains: H-05. No credential, token or MCP limit reaches an ACP session, so with
-        // the factory on none starts. This is the only place one is started.
+        // the factory on none starts here. The other starter, the automations runtime, is off too.
         if (FACTORY_ENABLED) throw new Error('Chat UI is off while the factory is enabled');
         const runtimeTarget = await target(conversationId);
         const input = runtimeTarget.acpInput;

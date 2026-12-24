@@ -1,3 +1,7 @@
+import type { GitCredentialsSessionSpec } from '@emdash/core/primitives/git-credentials/api';
+import type { HostRef } from '@emdash/core/primitives/host/api';
+import type { TuiAgentStartInput } from '@emdash/core/runtimes/tui-agents/api';
+import { and, eq } from 'drizzle-orm';
 import { conversationRegistryTable as conversations } from '@core/features/conversations/api/node/registry';
 import type {
   ConversationProvider,
@@ -16,10 +20,6 @@ import type { Conversation } from '@core/primitives/conversations/api';
 import { makePtySessionId } from '@core/primitives/pty/api';
 import type { AppDb } from '@core/services/app-db/node/db';
 import type { TuiAgentsRuntimeClient } from '@core/services/runtime-broker/api/clients';
-import type { GitCredentialsSessionSpec } from '@emdash/core/primitives/git-credentials/api';
-import type { HostRef } from '@emdash/core/primitives/host/api';
-import type { TuiAgentStartInput } from '@emdash/core/runtimes/tui-agents/api';
-import { and, eq } from 'drizzle-orm';
 
 const DEFAULT_COLS = 80;
 const DEFAULT_ROWS = 24;
@@ -164,7 +164,9 @@ export class TuiConversationProvider implements ConversationProvider {
         this.dependencies.resolveSessionGitCredentials({
           projectId: this.projectId,
           host: this.host,
-          ...(FACTORY_ENABLED ? { agent: true } : {}),
+          // Ninebrains: H-05, recorded on the channel even with the factory off, because tmux
+          // sessions outlive the release that turns it on.
+          agent: true,
         }),
       ]);
     if (!launchContext.success) {
@@ -217,7 +219,7 @@ export class TuiConversationProvider implements ConversationProvider {
       ],
       providerVars: {
         ...providerVars,
-        ...(FACTORY_ENABLED ? agentGitHubCliEnv({ ...process.env, ...providerVars }) : {}),
+        ...(FACTORY_ENABLED ? agentGitHubCliEnv(providerVars) : {}),
         ...(noMcp ? { ENABLE_CLAUDEAI_MCP_SERVERS: 'false' } : {}),
       },
       gitCredentials: laneLaunch?.gitCredentials ?? gitCredentials,

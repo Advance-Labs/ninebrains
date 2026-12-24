@@ -31,8 +31,8 @@ import { normalizeRepositoryHost, parseRepositoryRef } from '@core/primitives/re
 
 /** What a minted session authenticates as; resolution happens per request. */
 export type GitCredentialSessionTarget =
-  | { kind: 'project'; projectId: string }
-  | { kind: 'host'; host: string };
+  /** Ninebrains: H-05, `agent` is false only for a session known not to be an agent's. */
+  { kind: 'project'; projectId: string; agent?: boolean } | { kind: 'host'; host: string };
 
 export type GitCredentialChannelServer = {
   /**
@@ -122,7 +122,7 @@ export function createGitCredentialsService(
       const account = await resolveEffectiveAccount(projectId);
       if (!account) return strict ? { mode: 'none' } : undefined;
       const channel = await deps.channels.mintSession(
-        { kind: 'project', projectId },
+        { kind: 'project', projectId, agent: agent === true },
         { durable: true }
       );
       return {

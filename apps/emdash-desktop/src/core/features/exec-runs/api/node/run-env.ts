@@ -1,4 +1,3 @@
-import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 /**
  * Child environments for unattended runs and the tests gate.
  *
@@ -15,6 +14,7 @@ import {
   type AgentEnvPlatform,
 } from '@emdash/core/primitives/agent-env/api';
 import { applyGitCredentialsToEnv } from '@emdash/core/primitives/git-credentials/api';
+import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import { agentGitHubCliEnv } from './factory-credentials';
 import type { ExecProvider, ProviderAuthEnv } from './types';
 

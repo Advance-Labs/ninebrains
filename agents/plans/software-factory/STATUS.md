@@ -57,6 +57,10 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
 
 ## Known limits
 
+- H-05, automations are off while the factory is on. A deployment already stored on a remote host
+  before the flag flip keeps its schedule there until it is saved again.
+- H-05, a tmux agent session gets the `gh` limits through `new-session -e`, so a configured PAT shows
+  briefly in the tmux client's argv. It needs tmux 3.2 or later; older tmux fails to start the session.
 - On best-effort hosts (macOS launchd, WSL) the factory runs as the same user as the agents (SEC-55
   holds only on the reference VM image).
 - Synced passkeys: any of Lucas's Apple devices signed in to the same iCloud Keychain can approve.

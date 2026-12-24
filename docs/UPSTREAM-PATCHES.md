@@ -1920,8 +1920,15 @@ All of it is off unless `FACTORY_ENABLED` is on (SEC-49), except the longer secr
 
 | File | Change |
 |---|---|
-| `src/core/features/github/node/services/git-credential-server.ts` | A PTY session's channel is served only a fine-grained PAT. The app's own git operations are unchanged. |
+| `src/core/features/github/node/services/git-credential-server.ts` | An agent session's channel is served only a fine-grained PAT. The user's terminals and the app's own git operations are unchanged. |
 | `src/core/features/github/api/node/services/git-credentials-service.ts` | `resolveSessionSpec` takes `agent`; an agent session with no account, or on "system", gets credential helpers scrubbed. |
-| `src/core/features/conversations/node/tui-conversation-provider.ts` | Asks as an agent; gives the session `gh` with the fine-grained PAT or no login (`GH_CONFIG_DIR=/dev/null`, placeholder `GH_TOKEN`); lets a lane launch replace the git credential spec; and starts a plain Claude task in ninebrains with no MCP servers or claude.ai connectors. |
+| `src/core/features/conversations/node/tui-conversation-provider.ts` | Asks as an agent; gives the session `gh` with the fine-grained PAT or no login (an empty `GH_CONFIG_DIR`, placeholder `GH_TOKEN`); lets a lane launch replace the git credential spec; and starts a plain Claude task in ninebrains with no MCP servers or claude.ai connectors. |
+| `src/core/features/automations/node/deployment-builder.ts` | Automations deploy disabled. |
+| `src/main/gateway/desktop-workers.ts` | Starts the local automations runtime with `sessionsOff`. |
+| `packages/core/src/runtimes/automations/node/{runtime,component,worker-spec}.ts` | `sessionsOff`: deployments are stored, nothing runs. |
+| `packages/core/src/services/pty/api/tmux-commands.ts` | A session the app marks carries the `gh`, SSH and connector limits into tmux, with no `-e`-less fallback. |
+| `src/core/features/github/api/node/services/git-credentials-service.test.ts` | Expects the `agent` mark on the session target. |
+| `packages/core/src/runtimes/automations/node/runtime.test.ts` | `sessionsOff` case. |
+| `packages/core/src/services/pty/api/tmux.test.ts` | Forwarded-limits case. |
 | `src/core/features/conversations/node/wire-controller.ts` | `acp.attach` is refused. |
 | `src/core/primitives/agents/api/agent-payload.ts` | `agentSupportsAcp` is false, so the UI offers no Chat UI. |

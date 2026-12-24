@@ -3,7 +3,7 @@
  * `FACTORY_ENABLED`; with it off, nothing here runs. These are env and config limits on a
  * cooperating CLI. The boundary against a hostile one is the sandbox and U-1.
  */
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { resolveLaneGitPaths } from './lane-git-paths';
@@ -15,17 +15,35 @@ export const isFineGrainedPat = (token: string): boolean => token.startsWith('gi
 export const NO_GITHUB_LOGIN = 'ninebrains-no-github-login';
 
 /**
- * The env that leaves `gh` with the session's fine-grained PAT or nothing. An empty config dir is
- * not enough, because `gh` also reads the OS keychain; only a non-empty `GH_TOKEN` outranks it.
+ * An empty `gh` config dir. It must be a real directory: with a `/dev/null` there, `gh` fails on
+ * every command. Outside userData, which lanes cannot read.
+ */
+function emptyGhConfigDir(): string {
+  const dir = join(homedir(), '.ninebrains', 'gh-none');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeFileSync(join(dir, 'hosts.yml'), '');
+  return dir;
+}
+
+/**
+ * The env that leaves `gh` with the session's fine-grained PAT or nothing. Pass the session's own
+ * vars, never the app's `process.env`: an ambient PAT may hold admin or workflow rights. An empty
+ * config dir is not enough, because `gh` also reads the OS keychain; only a non-empty `GH_TOKEN`
+ * outranks it.
  */
 export function agentGitHubCliEnv(
-  env: Readonly<Record<string, string | undefined>>
+  sessionVars: Readonly<Record<string, string | undefined>>
 ): Record<string, string> {
-  const pat = [env.GH_TOKEN, env.GITHUB_TOKEN].find((token) => token && isFineGrainedPat(token));
+  const own = (token: string | undefined) => (token && isFineGrainedPat(token) ? token : undefined);
+  const githubToken = own(sessionVars.GITHUB_TOKEN);
   return {
-    GH_CONFIG_DIR: '/dev/null',
-    GH_TOKEN: pat ?? NO_GITHUB_LOGIN,
-    ...(env.GITHUB_TOKEN && !isFineGrainedPat(env.GITHUB_TOKEN) ? { GITHUB_TOKEN: '' } : {}),
+    GH_CONFIG_DIR: emptyGhConfigDir(),
+    GH_TOKEN: own(sessionVars.GH_TOKEN) ?? githubToken ?? NO_GITHUB_LOGIN,
+    // Always set: the PTY env allowlist would otherwise carry the desktop's own.
+    GITHUB_TOKEN: githubToken ?? '',
+    // Tells tmux to carry these limits into a new session (`tmux-commands.ts`). A PAT then shows,
+    // briefly, in the tmux client's argv.
+    NB_TMUX_FORWARD_AGENT_ENV: '1',
   };
 }
 

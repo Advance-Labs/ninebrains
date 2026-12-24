@@ -1,4 +1,6 @@
 import { join } from 'node:path';
+import { formatCommandLine } from '@emdash/core/primitives/exec/api';
+import { brainHandshakePath, type BrainGrant } from '@ninebrains/brain-core';
 import { assertSafeArgv } from '@core/features/exec-runs/api/node/argv-guard';
 import {
   ATTENDED_EGRESS_ALLOWED,
@@ -23,8 +25,6 @@ import {
 } from '@core/features/routing/api/node/launch-env';
 import { managedGatewaySettings } from '@core/features/routing/api/node/managed-settings';
 import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
-import { formatCommandLine } from '@emdash/core/primitives/exec/api';
-import { brainHandshakePath, type BrainGrant } from '@ninebrains/brain-core';
 import type { BrainEndpoint } from './endpoint';
 import { buildLaneStatusHooks } from './hook-settings';
 import { launchDir, ninebrainsDataDir, writePrivateFileSync } from './lane-files';
@@ -274,8 +274,7 @@ export function buildLaneLaunch(
     ? {
         ...route.env,
         // A dispatched lane keeps no token at all, fine-grained or not.
-        ...agentGitHubCliEnv(dispatched ? {} : { ...process.env, ...route.env }),
-        ...(dispatched ? { GITHUB_TOKEN: '' } : {}),
+        ...agentGitHubCliEnv(dispatched ? {} : route.env),
         // No agent holding every key; git over SSH gets the dev key and nothing else.
         SSH_AUTH_SOCK: '',
         // A Codex lane has no sandbox, but the same key choice applies to its git.

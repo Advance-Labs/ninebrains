@@ -1,7 +1,7 @@
-import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
-import type { ProviderCustomConfig } from '@core/primitives/app-settings/api';
 import type { HostDependencyError } from '@emdash/core/primitives/host-dependencies/api';
 import type { PluginIconAsset } from '@emdash/shared/plugins';
+import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
+import type { ProviderCustomConfig } from '@core/primitives/app-settings/api';
 
 // ---------------------------------------------------------------------------
 // Install methods — mirrors INSTALL_METHODS in @emdash/core/services/host-dependencies/api/capability.ts
