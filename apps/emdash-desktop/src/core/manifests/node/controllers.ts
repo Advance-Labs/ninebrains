@@ -30,6 +30,8 @@ import {
 } from '@core/features/dev-perf/node/wire-controller';
 import type { EditorBufferService } from '@core/features/editor/node/editor-buffer-service';
 import { createEditorWireController } from '@core/features/editor/node/wire-controller';
+import type { LocalSignalsService } from '@core/features/escalations/node/local-signals-service';
+import { createEscalationsWireController } from '@core/features/escalations/node/wire-controller';
 import { createFilesWireController } from '@core/features/files/node/wire-controller';
 import {
   createGatesWireController,
@@ -204,6 +206,8 @@ export type DesktopControllerContext = {
   readonly routing?: RoutingService;
   /** Ninebrains factory landing status. Absent until boot wiring passes one. */
   readonly landing?: LandingWireService;
+  /** Ninebrains local needs-you signals (E-05). Present only with Mission Control on. */
+  readonly localSignals?: LocalSignalsService;
 };
 
 type DesktopDomain = Extract<keyof typeof desktopDomainContracts, string>;
@@ -530,6 +534,14 @@ export const desktopNodeControllers = {
   },
   landing: {
     create: ({ landing }) => createLandingWireController(landing ?? unavailableLandingWireService),
+  },
+  escalations: {
+    create: ({ localSignals, scope }) =>
+      controllerFromImpl(
+        desktopDomainContracts.escalations,
+        createEscalationsWireController(localSignals),
+        scope
+      ),
   },
 } satisfies {
   readonly [Domain in DesktopDomain]: DesktopNodeControllerContribution;

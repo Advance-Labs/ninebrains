@@ -1,0 +1,76 @@
+/** Desktop wiring for the E-05 local signals (features/escalations). Mission Control only. */
+import type { Scope } from '@emdash/shared/concurrency';
+import { and, eq, inArray, isNull, or } from 'drizzle-orm';
+import { powerMonitor } from 'electron';
+import { createLiveChildProbe } from '@core/features/escalations/node/live-child';
+import { LocalSignalsService } from '@core/features/escalations/node/local-signals-service';
+import type { AppDb } from '@core/services/app-db/node/db';
+import { conversations, tasks } from '@core/services/app-db/node/schema';
+import type { PublishNotification } from '@core/services/notifications/api/schemas';
+import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge';
+import { agentStatusService } from '@main/core/agent-status/agent-status-service';
+import { tuiAgentStatusBridge } from '@main/core/agent-status/tui-agent-status-bridge';
+import { isAppFocused } from '@main/host/window';
+import { log } from '@main/lib/logger';
+
+export function createLocalSignals(deps: {
+  db: AppDb;
+  scope: Scope;
+  publish(notification: PublishNotification): void;
+}): LocalSignalsService {
+  const service = new LocalSignalsService({
+    loadConversations: async (extraIds) => {
+      const rows = await deps.db
+        .select({
+          conversationId: conversations.id,
+          taskId: tasks.id,
+          projectId: tasks.projectId,
+          taskName: tasks.name,
+          status: conversations.agentStatus,
+        })
+        .from(conversations)
+        .innerJoin(tasks, eq(conversations.taskId, tasks.id))
+        .where(
+          and(
+            isNull(tasks.archivedAt),
+            isNull(tasks.deletedAt),
+            or(
+              inArray(conversations.agentStatus, ['working', 'awaiting-input', 'error']),
+              inArray(conversations.id, extraIds)
+            )
+          )
+        );
+      return rows.map((row) => ({
+        ...row,
+        status: (row.status ?? 'idle') as
+          | 'working'
+          | 'idle'
+          | 'awaiting-input'
+          | 'error'
+          | 'completed',
+      }));
+    },
+    localSessions: () => [
+      ...tuiAgentStatusBridge.localSessions().filter((s) => s.status === 'running'),
+      ...acpAgentStatusBridge.localSessions(),
+    ],
+    pendingPermissionIds: () =>
+      acpAgentStatusBridge
+        .localSessions()
+        .filter((s) => s.pendingPermissionCount > 0)
+        .map((s) => s.conversationId),
+    hasLiveChild: createLiveChildProbe(),
+    isAppFocused,
+    publish: deps.publish,
+    onError: (error) => log.warn('local signals failed', { error: String(error) }),
+  });
+
+  const resume = () => service.resume();
+  powerMonitor.on('resume', resume);
+  deps.scope.add(() => {
+    powerMonitor.off('resume', resume);
+  });
+  deps.scope.add(agentStatusService.on('agent:event', (event) => service.onAgentEvent(event)));
+  deps.scope.add(service.start());
+  return service;
+}

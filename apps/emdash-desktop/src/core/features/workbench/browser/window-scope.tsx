@@ -1,6 +1,7 @@
 import { toast } from '@emdash/ui/react/primitives';
 import { useLayoutEffect, type ReactNode } from 'react';
 import { captureDevPerfTrace } from '@core/features/dev-perf/api/browser/capture-trace';
+import { useReportFocusedTask } from '@core/features/escalations/contributions/use-report-focused-task';
 import { lanesViewDef } from '@core/features/lanes/contributions/views';
 import { plannerViewDef } from '@core/features/planner/contributions/views';
 import { getProjectManagerStore } from '@core/features/projects/api/browser/stores/project-selectors';
@@ -47,6 +48,7 @@ export function WindowScope({ children }: { readonly children: ReactNode }) {
         ? projectParams?.projectId
         : undefined;
   const currentTaskId = currentView === 'task' ? taskParams?.taskId : undefined;
+  useReportFocusedTask(currentTaskId); // Ninebrains: E-05
 
   const implementation = {
     'app.settings': () => ({
