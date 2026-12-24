@@ -97,6 +97,18 @@ export function createInMemoryHeartbeat({ clock, audit }: ServiceDeps): Heartbea
     current: () => ({ hostTime: clock.now(), paused, deadMan: 'unset', lastDeadManAt: null }),
     pause: (deviceId, reason) => set(true, deviceId, reason),
     resume: (deviceId) => set(false, deviceId, 'resume'),
+    host: () => ({
+      version: '0.0.0-fake',
+      apiVersion: FACTORY_API_VERSION,
+      schemaVersion: 1,
+      paused,
+      rebootRequiredSince: null,
+      diskFreeBytes: 0,
+      versionsLockAgeDays: 0,
+      tailnet: 'unknown',
+      devServerActive: false,
+    }),
+    noteCredential: () => {},
     onChange: (listener) => changes.subscribe(listener),
   };
 }
@@ -147,17 +159,7 @@ export function createInMemoryMonitor({
         pushesToday: 0,
         pushesThisWeek: 0,
       },
-      host: {
-        version: '0.0.0-fake',
-        apiVersion: FACTORY_API_VERSION,
-        schemaVersion: 1,
-        paused: heartbeat.current().paused,
-        rebootRequiredSince: null,
-        diskFreeBytes: 0,
-        versionsLockAgeDays: 0,
-        tailnet: 'unknown',
-        devServerActive: false,
-      },
+      host: heartbeat.host(),
     }),
     configure(next) {
       config = next;

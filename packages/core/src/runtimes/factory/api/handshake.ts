@@ -11,6 +11,11 @@ import { createFactoryController, type FactorySession } from './controller';
 import { authHelloSchema, type AuthHello } from './devices';
 import type { FactoryRuntime } from './runtime';
 
+/** The only version check (R5-21): a client refuses a challenge from a different major. */
+export function isCompatibleApiVersion(apiVersion: string): boolean {
+  return apiVersion.split('.')[0] === FACTORY_API_VERSION.split('.')[0];
+}
+
 export async function verifyDesktopHello(
   publicKey: string,
   connNonce: string,

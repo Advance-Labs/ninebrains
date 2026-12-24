@@ -2094,3 +2094,8 @@ changed:
   one case for that flag.
 - `packages/core/package.json`, `packages/core/tsdown.config.ts`: the `runtimes/factory/node` and
   `runtimes/factory/testing` entry points.
+
+## 148. Software factory E-06: host heartbeat, dead-man, Pause, alarms (`sf/e-06`)
+
+No Emdash file changed. Everything is in the factory runtime
+(`packages/core/src/runtimes/factory/`) and `apps/workspace-server/src/factory/`, both fork-only.

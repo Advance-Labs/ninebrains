@@ -48,7 +48,12 @@ export async function startFactory({
   await mkdir(socketDir, { recursive: true, mode: 0o700 });
   await chmod(socketDir, 0o700); // before listening, so the socket is never reachable by others
 
-  const hostConfig = { ...config, stateDir };
+  const hostConfig = {
+    ...config,
+    stateDir,
+    appVersion,
+    schemaVersion: FACTORY_DB_SCHEMA_VERSION,
+  };
   const runtime = createFactoryRuntime({ config: hostConfig });
   const startedAt = Date.now();
   const health = () => ({ version: appVersion, uptimeMs: Date.now() - startedAt });
