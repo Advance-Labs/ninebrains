@@ -26,6 +26,8 @@ export interface JobWorktrees extends JobWorktreeProvisioner {
   /** Every live job worktree provisioned by this app run. */
   roots(): string[];
   pathOf(jobId: string): string | undefined;
+  /** An already provisioned job's worktree, also after a restart. */
+  reopen(jobId: string): Promise<string | undefined>;
   /** The factory job a lane slot holds right now, for the gates. */
   onLane(laneId: string): { projectId: string; worktreePath: string } | undefined;
 }
@@ -114,6 +116,7 @@ export function createJobWorktrees(deps: JobWorktreesDeps): JobWorktrees {
 
     roots: () => [...paths.values()],
     pathOf: (jobId) => paths.get(jobId),
+    reopen: (jobId) => open(taskIdOf(jobId)),
     onLane(laneId) {
       for (const [jobId, worktreePath] of paths) {
         const job = brain.store.getJob(jobId);

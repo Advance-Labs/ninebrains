@@ -2063,3 +2063,13 @@ without `FACTORY_ENABLED`. New files (the landing slice's `node/`) are Ninebrain
 | `apps/emdash-desktop/src/main/host/secrets/encrypted-app-secrets-store.ts`, `apps/emdash-desktop/src/main/host/secrets/encrypted-app-secrets-store.db.test.ts` | `listSecretValues()` | The push is scanned for every secret main holds |
 | `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Passes `builderToken` (the project's GitHub account token) | Main's push credential |
 | `apps/emdash-desktop/src/main/bootstrap/boot/wiring.ts` | Passes the landing service to the controllers | `landing.status` |
+
+## 139. Software factory K-03: landing state, requeues, merge detection (`sf/k-03`)
+
+Main polls each open factory PR, moves `Job.landing`, requeues on red CI or a conflict, takes a
+ready PR out of draft with the builder PAT and records merges made in the GitHub UI. All of it is
+dark without `FACTORY_ENABLED`. New files (the landing slice's `node/`) are Ninebrains-only.
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Passes `clients.pullRequests` to the Ninebrains services | The landing poll reads synced PR data |

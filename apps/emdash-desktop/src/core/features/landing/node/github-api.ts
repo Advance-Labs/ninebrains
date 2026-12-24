@@ -1,4 +1,4 @@
-/** K-02: the GitHub calls main makes with the builder PAT: who it is, its repo, the draft PR. */
+/** K-02/K-03: the GitHub calls main makes with the builder PAT. None of them merges. */
 
 export interface GitHubApiOptions {
   /** Default `https://api.github.com`. */
@@ -25,7 +25,7 @@ async function call<T>(
   options: GitHubApiOptions,
   token: string,
   path: string,
-  init: { method?: string; body?: unknown } = {}
+  init: { method?: string; body?: unknown; text?: boolean } = {}
 ): Promise<{ data: T; headers: Headers }> {
   const response = await (options.fetch ?? fetch)(
     `${options.apiUrl ?? 'https://api.github.com'}${path}`,
@@ -42,7 +42,8 @@ async function call<T>(
   );
   // The body may echo request data, so only the status goes into the error.
   if (!response.ok) throw new Error(`GitHub ${init.method ?? 'GET'} ${path}: ${response.status}`);
-  return { data: (await response.json()) as T, headers: response.headers };
+  const data = init.text ? await response.text() : await response.json();
+  return { data: data as T, headers: response.headers };
 }
 
 /** The pre-push tripwire on the credential main is about to use: nb-bot, fine-grained. */
@@ -105,4 +106,88 @@ export async function upsertDraftPullRequest(
     body: { title, body, base, head, draft: true },
   });
   return created.data.number;
+}
+
+export interface MergeFacts {
+  mergeSha: string;
+  headSha: string;
+  mergedBy: string | null;
+  mergedAt: number;
+}
+
+/** What PR sync does not carry about a merge. */
+export async function readMerge(
+  options: GitHubApiOptions,
+  token: string,
+  repo: string,
+  number: number
+): Promise<MergeFacts> {
+  const { data } = await call<{
+    merge_commit_sha: string;
+    merged_at: string;
+    merged_by: { login: string } | null;
+    head: { sha: string };
+  }>(options, token, `/repos/${repo}/pulls/${number}`);
+  return {
+    mergeSha: data.merge_commit_sha,
+    headSha: data.head.sha,
+    mergedBy: data.merged_by?.login ?? null,
+    mergedAt: Date.parse(data.merged_at),
+  };
+}
+
+/** Takes the PR out of draft. REST has no call for it. */
+export async function markReadyForReview(
+  options: GitHubApiOptions,
+  token: string,
+  repo: string,
+  number: number
+): Promise<void> {
+  const pull = await call<{ node_id: string }>(options, token, `/repos/${repo}/pulls/${number}`);
+  const { data } = await call<{ errors?: unknown[] }>(options, token, '/graphql', {
+    method: 'POST',
+    body: {
+      query:
+        'mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) ' +
+        '{ pullRequest { isDraft } } }',
+      variables: { id: pull.data.node_id },
+    },
+  });
+  if (data.errors?.length) throw new Error(`GitHub could not mark PR #${number} ready for review.`);
+}
+
+/** The end of an Actions job's log. */
+export async function readJobLogTail(
+  options: GitHubApiOptions,
+  token: string,
+  repo: string,
+  jobId: string,
+  length: number
+): Promise<string> {
+  const { data } = await call<string>(options, token, `/repos/${repo}/actions/jobs/${jobId}/logs`, {
+    text: true,
+  });
+  return data.slice(-length);
+}
+
+/** The check runs on a branch's tip. ponytail: first 100 only, no legacy commit statuses. */
+export async function readBranchCi(
+  options: GitHubApiOptions,
+  token: string,
+  repo: string,
+  branch: string
+): Promise<'green' | 'red' | 'pending' | 'unknown'> {
+  const { data } = await call<{
+    check_runs: Array<{ status: string; conclusion: string | null }>;
+  }>(
+    options,
+    token,
+    `/repos/${repo}/commits/${encodeURIComponent(branch)}/check-runs?per_page=100`
+  );
+  const runs = data.check_runs;
+  if (runs.length === 0) return 'unknown';
+  if (runs.some((r) => ['failure', 'timed_out', 'startup_failure'].includes(r.conclusion ?? ''))) {
+    return 'red';
+  }
+  return runs.some((r) => r.status !== 'completed') ? 'pending' : 'green';
 }

@@ -466,6 +466,7 @@ export async function bootServices(
     previewServers: previewServerAccess,
     // Built further down; the gates only publish once a job blocks, after boot.
     notifications: () => notificationService,
+    pullRequests: clients.pullRequests,
     // K-02: the account the project is pinned to, resolved by the services built further down.
     builderToken: async (projectId) => {
       const account = (await resolveProjectGitHubAccount(hostCatalog.currentProjectId(projectId)))
