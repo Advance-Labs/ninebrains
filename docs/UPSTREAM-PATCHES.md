@@ -141,6 +141,7 @@ The Solarized themes keep their colour: only the default light and dark themes a
 | `src/core/manifests/browser/browser-contributions.ts` | `+...lanesBrowserContributions.views` | Mount the lanes view runtime |
 | `src/core/manifests/shared/command-catalog.ts`, `command-palette-catalog.ts` | `+LANES_COMMAND_DEFS`, `+LANES_COMMAND_PALETTE_ITEMS` | Lane shortcuts and the Open Lanes palette command |
 | `src/core/manifests/browser/scope-catalog.ts` | Window scope gains `LANES_WINDOW_COMMAND_DEFS`; `+lanesViewScope` | Bind Open Lanes globally and lane shortcuts in the view |
+| `src/core/primitives/telemetry/api/telemetry.ts` | `mission-control` in `FocusView` | Navigation telemetry types the view id |
 | `src/core/features/workbench/browser/window-scope.tsx` | `'lanes.open'` handler (navigate to the lanes view) | Window-scope commands must be implemented here |
 | `src/core/primitives/telemetry/api/telemetry.ts` | `FocusView` gains `'lanes'` | Navigation telemetry types view ids; drop with telemetry removal |
 | `package.json` (desktop), `pnpm-lock.yaml` | `playwright` 1.60.0 devDependency; `e2e` and `e2e:run` scripts | Electron e2e harness (`e2e/`), kept out of CI |
@@ -212,6 +213,7 @@ the composition root passes one (`src/core/features/gates/README.md`, "Wiring").
 | `src/core/features/settings/browser/search/settings-search.ts` | `+gates` search entry | Every settings tab needs a search entry |
 | `src/core/manifests/shared/memento-catalog.ts` | `+gatesProjectPrefsMemento`, `+gatesPrefsIndexMemento` | Per-project rigor override and test command |
 | `src/core/manifests/shared/command-catalog.ts`, `src/core/manifests/browser/scope-catalog.ts` | `+GATES_COMMAND_DEFS`, `+GATES_WINDOW_COMMAND_DEFS` | `gates.openJobVerification({ jobId })`, so other slices open the modal without importing this one |
+| `src/core/primitives/telemetry/api/telemetry.ts` | `mission-control` in `FocusView` | Navigation telemetry types the view id |
 | `src/core/features/workbench/browser/window-scope.tsx` | `'gates.openJobVerification'` handler (`openModal`) | Window-scope commands must be implemented here |
 | `package.json` (desktop), `pnpm-lock.yaml` | `@ninebrains/brain-core` workspace dependency | The runner, rigor resolver and verification service type against the Brain |
 
@@ -226,6 +228,7 @@ the composition root passes one (`src/core/features/gates/README.md`, "Wiring").
 | `src/core/manifests/node/controllers.ts` | `readonly brain: BrainService` + `brain` controller | Serve the `brain` contract |
 | `src/core/manifests/shared/memento-catalog.ts` | `+brainSessionsMemento` | Persist Brain sessions |
 | `src/core/manifests/shared/command-catalog.ts`, `command-palette-catalog.ts`, `browser/scope-catalog.ts` | `+BRAIN_COMMAND_DEFS`, `+BRAIN_COMMAND_PALETTE_ITEMS`, window scope `+BRAIN_WINDOW_COMMAND_DEFS` | Global STOP command |
+| `src/core/primitives/telemetry/api/telemetry.ts` | `mission-control` in `FocusView` | Navigation telemetry types the view id |
 | `src/core/features/workbench/browser/window-scope.tsx` | `'brain.stopAll'` handler | Window-scope commands are implemented here |
 | `src/main/host/chromium-command-line.ts` | `use-mock-keychain` when `NINEBRAINS_E2E=1` | e2e runs never touch or prompt for the real login keychain |
 | `electron.vite.config.ts` | `copyBrainMcpPlugin` → `out/main/brain-mcp/` | Bundle the brain-mcp shim like the adapter assets (SEAMS §3.6) |
@@ -248,6 +251,7 @@ and `lanes/browser/lane-terminal.tsx` (drawer, side-panel source, badge), `lanes
 | `src/core/manifests/shared/command-catalog.ts` | `+PLANNER_COMMAND_DEFS` | The `planner.open` command |
 | `src/core/manifests/shared/command-palette-catalog.ts` | `+PLANNER_COMMAND_PALETTE_ITEMS` | "Open Planner" in the command palette |
 | `src/core/manifests/browser/scope-catalog.ts` | Window scope gains `PLANNER_WINDOW_COMMAND_DEFS` | `planner.open` works from any view |
+| `src/core/primitives/telemetry/api/telemetry.ts` | `mission-control` in `FocusView` | Navigation telemetry types the view id |
 | `src/core/features/workbench/browser/window-scope.tsx` | `'planner.open'` handler: the given, current or first project's canvas | Window-scope commands are implemented here |
 | `src/main/host/menu.ts` | An **Agents** submenu from `agentStopMenuItems({ accelerator: true })`; rebuilt on `onAgentStopStateChange` | SEC-30: STOP and Clear STOP answered in main, so they work with a hung renderer |
 | `src/main/host/tray.ts` | The tray menu is built by `buildTrayMenu()` and gains the STOP items; rebuilt on the latch | Same |
@@ -1023,6 +1027,7 @@ The CLI is a third role on the existing endpoint, not a second door. See
 
 | File | Change | Why |
 |---|---|---|
+| `src/core/primitives/telemetry/api/telemetry.ts` | `mission-control` in `FocusView` | Navigation telemetry types the view id |
 | `src/core/features/workbench/browser/window-scope.tsx` | `brain.stopAll` implementation and its `stop-action` import removed | The command no longer exists. STOP is the app menu, the tray and `brain stop` |
 | `src/core/features/settings/browser/pages/general-settings-page.tsx` | "Brain" section and `BrainSettingsCard` removed; header description no longer mentions the Brain | `brain status`, `brain pause`, `brain resume` replace the card |
 
@@ -1857,3 +1862,16 @@ Stage A contracts. Everything ships dark behind `MISSION_CONTROL_ENABLED` and `F
 | `src/core/primitives/app-identity/api/fork-flags.ts` | `MISSION_CONTROL_ENABLED`, `FACTORY_ENABLED` | Contracts §7; the Brain UI keeps `BRAIN_UI_ENABLED` |
 | `src/core/features/settings/contributions/{views,settings-pages}.ts`, `src/core/features/settings/browser/{components/SettingsPage.tsx,search/settings-search.ts}`, `src/core/features/settings/browser/factory` | `factory` settings tab, registered only with `FACTORY_ENABLED` | Placeholder so V-04 needs no manifest edit |
 | `src/core/manifests/browser/{browser-contributions,view-catalog,scope-catalog,settings-page-contributions,settings-page-contributions.test}.ts`, `src/core/manifests/shared/{command-catalog,domain-contracts}.ts`, `src/core/manifests/node/controllers.ts` | Register the empty `intake`, `landing`, `mission-control`, `escalations` slices and the `landing` wire domain | Later lanes only edit their own slice |
+
+## 128. Software factory V-01: Mission Control view (`sf/v-01`)
+
+Stage A view, dark behind `MISSION_CONTROL_ENABLED`. The view itself lives in the fork's
+`features/mission-control/` slice. Only files inherited from Emdash are listed.
+
+| File (under `apps/emdash-desktop/`) | Change | Why |
+|---|---|---|
+| `src/core/features/workbench/browser/sidebar/left-sidebar.tsx` | Mission Control item with the Needs-you badge, behind the flag | R5-16 |
+| `src/core/primitives/telemetry/api/telemetry.ts` | `mission-control` in `FocusView` | Navigation telemetry types the view id |
+| `src/core/features/workbench/browser/window-scope.tsx` | Binds `app.toggleMissionControl` (`Mod+Shift+M`) | R4-30 |
+| `src/renderer/main.tsx` | Lands on Mission Control on the first launch with the flag on | R4-30 |
+| `src/core/primitives/conversations/api/conversations.ts`, `src/main/core/agent-status/agent-status-service.ts`, `src/core/features/conversations/api/browser/conversation-manager.ts` | `agent-status-changed` carries `notificationType`; the renderer keeps it | An `idle_prompt` is "your turn", not a blocker (R4-12). Not persisted: after a restart the type is unknown and counts as a blocker |

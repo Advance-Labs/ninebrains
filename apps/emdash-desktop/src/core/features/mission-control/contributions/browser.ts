@@ -1,5 +1,7 @@
-/** Stub slice: manifests already aggregate it, so the owning lane only edits this file. */
+import { MISSION_CONTROL_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
+import { missionControlViewRuntime } from '../browser/mission-control-view';
+
 export const missionControlBrowserContributions = {
-  views: [],
+  views: MISSION_CONTROL_ENABLED ? [missionControlViewRuntime] : [],
   modalDefs: [],
 } as const;
