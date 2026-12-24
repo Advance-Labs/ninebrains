@@ -2094,3 +2094,12 @@ changed:
   one case for that flag.
 - `packages/core/package.json`, `packages/core/tsdown.config.ts`: the `runtimes/factory/node` and
   `runtimes/factory/testing` entry points.
+
+## 148. Software factory O-04: catalog.db backup and restore (`sf/o-04`)
+
+`backup`, `restore` and `doctor` (the backup's age only) replace C0-C's stubs. They and
+`src/daemon/catalog-backup.ts`, the timer units in `image/units/` and `docs/catalog-backup.md` are
+new fork files. One file inherited from Emdash changed:
+
+- `apps/workspace-server/vitest.config.ts`: aliases `better-sqlite3` to the system-Node copy, as
+  `packages/core` does (`Ninebrains:` comment).
