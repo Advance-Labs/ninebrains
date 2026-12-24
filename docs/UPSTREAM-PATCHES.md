@@ -1931,3 +1931,14 @@ not listed.
 | `src/core/primitives/app-identity/api/app-identity.ts` | `profiling` variant | Own name and profile |
 | `src/core/features/gates/node/capabilities/tests-sandbox.ts`, `.test.ts` | Seatbelt denies signals outside the sandbox and the app's mach services | A tests command could signal the app |
 | `agents/workflows/flows.md` (repo root) | Profiling and fuse-smoke commands, and a note on the fused inspector | Maintainers need another way to profile main |
+
+## 133. Software factory J-02: dispatch budgets, Pause, Resume with presence (`sf/j-02`)
+
+Factory jobs (those with a `source`) pass the budgets before each dispatch; a tripped rule writes a
+persisted Pause that only a presence-checked Resume clears. Wired only with `FACTORY_ENABLED`. New
+files and Ninebrains-only slices (brain, mission-control, brain-core) are not listed.
+
+| File (under `apps/emdash-desktop/src/`) | Change | Why |
+|---|---|---|
+| `core/manifests/shared/settings-contributions.ts` | Adds `ninebrains.factoryBudgets` and `ninebrains.factoryState` | Budgets, Pause record and day spend survive restarts |
+| `core/services/settings/node/wire-controller.ts`, `wire-controller.test.ts` | Refuses renderer writes to `ninebrains.factoryState` | A generic settings write would skip the presence check (R5-4) |
