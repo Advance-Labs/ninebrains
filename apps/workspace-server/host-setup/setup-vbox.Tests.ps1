@@ -24,7 +24,22 @@ BeforeAll {
   function global:New-ScheduledTaskTrigger { param([switch]$AtStartup) @{ AtStartup = [bool]$AtStartup } }
   function global:New-ScheduledTaskPrincipal { param($UserId, $LogonType, $RunLevel) @{ UserId = $UserId; LogonType = $LogonType; RunLevel = $RunLevel } }
   function global:New-ScheduledTaskSettingsSet { param([switch]$AllowStartIfOnBatteries, [switch]$DontStopIfGoingOnBatteries, $ExecutionTimeLimit) @{ Limit = $ExecutionTimeLimit } }
-  function global:whoami { 'zephyr\admin' }
+  function global:whoami {
+    if ($args -contains '/user') { '"zephyr\admin","S-1-5-21-1-2-3-1001"' } else { 'zephyr\admin' }
+  }
+  function global:Get-Acl { param($LiteralPath) }
+  function global:icacls.exe {
+    $global:VBox.Calls.Add("icacls $($args -join ' ')")
+    $global:LASTEXITCODE = $global:IcaclsExit
+  }
+
+  # The two members of a DirectorySecurity that the installer reads.
+  function New-FakeAcl([string]$Owner = 'S-1-5-32-544', [string[]]$Allow = @('S-1-5-21-1-2-3-1001', 'S-1-5-32-544', 'S-1-5-18')) {
+    $rules = @($Allow | ForEach-Object { [pscustomobject]@{ AccessControlType = 'Allow'; IdentityReference = [pscustomobject]@{ Value = $_ } } })
+    [pscustomobject]@{ Owner = $Owner; Rules = $rules } |
+      Add-Member -PassThru -MemberType ScriptMethod -Name GetOwner -Value { [pscustomobject]@{ Value = $this.Owner } } |
+      Add-Member -PassThru -MemberType ScriptMethod -Name GetAccessRules -Value { $this.Rules }
+  }
   function global:powercfg.exe {
     $global:PowerCalls.Add(($args -join ' '))
     'Current AC Power Setting Index: 0x00000000'
@@ -52,8 +67,8 @@ BeforeAll {
 }
 
 AfterAll {
-  Remove-Item function:Fake-VBox, function:powercfg.exe, function:whoami -ErrorAction SilentlyContinue
-  Remove-Variable VBox, PowerCalls -Scope Global -ErrorAction SilentlyContinue
+  Remove-Item function:Fake-VBox, function:powercfg.exe, function:whoami, function:Get-Acl, function:icacls.exe -ErrorAction SilentlyContinue
+  Remove-Variable VBox, PowerCalls, IcaclsExit -Scope Global -ErrorAction SilentlyContinue
 }
 
 Describe 'setup-vbox.ps1' {
@@ -63,6 +78,8 @@ Describe 'setup-vbox.ps1' {
     $script:Root = Join-Path $TestDrive ([guid]::NewGuid().ToString())
     $script:Image = New-Image
     $script:VmDir = Join-Path $script:Root 'nb-host'
+    $global:IcaclsExit = 0
+    Mock Get-Acl { New-FakeAcl }
     Mock Get-ScheduledTask { }
     Mock Register-ScheduledTask { }
     Mock Start-ScheduledTask { }
@@ -260,6 +277,62 @@ Describe 'setup-vbox.ps1' {
       Invoke-Setup @{ Uninstall = $true; DryRun = $true }
       Get-Changes | Should -BeNullOrEmpty
       Should -Invoke Unregister-ScheduledTask -Times 0
+    }
+  }
+
+  Context 'folder permissions on Windows' {
+    BeforeEach {
+      $script:Os = $env:OS
+      $env:OS = 'Windows_NT'
+      $script:Backups = Join-Path $script:Root 'nb-host-backups'
+      $script:Grants = '/inheritance:r /grant:r *S-1-5-21-1-2-3-1001:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-18:(OI)(CI)F'
+    }
+    AfterEach { $env:OS = $script:Os }
+
+    It 'restricts both new folders before createvm and before any copy' {
+      Invoke-Setup @{ ImageDir = $script:Image }
+      $changes = Get-Changes
+      $changes[0] | Should -Be "icacls $($script:VmDir) $($script:Grants)"
+      $changes[1] | Should -Be "icacls $($script:Backups) $($script:Grants)"
+      $changes[2] | Should -BeLike 'createvm *'
+    }
+    It 'stops before createvm when icacls fails, and leaves no open folder behind' {
+      $global:IcaclsExit = 5
+      { Invoke-Setup @{ ImageDir = $script:Image } } | Should -Throw '*icacls*'
+      Get-Changes | Where-Object { $_ -notlike 'icacls *' } | Should -BeNullOrEmpty
+      $script:VmDir | Should -Not -Exist
+    }
+    It 'refuses disks in a folder owned by someone else' {
+      New-Item -ItemType Directory -Path $script:VmDir -Force | Out-Null
+      Set-Content (Join-Path $script:VmDir 'nb-host-1.0.0.vdi') 'planted'
+      Mock Get-Acl { New-FakeAcl -Owner 'S-1-5-21-1-2-3-1002' }
+      { Invoke-Setup @{ ImageDir = $script:Image } } | Should -Throw '*owned by*'
+      Get-Changes | Should -BeNullOrEmpty
+    }
+    It 'refuses a folder others can reach, and never changes its permissions' {
+      New-Item -ItemType Directory -Path $script:VmDir -Force | Out-Null
+      Mock Get-Acl { New-FakeAcl -Allow 'S-1-5-32-544', 'S-1-5-11' }
+      { Invoke-Setup @{ ImageDir = $script:Image } } | Should -Throw '*S-1-5-11*'
+      Get-Changes | Should -BeNullOrEmpty
+    }
+    It 'refuses a reused disk that others can write' {
+      New-Item -ItemType Directory -Path $script:VmDir -Force | Out-Null
+      Set-Content (Join-Path $script:VmDir 'nb-host-1.0.0.vdi') 'planted'
+      Mock Get-Acl { New-FakeAcl -Owner 'S-1-5-21-1-2-3-1002' } -ParameterFilter { $LiteralPath -like '*.vdi' }
+      { Invoke-Setup @{ ImageDir = $script:Image } } | Should -Throw '*owned by*'
+      Get-Changes | Should -BeNullOrEmpty
+    }
+    It 'refuses a broad existing -BackupDir before changing anything' {
+      $broad = Join-Path $TestDrive ([guid]::NewGuid().ToString())
+      New-Item -ItemType Directory -Path $broad | Out-Null
+      Mock Get-Acl { New-FakeAcl -Allow 'S-1-1-0' }
+      { Invoke-Setup @{ ImageDir = $script:Image; BackupDir = $broad } } | Should -Throw '*S-1-1-0*'
+      Get-Changes | Should -BeNullOrEmpty
+    }
+    It 'reuses a private folder without rewriting its permissions' {
+      New-Item -ItemType Directory -Path $script:VmDir, $script:Backups -Force | Out-Null
+      Invoke-Setup @{ ImageDir = $script:Image }
+      Get-Changes | Where-Object { $_ -like 'icacls *' } | Should -BeNullOrEmpty
     }
   }
 }

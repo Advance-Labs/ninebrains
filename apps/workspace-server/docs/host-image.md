@@ -26,6 +26,9 @@ powershell -ExecutionPolicy Bypass -File .\setup-vbox.ps1 -ImageDir C:\VMs\image
   restart stops the VM until the startup task brings it back.
 - Running it again never replaces a disk. To rebuild from a new image, uninstall and move the old
   disks out of `C:\VMs\nb-host`.
+- The VM folder and the backup folder are created for your user, Administrators and SYSTEM only. A
+  folder that already exists is never changed: the installer refuses it when anyone else owns it or
+  can reach it.
 
 The tests (`host-setup/setup-vbox.Tests.ps1`, Pester 5 or later) fake VirtualBox and Windows, so they
 run on Linux. The installer has not been run on a Windows host.

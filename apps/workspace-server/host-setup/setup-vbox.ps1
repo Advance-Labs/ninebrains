@@ -144,11 +144,55 @@ function Resolve-Disk([string]$Pattern) {
   return @{ Path = Join-Path $vmDir (Split-Path $source -Leaf); Source = $source }
 }
 
+# The VM folder holds disk images and the backup folder holds their contents, so only this user,
+# Administrators and SYSTEM may reach them. Only a folder created here has its permissions changed:
+# an existing one may be a drive root or a home folder, so it is checked and refused instead.
+function Get-TrustedSids {
+  $user = (@(whoami /user /fo csv /nh) -join '') -replace '^.*,"(S-[0-9-]+)"\s*$', '$1'
+  if ($user -notlike 'S-1-*') { throw 'Could not read the SID of the current user from "whoami /user".' }
+  return @($user, 'S-1-5-32-544', 'S-1-5-18')
+}
+
+function Assert-Private([string]$Path) {
+  if ($env:OS -ne 'Windows_NT') { return }
+  $trusted = Get-TrustedSids
+  $acl = Get-Acl -LiteralPath $Path
+  $sidType = [Security.Principal.SecurityIdentifier]
+  $owner = $acl.GetOwner($sidType).Value
+  if ($trusted -notcontains $owner) {
+    throw "$Path is owned by $owner, not by you, Administrators or SYSTEM. Check what is in it, then delete it or fix its owner."
+  }
+  $others = @($acl.GetAccessRules($true, $true, $sidType) |
+    Where-Object { "$($_.AccessControlType)" -eq 'Allow' -and $trusted -notcontains $_.IdentityReference.Value } |
+    ForEach-Object { $_.IdentityReference.Value } | Select-Object -Unique)
+  if ($others.Count) {
+    $grants = ($trusted | ForEach-Object { "`"*$($_):(OI)(CI)F`"" }) -join ' '
+    throw "$Path is open to $($others -join ', '). Use a folder of its own, or check what is in it and run: icacls `"$Path`" /inheritance:r /grant:r $grants (then remove the other entries)."
+  }
+}
+
+function Protect-Directory([string]$Path) {
+  if (Test-Path -LiteralPath $Path) {
+    Assert-Private $Path
+    return
+  }
+  Invoke-Change "create $Path for this user, Administrators and SYSTEM only" {
+    New-Item -ItemType Directory -Path $Path | Out-Null
+    if ($env:OS -ne 'Windows_NT') { return }
+    $grants = @(Get-TrustedSids | ForEach-Object { "*$($_):(OI)(CI)F" })
+    & icacls.exe $Path /inheritance:r /grant:r @grants | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+      $code = $LASTEXITCODE
+      Remove-Item -LiteralPath $Path
+      throw "icacls failed on $Path with exit code $code"
+    }
+  }
+}
+
 # Copy under a temporary name first, so an interrupted copy is never taken for a disk.
 function Copy-Image($Disk) {
   if (-not $Disk.Source) { return }
   Invoke-Change "copy $($Disk.Source) to $($Disk.Path)" {
-    New-Item -ItemType Directory -Path $vmDir -Force | Out-Null
     Copy-Item -Path $Disk.Source -Destination "$($Disk.Path).partial" -Force
     Move-Item -Path "$($Disk.Path).partial" -Destination $Disk.Path -Force
   }
@@ -183,7 +227,7 @@ function Show-HostSettings {
 if ($DetachSeed -and $Uninstall) { throw 'Use -DetachSeed or -Uninstall, not both.' }
 
 # The task needs an administrator. The check does not exist outside Windows, where only tests run.
-if ($env:OS -eq 'Windows_NT') {
+if ([Environment]::OSVersion.Platform -eq 'Win32NT') {
   $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
   if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     if (-not $DryRun) { throw 'Run this from an elevated PowerShell (Run as administrator).' }
@@ -265,6 +309,21 @@ if ($running) {
     if ($system.Source) { $seed = @{ Path = Join-Path $vmDir 'seed.iso'; Source = Get-ImageFile '^seed\.iso$' } }
   }
 
+  $shares = @()
+  if ($null -ne $info) { $shares = @($info.Keys | Where-Object { $_ -like 'SharedFolderName*' } | ForEach-Object { $info[$_] }) }
+  $needsShare = $shares -notcontains $shareName
+
+  # Both folders are private before createvm or any copy.
+  if (Test-Path -LiteralPath $vmDir) {
+    Assert-Private $vmDir
+    foreach ($file in @(Get-ChildItem -LiteralPath $vmDir -File | Where-Object { $_.Extension -eq '.vdi' })) {
+      Assert-Private $file.FullName
+    }
+  }
+  if ($needsShare -and (Test-Path -LiteralPath $BackupDir)) { Assert-Private $BackupDir }
+  Protect-Directory $vmDir
+  if ($needsShare) { Protect-Directory $BackupDir }
+
   if ($null -eq $info) {
     Set-Vm @('createvm', '--name', $vm, '--ostype', 'Ubuntu_64', '--basefolder', $VmRoot, '--register')
   }
@@ -292,12 +351,7 @@ if ($running) {
     Set-Vm ($attach + @("$systemPort", '--type', 'hdd', '--medium', $system.Path))
   }
 
-  $shares = @()
-  if ($null -ne $info) { $shares = @($info.Keys | Where-Object { $_ -like 'SharedFolderName*' } | ForEach-Object { $info[$_] }) }
-  if ($shares -notcontains $shareName) {
-    if (-not (Test-Path $BackupDir)) {
-      Invoke-Change "create $BackupDir" { New-Item -ItemType Directory -Path $BackupDir | Out-Null }
-    }
+  if ($needsShare) {
     Set-Vm @('sharedfolder', 'add', $vm, '--name', $shareName, '--hostpath', $BackupDir)
   }
 }
