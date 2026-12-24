@@ -12,14 +12,15 @@
  * environment variable an agent could set.
  *
  * A sandboxed process (a factory worker's Bash) can read the leases but not write them, on purpose:
- * a lane that could write could delete others' leases or fake its own. It waits while every slot is
- * held, then runs without a lease, and says so.
- * ponytail: so it is not counted once running, and writes no waiting/ entry. Counting it needs the
- * app to take the slot for the worker.
+ * a lane that could write could delete others' leases or fake its own. It asks for a slot in the
+ * `-requests` directory beside them, which it may write, and the app (command-slots.ts,
+ * startGateBroker) takes the slot and writes the waiting/ entry for it. With no app running it only
+ * waits while every slot is held, then runs without a lease, and says so.
  *
  * ponytail: polling every 2 s, no queue order. Fairness only matters if waits get long.
  */
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import {
   closeSync,
   existsSync,
@@ -40,6 +41,8 @@ import path from 'node:path';
 const GIB = 1024 ** 3;
 /** An unreadable slot file is someone mid-write, not a dead owner, until it is this old. */
 const UNREADABLE_GRACE_MS = 10_000;
+/** A request, or the app's answer to it, this old has nobody behind it. */
+const REQUEST_STALE_MS = 30_000;
 /** A slot is held at most this long: the holder stops its work and releases. */
 export const MAX_HOLD_MS = 90 * 60_000;
 /** A lease this much older than the cap belongs to a holder that failed to let go. */
@@ -175,6 +178,67 @@ function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+/**
+ * Ask the app to take a slot for this process. Returns the release function, or nothing when no app
+ * answers. The request file's age is the only sign of life: a sandbox may hide pids.
+ */
+function requestSlot({ dir, owner, sleep, log, pollMs, maxWaitMs, now }) {
+  const requests = `${dir}-requests`;
+  const appAlive = () => fileAgeMs(path.join(requests, '.broker'), now()) < REQUEST_STALE_MS;
+  if (!slotDirIsSafe(requests) || !existsSync(path.join(requests, '.broker')) || !appAlive()) return;
+  const id = randomUUID();
+  const file = path.join(requests, id);
+  const beat = () => {
+    try {
+      writeFileSync(file, JSON.stringify({ pid: owner.pid, cwd: owner.cwd }), { mode: 0o600 });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const drop = () => {
+    try {
+      unlinkSync(file);
+    } catch {
+      // Already gone.
+    }
+  };
+  const started = now();
+  let announced = false;
+  while (beat() && appAlive()) {
+    if (leaseForRequest(dir, id)) {
+      const timer = setInterval(beat, pollMs);
+      timer.unref();
+      // For a gate nested in this one: it must not wait for a second slot.
+      process.env.NINEBRAINS_GATE_REQUEST = id;
+      return () => {
+        clearInterval(timer);
+        delete process.env.NINEBRAINS_GATE_REQUEST;
+        drop();
+      };
+    }
+    if (now() - started >= maxWaitMs) {
+      log(`pre-push: waited ${Math.round(maxWaitMs / 60_000)} min for a gate slot; running anyway.`);
+      drop();
+      return () => {};
+    }
+    if (!announced) log('pre-push: waiting for the app to give this sandbox a gate slot.');
+    announced = true;
+    sleep(pollMs);
+  }
+  drop();
+}
+
+function leaseForRequest(dir, id) {
+  try {
+    return readdirSync(dir).some(
+      (name) => name.startsWith('slot-') && readOwner(path.join(dir, name))?.request === id
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function acquireGateSlot({
   slots = slotCount(),
   dir = defaultSlotDir(),
@@ -186,6 +250,8 @@ export function acquireGateSlot({
   maxWaitMs = 30 * 60_000,
   now = Date.now,
   info = procInfo,
+  // Tests only: behave as a process whose sandbox forbids writing `dir`.
+  readOnly = false,
 } = {}) {
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -202,14 +268,20 @@ export function acquireGateSlot({
   const mine = { ...owner, start: info(owner.pid)?.start, startedAt: started, nest: true };
   // Read by others (K-01) to leave slot waits out of a job's wall clock.
   const waiting = path.join(dir, 'waiting', `${owner.pid}-${started}`);
-  let readOnly = false;
   try {
+    if (readOnly) throw Object.assign(new Error('read-only'), { code: 'EPERM' });
     const probe = path.join(dir, `.probe-${process.pid}-${started}`);
     writeFileSync(probe, '', { flag: 'wx', mode: 0o600 });
     unlinkSync(probe);
   } catch (error) {
     readOnly = true;
-    log(`pre-push: cannot write ${dir} (${error.code}, a sandbox?); can only wait for a free slot.`);
+    log(`pre-push: cannot write ${dir} (${error.code}, a sandbox?).`);
+    // Proven by a lease the app wrote, never by the variable alone.
+    const outer = process.env.NINEBRAINS_GATE_REQUEST;
+    if (outer && leaseForRequest(dir, outer)) return () => {};
+    const brokered = requestSlot({ dir, owner, sleep, log, pollMs, maxWaitMs, now });
+    if (brokered) return brokered;
+    log('pre-push: no app to take a slot for this process; can only wait for a free one.');
   }
   let announced = false;
   const stopWaiting = () => {

@@ -125,8 +125,9 @@ number to `~/.ninebrains/gate-slots`; `NINEBRAINS_GATE_SLOTS=<n>` can only lower
 cover all the pre-push checks together.
 
 A sandboxed process (a factory worker's Bash) may read the slots but not write them, so that it
-cannot delete or fake a lease. It waits while every slot is held, then runs without one and says so,
-so it is not counted while it runs.
+cannot delete or fake a lease. It asks the running app for a slot through
+`/tmp/ninebrains-gate-<uid>-requests`, and the app holds the slot, and the waiting entry, for it.
+With no app running it waits while every slot is held, then runs without a lease and says so.
 
 ### Gated commands
 

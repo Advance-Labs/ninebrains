@@ -1,9 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
+  closeSync,
+  constants,
+  fstatSync,
   linkSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   statSync,
@@ -11,7 +15,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir, totalmem, userInfo } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { RunCommand } from '@emdash/gates-core';
 
@@ -136,7 +140,115 @@ export function processStartTime(pid: number): string | undefined {
   }
 }
 
+/** A request a worker stopped refreshing has nobody behind it. */
+const REQUEST_STALE_MS = 30_000;
+const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * Takes slots and writes waiting/ entries for sandboxed `gated.mjs` runs (factory workers), which
+ * may write `<dir>-requests` but not the lease directory. The app is the lease's owner; `request`,
+ * `cwd` and `worker` say whom it is for. A worker keeps its request file fresh while it waits or
+ * runs, and removes it when done. Everything in that directory is worker-written: never follow a
+ * link in it. Returns the stop function.
+ *
+ * ponytail: polling, no queue order. Under Linux's sandbox the worker's pid is namespaced, so
+ * `isHoldingLease` cannot find it there; match the waiting entry's `cwd` instead.
+ */
+export function startGateBroker(
+  slots: number,
+  { dir = defaultSlotDir(), pollMs = 1_000, maxHoldMs = MAX_HOLD_MS } = {}
+): () => void {
+  const requests = `${dir}-requests`;
+  const held = new Map<string, { release: () => void; since: number }>();
+  const waiting = new Map<string, string>();
+
+  const drop = (id: string) => {
+    held.get(id)?.release();
+    held.delete(id);
+    const entry = waiting.get(id);
+    if (entry) remove(entry);
+    waiting.delete(id);
+  };
+
+  const tick = () => {
+    if (!prepareSlotDir(dir) || !prepareSlotDir(requests)) return;
+    const beat = join(requests, '.broker');
+    remove(beat);
+    try {
+      // Exclusive create: it never writes through a link planted at this name.
+      writeFileSync(beat, '', { flag: 'wx', mode: 0o600 });
+    } catch {
+      return;
+    }
+    const live = new Set<string>();
+    for (const file of filesIn(requests)) {
+      const id = basename(file);
+      if (!REQUEST_ID.test(id)) continue;
+      const request = readRequest(file);
+      if (!request || Date.now() - request.mtimeMs > REQUEST_STALE_MS) {
+        remove(file);
+        continue;
+      }
+      const lease = held.get(id);
+      if (lease) {
+        if (Date.now() - lease.since > maxHoldMs) remove(file);
+        else live.add(id);
+        continue;
+      }
+      live.add(id);
+      const { pid, cwd } = request;
+      const start = pid ? processStartTime(pid) : undefined;
+      const whom = { request: id, cwd, worker: start ? { pid, start } : undefined };
+      const release = takeSlot(dir, slots, whom);
+      if (release) {
+        held.set(id, { release, since: Date.now() });
+        const entry = waiting.get(id);
+        if (entry) remove(entry);
+        waiting.delete(id);
+      } else if (!waiting.has(id)) {
+        const entry = writeWaiting(dir, whom);
+        if (entry) waiting.set(id, entry);
+      }
+    }
+    for (const id of new Set([...held.keys(), ...waiting.keys()])) if (!live.has(id)) drop(id);
+  };
+
+  tick();
+  const timer = setInterval(tick, pollMs);
+  timer.unref();
+  return () => {
+    clearInterval(timer);
+    for (const id of new Set([...held.keys(), ...waiting.keys()])) drop(id);
+    remove(join(requests, '.broker'));
+  };
+}
+
+/** A regular file only, opened so that a link or a FIFO can neither redirect nor block the app. */
+function readRequest(file: string): { mtimeMs: number; pid?: number; cwd?: string } | undefined {
+  let fd: number | undefined;
+  try {
+    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size > 4096) return undefined;
+    try {
+      const { pid, cwd } = JSON.parse(readFileSync(fd, 'utf8')) as { pid?: unknown; cwd?: unknown };
+      return {
+        mtimeMs: st.mtimeMs,
+        pid: typeof pid === 'number' ? pid : undefined,
+        cwd: typeof cwd === 'string' ? cwd : undefined,
+      };
+    } catch {
+      return { mtimeMs: st.mtimeMs }; // caught mid-write
+    }
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
 interface Lease {
+  worker?: { pid?: number; start?: string };
   pid: number;
   start?: string;
   startedAt?: number;
@@ -167,7 +279,7 @@ export function isHoldingLease(pid: number, startTime: string, dir = defaultSlot
   const slots = filesIn(dir).filter((file) => /[/\\]slot-\d+$/.test(file));
   return [...slots, ...filesIn(join(dir, 'waiting'))].some((file) => {
     const lease = readLease(file);
-    return lease?.pid === pid && lease.start === startTime;
+    return [lease, lease?.worker].some((o) => o?.pid === pid && o.start === startTime);
   });
 }
 
@@ -218,9 +330,9 @@ let ownStart: string | undefined;
 const self = () => ({ pid: process.pid, start: (ownStart ??= processStartTime(process.pid)) });
 
 /** One pass over the slots: the release function of the slot taken, or nothing if all are held. */
-function takeSlot(dir: string, slots: number): (() => void) | undefined {
+function takeSlot(dir: string, slots: number, whom: object = {}): (() => void) | undefined {
   const token = randomUUID();
-  const mine = { ...self(), cwd: process.cwd(), startedAt: Date.now(), token };
+  const mine = { ...self(), cwd: process.cwd(), startedAt: Date.now(), token, ...whom };
   // Written whole, then linked into place: an exclusive create that is never visible empty.
   const temp = join(dir, `.slot-${token}`);
   try {
@@ -248,11 +360,11 @@ function takeSlot(dir: string, slots: number): (() => void) | undefined {
 }
 
 /** Read by others (K-01) to leave slot waits out of a job's wall clock. */
-function writeWaiting(dir: string): string | undefined {
+function writeWaiting(dir: string, whom: object = {}): string | undefined {
   const file = join(dir, 'waiting', `${process.pid}-${randomUUID()}`);
   try {
     mkdirSync(join(dir, 'waiting'), { recursive: true, mode: 0o700 });
-    writeFileSync(file, JSON.stringify({ ...self(), since: Date.now() }), { mode: 0o600 });
+    writeFileSync(file, JSON.stringify({ ...self(), since: Date.now(), ...whom }), { mode: 0o600 });
     return file;
   } catch {
     return undefined;

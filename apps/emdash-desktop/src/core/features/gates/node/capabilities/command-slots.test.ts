@@ -1,21 +1,32 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { CommandResult, RunCommand } from '@emdash/gates-core';
 import { afterEach, describe, expect, it } from 'vitest';
+import { gateRequestDir } from '@core/features/exec-runs/api/node/sandbox-settings';
 import {
+  defaultSlotDir,
   gateCommandSlots,
   isHoldingLease,
   limitShellCommands,
   processStartTime,
+  startGateBroker,
 } from './command-slots';
 
 const dirs: string[] = [];
 /** Never the real host lease directory. */
 const freshDir = () => {
   const dir = mkdtempSync(join(tmpdir(), 'command-slots-'));
-  dirs.push(dir);
+  dirs.push(dir, `${dir}-requests`);
   return dir;
 };
 afterEach(() => {
@@ -238,5 +249,83 @@ describe('one host-wide lease set', () => {
     const limited = limitShellCommands(run, 1, { dir, maxHoldMs: 20 });
     await expect(limited('sleep 99999', opts())).resolves.toMatchObject({ timedOut: true });
     expect(readdirSync(dir).filter((name) => name.startsWith('slot-'))).toEqual([]);
+  });
+});
+
+/**
+ * A factory worker's `gated.mjs`: it may not write the lease directory (`readOnly` stands in for
+ * the sandbox), so the app takes the slot for it.
+ */
+function sandboxedGate(dir: string, command: string) {
+  const script = `${importSlots}
+    import { runGated } from ${JSON.stringify(new URL('./gated.mjs', SLOTS_MJS).href)};
+    process.exit(await runGated(['sh', '-c', ${JSON.stringify(command)}], { acquire: () =>
+      gate.acquireGateSlot({ dir: ${JSON.stringify(dir)}, readOnly: true, pollMs: 10, log() {} }) }));`;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script]);
+  return { pid: child.pid!, code: new Promise((resolve) => child.once('close', resolve)) };
+}
+
+describe('sandboxed workers, through the app', () => {
+  const slotFiles = (dir: string) => readdirSync(dir).filter((name) => name.startsWith('slot-'));
+
+  it('run one at a time on one slot, with a waiting entry and a lease the app holds', async () => {
+    const dir = freshDir();
+    const stop = startGateBroker(1, { dir, pollMs: 10 });
+    try {
+      const lock = join(dir, '..', `${basename(dir)}-lock`);
+      dirs.push(lock);
+      // mkdir fails if another worker's command is running at the same time.
+      const command = `mkdir '${lock}' || exit 1; sleep 0.4; rmdir '${lock}'`;
+      const workers = [1, 2, 3].map(() => sandboxedGate(dir, command));
+      const seen = { waiting: false, holding: false };
+      const probe = setInterval(() => {
+        for (const worker of workers) {
+          const start = processStartTime(worker.pid);
+          if (!start || !isHoldingLease(worker.pid, start, dir)) continue;
+          if (readdirSync(dir).includes('waiting') && readdirSync(join(dir, 'waiting')).length) {
+            seen.waiting = true;
+          }
+          seen.holding = true;
+        }
+      }, 20);
+      expect(await Promise.all(workers.map((worker) => worker.code))).toEqual([0, 0, 0]);
+      clearInterval(probe);
+      expect(seen).toEqual({ waiting: true, holding: true });
+      await expect.poll(() => slotFiles(dir)).toEqual([]);
+      expect(readdirSync(join(dir, 'waiting'))).toEqual([]);
+    } finally {
+      stop();
+    }
+  }, 20_000);
+
+  it('a nested gate reuses the slot the app holds for the outer one', async () => {
+    const dir = freshDir();
+    const stop = startGateBroker(1, { dir, pollMs: 10 });
+    try {
+      const inner = `import { acquireGateSlot } from '${SLOTS_MJS.href}';
+        acquireGateSlot({ dir: '${dir}', readOnly: true, pollMs: 10, log() {} })();`;
+      const command = `'${process.execPath}' --input-type=module -e "${inner}"`;
+      expect(await sandboxedGate(dir, command).code).toBe(0);
+    } finally {
+      stop();
+    }
+  }, 10_000);
+
+  it('never writes or reads through a link a worker planted', async () => {
+    const dir = freshDir();
+    const target = join(dir, 'precious');
+    writeFileSync(target, 'keep');
+    mkdirSync(`${dir}-requests`, { mode: 0o700 });
+    symlinkSync(target, join(`${dir}-requests`, '.broker'));
+    symlinkSync(target, join(`${dir}-requests`, '00000000-0000-0000-0000-000000000000'));
+    const stop = startGateBroker(1, { dir, pollMs: 5 });
+    await tick();
+    expect(readFileSync(target, 'utf8')).toBe('keep');
+    expect(slotFiles(dir)).toEqual([]);
+    stop();
+  });
+
+  it('uses the one request directory a worker sandbox may write', () => {
+    expect(gateRequestDir()).toBe(`${defaultSlotDir()}-requests`);
   });
 });

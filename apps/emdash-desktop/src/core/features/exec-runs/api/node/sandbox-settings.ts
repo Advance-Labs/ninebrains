@@ -10,14 +10,14 @@
  * - `failIfUnavailable` makes the CLI refuse to run rather than silently run unsandboxed
  *   (documented for the Agent SDK's sandbox object, which is the same settings block).
  */
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { LaneGitPaths } from './lane-git-paths';
 import type { ExecPreset } from './types';
 
 export interface SandboxSettingsInput {
   preset: ExecPreset;
-  /** The run's own directory: the only place a worker may write. */
+  /** The run's own directory: with the gate request directory, all a worker may write. */
   worktree: string;
   /** `<userData>/ninebrains`: tokens, lane mcp.json, Brain DB, evidence, transcripts. */
   ninebrainsDataDir: string;
@@ -108,6 +108,15 @@ export function gitControlPaths(git: LaneGitPaths): string[] {
   ];
 }
 
+/**
+ * Where a worker's sandboxed `gated.mjs` asks the app for a heavy-job slot (#158). The leases
+ * themselves stay read-only to it. Keep identical to gate-slots.mjs (`<lease dir>-requests`).
+ */
+export function gateRequestDir(): string {
+  const base = process.platform === 'win32' ? tmpdir() : '/tmp';
+  return join(base, `ninebrains-gate-${process.getuid?.() ?? 'user'}-requests`);
+}
+
 const isInside = (child: string, parent: string): boolean => {
   const rel = relative(parent, child);
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
@@ -140,7 +149,7 @@ export function buildClaudeSandboxSettings(input: SandboxSettingsInput): ClaudeS
       filesystem: {
         denyRead: unique,
         allowRead: [worktree],
-        allowWrite: input.preset === 'worker' ? [worktree] : [],
+        allowWrite: input.preset === 'worker' ? [worktree, gateRequestDir()] : [],
         denyWrite: [...(input.preset === 'reviewer' ? [worktree] : []), ...gitDeny],
       },
     },
