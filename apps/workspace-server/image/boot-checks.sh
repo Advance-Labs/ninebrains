@@ -22,6 +22,15 @@ check 'triage secrets are 0700 nbtriage' owns /var/lib/ninebrains-triage/secrets
 check 'factory.db belongs to nbfactory' is 'stat -c %U /var/lib/ninebrains-factory/state/factory.db' nbfactory
 check 'socket dir is 0700 nbfactory' owns /run/ninebrains-factory nbfactory:nbfactory:700
 check 'audit log is append-only' sh -c "lsattr /var/log/ninebrains-audit/audit.log | cut -d' ' -f1 | grep -q a"
+check 'the factory can read the audit log' runuser -u nbfactory -- test -r /var/log/ninebrains-audit/audit.log
+# Rotate one line, then try the result as the factory.
+echo '{}' >>/var/log/ninebrains-audit/audit.log
+/usr/local/lib/ninebrains/audit-rotate.sh
+old=$(find /var/log/ninebrains-audit -name 'audit.log.*' | head -n 1)
+check 'the factory can read a rotated audit log' runuser -u nbfactory -- test -r "$old"
+check 'the factory cannot write a rotated audit log' not runuser -u nbfactory -- sh -c ": >>'$old'"
+check 'the factory unit can write its secret store' nsenter -t "$(systemctl show -p MainPID --value ninebrains-factory)" -m -- \
+  runuser -u nbfactory -- test -w /var/lib/ninebrains-factory/secrets
 check 'everything under /opt/ninebrains is root:root' is 'find /opt/ninebrains ! -user root -print -quit' ''
 check 'dev cannot write anything under /opt/ninebrains' is "runuser -u dev -- find -H /opt/ninebrains ! -type l -writable -print -quit" ''
 check 'dev cannot move the current link' not as_dev ln -sfn /tmp "$opt/current"
@@ -59,6 +68,9 @@ check 'tailnet status is written' sh -c \
 check 'dev cannot run tailscale set' not as_dev tailscale set --hostname x
 check 'the Tailscale key is gone' is "grep -rl tskey-auth- /root /var/lib/cloud /run/cloud-init /var/log /etc" ''
 check 'user-data is deleted' test ! -e /var/lib/cloud/instance/user-data.txt
+check 'the seed is not mounted' not findmnt -S LABEL=cidata
+check 'dev cannot look inside /root' not as_dev ls /root
+check 'dev cannot read the seed disk' not as_dev head -c 1 /dev/disk/by-label/cidata
 check 'gate hook and one slot' sh -c 'grep -q claude-heavy-gate /home/dev/.claude/settings.json && [ "$(cat /home/dev/.ninebrains/gate-slots)" = 1 ]'
 
 # The pinned hash refuses any other artifact.

@@ -85,7 +85,8 @@ check VM_RAM_MB '^[0-9]{4,6}$'
 [ "$VM_RAM_MB" -ge 4096 ] || fail "host.env: VM_RAM_MB must be at least 4096"
 check HYPERVISOR '^(virtualbox|none)$'
 
-# ---- seed
+# ---- seed: holds the Tailscale key, so everything written from here on is private to the builder
+umask 077
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 [ "$out" != / ] || fail "--out must not be the filesystem root"
@@ -160,6 +161,8 @@ cp "$here/../../../tooling/scripts/gated.mjs" "$here/../../../tooling/scripts/ga
   "$iso/rootfs/usr/local/lib/ninebrains/gate/"
 cp "${files[@]}" "$payloads/$artifact" "$here/../install.sh" "$iso/payloads/"
 if [ -n "$mobile" ]; then cp -R "$mobile" "$iso/payloads/mobile"; fi
+# Removed first: writing over an old file would keep its old mode.
+rm -f "${out:?}/seed.iso"
 xorriso -as mkisofs -quiet -V cidata -J -r -o "$out/seed.iso" "$iso"
 rm -rf "${out:?}/iso"
 

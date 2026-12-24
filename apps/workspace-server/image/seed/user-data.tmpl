@@ -40,6 +40,8 @@ write_files:
     content: '@TS_AUTHKEY@'
 
 runcmd:
-  - mkdir -p /mnt/nb-seed
-  - mount -o ro /dev/disk/by-label/cidata /mnt/nb-seed
-  - bash /mnt/nb-seed/provision.sh /mnt/nb-seed 2>&1 | tee /var/log/nb-provision.log
+  # Under a 0700 folder: the seed holds the Tailscale key, and `dev` runs agents.
+  - install -d -m 0700 /root/nb-seed
+  - mount -o ro,nosuid,nodev /dev/disk/by-label/cidata /root/nb-seed && bash /root/nb-seed/provision.sh /root/nb-seed 2>&1 | tee /var/log/nb-provision.log
+  # Its own entry, so it also runs when provisioning failed.
+  - umount /root/nb-seed
