@@ -16,7 +16,7 @@ describe.each([
     });
   });
 
-  // Known open: workers (child_process.fork), the ACP adapters and brain-mcp all run this binary
+  // C11 open (H-11): workers (child_process.fork), the ACP adapters and brain-mcp all run this binary
   // with ELECTRON_RUN_AS_NODE. Turning the fuse off today breaks them. See fuses.ts.
   it('keeps RunAsNode on until nothing needs it', () => {
     expect(config.electronFuses?.runAsNode).toBe(true);

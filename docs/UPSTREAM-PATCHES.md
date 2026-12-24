@@ -1917,7 +1917,7 @@ docs map.
 
 Release builds fuse off the Node inspector and `NODE_OPTIONS`, load only an integrity-checked asar,
 and refuse `--remote-debugging-port`/`-pipe`. `runAsNode` stays on: workers, the ACP adapters and
-brain-mcp need it. New files (presence helper, release guard, fuses, profiling config, smoke) are
+brain-mcp need it, so C11 stays open (H-11). New files (presence helper, release guard, fuses, profiling config, smoke) are
 not listed.
 
 | File (under `apps/emdash-desktop/`) | Change | Why |

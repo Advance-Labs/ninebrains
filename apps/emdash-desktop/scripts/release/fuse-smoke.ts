@@ -108,8 +108,6 @@ for (const [name, args, env] of [
   await stop(run.child);
 }
 
-console.log(
-  'open ELECTRON_RUN_AS_NODE=1 still gives a REPL: runAsNode stays on (scripts/release/lib/fuses.ts)'
-);
+console.log('OPEN C11 (H-11): ELECTRON_RUN_AS_NODE=1 still gives a REPL, runAsNode is on');
 rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 process.exit(failures === 0 ? 0 : 1);
