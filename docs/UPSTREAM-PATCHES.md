@@ -1820,3 +1820,9 @@ terminal, or the Activity badge. All three are hidden, not deleted.
 | `src/core/features/workbench/contributions/settings.ts` | `hideContextBar` defaults to `true` | Upstream already had the setting; Settings → Interface turns the bar back on |
 | `src/core/features/tasks/browser/components/activity-badge.tsx` | `ActivityBadge` renders only when a step failed | A failed setup or run script is still the one thing worth a titlebar badge |
 | `src/core/features/workbench/browser/home-view.browser.test.tsx`, `src/renderer/tests/browser/terminal-shell-menu.test.tsx` | Mock the flag on | Keep the hidden entry points tested |
+
+## 125. Release 0.3.2 (`chore/release-0.3.2`)
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/package.json` | `version` 0.3.1 → 0.3.2 | Written by `pnpm run release:prepare 0.3.2`; `release.yml` refuses a version that does not match |
