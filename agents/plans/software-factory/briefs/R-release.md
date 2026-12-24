@@ -5,7 +5,8 @@
 [Lucas checklist](../03-lucas-checklist.md).
 
 **R-A, R-B (User go).** An agent prepares, Lucas runs: a PR that flips `MISSION_CONTROL_ENABLED`
-(R-A) or `FACTORY_ENABLED` (R-B) to `true`, then `pnpm run release:prepare`; Lucas publishes. R-B's
+(R-A) or `FACTORY_ENABLED` (R-B) to `true`, then `pnpm run release:prepare`; Lucas publishes. R-B needs H-11
+merged (C11 closed) or Lucas's written acceptance of the gap in `STATUS.md`. R-B's
 script includes the brain-core DB backup, `claude /status`, and the one-time F22 check. After R-B's
 first real factory job, set `maxUsdPerDay` to about four times that job's list-price cost and
 record both numbers in `STATUS.md` (R4-15).
