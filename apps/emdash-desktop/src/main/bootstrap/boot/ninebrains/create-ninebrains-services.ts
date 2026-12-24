@@ -440,6 +440,11 @@ export async function createNinebrainsServices(
       brain,
       git: landingGit,
       builderToken: deps.builderToken,
+      workerObjects: async (jobId) => {
+        const path = await jobWorktrees?.reopen(jobId);
+        if (!path) throw new Error(`Job ${jobId} has no worktree.`);
+        return (await readLaneHead(path)).objects;
+      },
       pullRequests: deps.pullRequests,
       onError,
     });

@@ -1,7 +1,8 @@
 /**
  * Software factory K-03: what happens to a factory PR after K-02 opened it. Polls PR sync, moves
  * `Job.landing`, requeues on red CI or a conflict, and records merges made in the GitHub UI. The
- * PR head and base are fetched by main itself; nothing here merges.
+ * PR head and base are fetched by main itself; nothing here merges. A redo that has to merge the
+ * base gets it copied into its repository first: the worker cannot fetch.
  */
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -47,6 +48,8 @@ export interface LandingSyncDeps {
   git: LandingGitOptions;
   github?: GitHubApiOptions;
   builderToken(projectId: string): Promise<string | null>;
+  /** The object store of the job's worktree. */
+  workerObjects(jobId: string): Promise<string>;
   pullRequests: PullRequestReads;
   onError(context: string, error: unknown): void;
   now?: () => number;
@@ -222,7 +225,11 @@ export function createLandingSync(deps: LandingSyncDeps) {
     const record = await recordOf(jobId);
     const pushed = landing.lastFactoryPushSha!;
     const verification = before.result?.verification;
-    const head = await judgeHead(repo, pushed, verification?.baseSha);
+    // A base merge accepted earlier stays verified when the base moves on: nothing was pushed.
+    const accepted =
+      (landing.state === 'ready' || landing.state === 'ci_pending') &&
+      repo.head === landing.prHeadSha;
+    const head = accepted ? 'verified' : await judgeHead(repo, pushed, verification?.baseSha);
     const { ci, failed } = ciOf(pr.checks.filter((c) => c.commitSha === pr.headRefOid));
     const mergeable = mergeableOf(pr);
     const [parent] = await repo.parents(pushed);
@@ -249,9 +256,17 @@ export function createLandingSync(deps: LandingSyncDeps) {
     if (pr.baseRefName !== (record.base ?? last.baseBranch)) {
       return hand('The PR base branch was changed outside the factory.');
     }
+    const handOverBase = async () =>
+      repo.handOver(await deps.workerObjects(jobId), repo.baseTip, verification?.baseSha);
     if (head === 'regate') {
-      write(jobId, facts);
-      return requeue(job, 'regate', `The PR branch was updated from ${last.baseBranch}.`);
+      await handOverBase();
+      requeue(
+        job,
+        'regate',
+        `The PR branch was updated from ${last.baseBranch}. Merge ${repo.baseTip} into your branch.`
+      );
+      // After the requeue: an unverified head must never be left on a `ready` landing.
+      return write(jobId, facts);
     }
     if (!verification?.verified) return hand('The gates could not verify this change.');
     if (ci === 'red' || mergeable === false) {
@@ -265,6 +280,7 @@ export function createLandingSync(deps: LandingSyncDeps) {
         mergeable === false
           ? `The PR conflicts with ${last.baseBranch} at ${repo.baseTip}. Merge it in and resolve.`
           : await ciFeedback(token, last.repo, failed);
+      if (mergeable === false) await handOverBase();
       write(jobId, facts);
       // A conflict counts as a failed attempt too, or an unresolved one would loop for ever.
       // At the limit the Brain hands the landing to a human instead.

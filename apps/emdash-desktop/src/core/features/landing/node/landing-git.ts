@@ -117,6 +117,41 @@ async function mainGit(options: LandingGitOptions, token: string) {
   return { git, env, authed, run, init };
 }
 
+interface PipeEnd {
+  args: string[];
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+}
+
+/** `pack-objects` of `revs` in one repository, piped into `index-pack` for another. */
+async function pipeObjects(
+  git: BoundExec,
+  { revs, pack, index }: { revs: string[]; pack: PipeEnd; index: PipeEnd }
+): Promise<void> {
+  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  const from = await git.spawn([...NO_INDEXES, 'pack-objects', ...pack.args, '--stdout', '-q'], {
+    cwd: pack.cwd,
+    env: pack.env,
+    signal,
+  });
+  const to = await git.spawn([...NO_INDEXES, 'index-pack', ...index.args, '--stdin'], {
+    cwd: index.cwd,
+    env: index.env,
+    signal,
+  });
+  const exits = [from, to].map((child) => once(child, 'close'));
+  from.stderr.resume();
+  to.stderr.resume();
+  to.stdout.resume();
+  from.stdin.on('error', () => {});
+  from.stdin.end(revs.map((rev) => `${rev}\n`).join(''));
+  const piped = await pipeline(from.stdout, to.stdin).catch((error: unknown) => error);
+  const codes = (await Promise.all(exits)).map(([code]) => code);
+  if (piped !== undefined || codes.some((code) => code !== 0)) {
+    throw new Error('git could not copy the objects.');
+  }
+}
+
 /** The bare mirror of `repo`, with `refspec` fetched from GitHub by main. */
 const mirrorPath = (options: LandingGitOptions, repo: string) =>
   join(options.dir, 'mirrors', `${repo.replace('/', '__')}.git`);
@@ -196,28 +231,13 @@ export async function openPushRepo(
   const importTree = async (tree: string, baseSha: string) => {
     const have = new Set(await objectsIn(`${baseSha}^{tree}`, env));
     const want = [...new Set(await objectsIn(tree, reading))].filter((oid) => !have.has(oid));
-    const signal = AbortSignal.timeout(TIMEOUT_MS);
-    const pack = await git.spawn([...NO_INDEXES, 'pack-objects', '--stdout', '-q'], {
-      cwd: path,
-      env: reading,
-      signal,
-    });
-    const index = await git.spawn([...NO_INDEXES, 'index-pack', '--strict', '--stdin'], {
-      cwd: path,
-      env,
-      signal,
-    });
-    const exits = [pack, index].map((child) => once(child, 'close'));
-    pack.stderr.resume();
-    index.stderr.resume();
-    index.stdout.resume();
-    pack.stdin.on('error', () => {});
-    pack.stdin.end(want.map((oid) => `${oid}\n`).join(''));
-    const piped = await pipeline(pack.stdout, index.stdin).catch((error: unknown) => error);
-    const codes = (await Promise.all(exits)).map(([code]) => code);
-    if (piped !== undefined || codes.some((code) => code !== 0)) {
+    await pipeObjects(git, {
+      revs: want,
+      pack: { args: [], cwd: path, env: reading },
+      index: { args: ['--strict'], cwd: path, env },
+    }).catch(() => {
       throw new Error("The worker's objects did not verify; refusing to push them.");
-    }
+    });
   };
 
   return {
@@ -281,6 +301,11 @@ export interface SyncRepo {
   /** Whether `sha`'s tree is exactly that of a clean merge of `a` and `b`. */
   isMergeOf(sha: string, a: string, b: string): Promise<boolean>;
   changedPaths(from: string, to: string): Promise<ChangedPath[]>;
+  /**
+   * Copies `tip`'s history into the job's object store, down to `known`, which it already has.
+   * git runs in the mirror only, so none of the worker's config or hooks is read.
+   */
+  handOver(workerObjects: string, tip: string, known?: string): Promise<void>;
 }
 
 /** K-03: reads GitHub's side of one job's PR, in main's own mirror. Never the worker's objects. */
@@ -290,7 +315,7 @@ export async function openSyncRepo(
 ): Promise<SyncRepo> {
   const { repo, baseBranch, jobId, token, withHead } = fetch;
   assertNames(repo, baseBranch, jobId);
-  const { authed, run, init } = await mainGit(options, token);
+  const { git, env, authed, run, init } = await mainGit(options, token);
   const mirror = mirrorPath(options, repo);
   if (!(await exists(join(mirror, 'HEAD')))) await init(mirror);
   const fetched = async (from: string, as: string) => {
@@ -329,6 +354,16 @@ export async function openSyncRepo(
       // A conflicting or impossible merge exits non-zero: not a match.
       const merged = await run(mirror, ['merge-tree', '--write-tree', a, b]).catch(() => null);
       return merged === (await run(mirror, ['rev-parse', `${sha}^{tree}`]));
+    },
+    async handOver(workerObjects, tip, known) {
+      const revs = known ? [tip, `^${known}`] : [tip];
+      check(tip, ...(known ? [known] : []));
+      // No ref: a fresh pack outlives the redo, and nothing is written among the worker's refs.
+      await pipeObjects(git, {
+        revs,
+        pack: { args: ['--revs'], cwd: mirror, env },
+        index: { args: [], cwd: mirror, env: { ...env, GIT_OBJECT_DIRECTORY: workerObjects } },
+      });
     },
     async changedPaths(from, to) {
       check(from, to);

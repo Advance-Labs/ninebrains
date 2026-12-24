@@ -57,6 +57,9 @@ async function setup() {
   };
   const base = await commit({ 'app.txt': 'base\n', 'lib.js': 'const s = "a b";\n' });
   git(clone, 'push', '-q', 'origin', 'main');
+  // The repository the job's worktree shares: it has not fetched anything since.
+  const worker = join(root, 'worker');
+  git(root, 'clone', '-q', '--no-local', remote, worker);
 
   const fixture = await createGateFixture();
   disposers.push(() => fixture.dispose());
@@ -200,6 +203,7 @@ async function setup() {
     git: { dir: landingDir, remoteUrlOf: () => remote },
     github: { apiUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}` },
     builderToken: async () => PAT,
+    workerObjects: async () => join(worker, '.git', 'objects'),
     pullRequests,
     onError: (context, error) => errors.push(`${context}: ${String(error)}`),
   });
@@ -244,6 +248,7 @@ async function setup() {
     pushed,
     clone,
     remote,
+    worker,
     sync,
     run,
     pass,
@@ -320,12 +325,16 @@ describe('K-03 landing state', () => {
     expect(f.errors).toEqual([]);
   });
 
-  it('sends a conflict back as feedback', async () => {
+  it('sends a conflict back as feedback, with the base where the worker can merge it', async () => {
     const f = await setup();
+    const main = await f.advanceMain();
+    expect(() => git(f.worker, 'cat-file', '-e', main)).toThrow();
     f.pr.mergeable = 'CONFLICTING';
     const after = await f.run();
     expect(after).toMatchObject({ state: 'ready', requeueReason: 'ci_red' });
-    expect(after.reason).toContain('conflicts with main');
+    expect(after.reason).toContain(`conflicts with main at ${main}`);
+    // The whole history down to what it had, not just the one commit object.
+    git(f.worker, 'merge', '-q', '--no-edit', main);
     expect(after.landing?.mergeable).toBe(false);
   });
 
@@ -353,9 +362,23 @@ describe('K-03 landing state', () => {
     const f = await setup();
     const main = await f.advanceMain();
     f.pushHead(f.commitTree(f.mergeTree(main, f.pushed), f.pushed, main));
-    await f.advanceMain('third.txt');
+    const tip = await f.advanceMain('third.txt');
     const after = await f.run();
     expect(after).toMatchObject({ state: 'ready', requeueReason: 'regate', attempts: 0 });
+    expect(after.reason).toContain(tip);
+    git(f.worker, 'merge', '-q', '--no-edit', tip);
+  });
+
+  it('keeps an accepted base merge ready when the base moves again', async () => {
+    const f = await setup();
+    const main = await f.advanceMain();
+    f.pushHead(f.commitTree(f.mergeTree(main, f.pushed), f.pushed, main));
+    await f.run();
+    const tip = await f.advanceMain('third.txt');
+    const after = await f.run();
+    expect(f.errors).toEqual([]);
+    expect(after).toMatchObject({ state: 'done', attempts: 0 });
+    expect(after.landing).toMatchObject({ state: 'ready', baseSyncSha: tip });
   });
 
   it.each([
