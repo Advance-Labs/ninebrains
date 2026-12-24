@@ -100,7 +100,10 @@ import type { TaskProviderOpts } from '@core/features/workspaces/api/node/worksp
 import { createWorkspaceDeletionSweepKind } from '@core/features/workspaces/node/sweep/workspace-deletion-sweep';
 import { WorkspaceRegistryBackfillService } from '@core/features/workspaces/node/sync/workspace-registry-backfill';
 import { WorkspaceRegistrySyncService } from '@core/features/workspaces/node/sync/workspace-registry-sync-service';
-import { MISSION_CONTROL_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
+import {
+  FACTORY_ENABLED,
+  MISSION_CONTROL_ENABLED,
+} from '@core/primitives/app-identity/api/fork-flags';
 import { readGitHubOAuthClientId } from '@core/primitives/app-identity/api/github-oauth-app';
 import { startPeriodicSweep } from '@core/primitives/periodic-sweep/node/periodic-sweep';
 import { DEFAULT_AGENT_GIT_CREDENTIALS } from '@core/primitives/project-settings/api';
@@ -158,6 +161,7 @@ import { telemetryService } from '@main/lib/telemetry';
 import { appScope } from '../../core/app-scope';
 import { step } from '../../core/phase';
 import { setCoreServiceInstances } from '../../core/service-instances';
+import { createIntake } from '../ninebrains/create-intake';
 import { createLocalSignals } from '../ninebrains/create-local-signals';
 import {
   createNinebrainsServices,
@@ -207,6 +211,8 @@ export type ServicesBundle = {
   readonly reconcileSweep: ReconcileSweepService;
   /** Ninebrains E-05. Absent with Mission Control off. */
   readonly localSignals: ReturnType<typeof createLocalSignals> | undefined;
+  /** Ninebrains J-03. Absent with the factory off. */
+  readonly intake: ReturnType<typeof createIntake> | undefined;
 };
 
 export async function bootServices(
@@ -645,6 +651,23 @@ export async function bootServices(
       resolveProjectGitHubAccount,
     },
   });
+  const resolveProjectRepositoryUrls = async (projectId: string): Promise<string[]> => {
+    const attached = projectManager.requireAttached(projectId);
+    if (!attached.success || !attached.data.hasRepository) return [];
+    const remotes = (
+      await attached.data.git.repository.model.state(attached.data.repository, 'remotes').snapshot()
+    ).data.remotes;
+    const resolved = await Promise.all(
+      remotes.map(async (remote) => await githubRepositoryResolver.resolve(remote.url))
+    );
+    return [
+      ...new Set(
+        resolved.flatMap((repository) =>
+          repository.success ? [repository.data.repositoryUrl] : []
+        )
+      ),
+    ];
+  };
   const pullRequestsRegistration = new PullRequestsRegistration({
     getClient: getPullRequestsRuntimeClient,
     onProjectOpened: (handler) => projectManager.on('projectOpened', handler),
@@ -655,25 +678,7 @@ export async function bootServices(
       if (!attached.success || !attached.data.hasRepository) return undefined;
       return attached.data.gitRepository.subscribeRemotes(handler);
     },
-    resolveProjectRepositoryUrls: async (projectId) => {
-      const attached = projectManager.requireAttached(projectId);
-      if (!attached.success || !attached.data.hasRepository) return [];
-      const remotes = (
-        await attached.data.git.repository.model
-          .state(attached.data.repository, 'remotes')
-          .snapshot()
-      ).data.remotes;
-      const resolved = await Promise.all(
-        remotes.map(async (remote) => await githubRepositoryResolver.resolve(remote.url))
-      );
-      return [
-        ...new Set(
-          resolved.flatMap((repository) =>
-            repository.success ? [repository.data.repositoryUrl] : []
-          )
-        ),
-      ];
-    },
+    resolveProjectRepositoryUrls,
     // Translates resolver provenance into the registration's structural
     // contract so per-sync identity fails closed with an honest status
     // (spec: github-git-settings §7/§8).
@@ -949,7 +954,21 @@ export async function bootServices(
         publish: (notification) => void notificationService.publish(notification),
       })
     : undefined;
+  // Ninebrains: J-03 GitHub issue intake, dark until the factory ships.
+  const intake = FACTORY_ENABLED
+    ? createIntake({
+        db,
+        scope: appScope,
+        ninebrains,
+        github: {
+          listAccounts: () => githubAccountService.listAccounts(),
+          getToken: (host, context) => githubApiAuthService.getToken(host, context),
+        },
+        resolveProjectRepositoryUrls,
+      })
+    : undefined;
   return {
+    intake,
     localSignals,
     account: accountService,
     automations: automationsService,

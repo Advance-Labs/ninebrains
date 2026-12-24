@@ -125,6 +125,18 @@ export class Brain {
     return mutate(this.ctx, (tx) => jobs.updateLanding(this.ctx, tx, identity, jobId, landing));
   }
 
+  updateSourceJob(
+    identity: Identity,
+    jobId: JobId,
+    patch: Parameters<typeof jobs.updateSourceJob>[4]
+  ): Job {
+    return mutate(this.ctx, (tx) => jobs.updateSourceJob(this.ctx, tx, identity, jobId, patch));
+  }
+
+  archiveJob(identity: Identity, jobId: JobId): Job {
+    return mutate(this.ctx, (tx) => jobs.archiveJob(this.ctx, tx, identity, jobId));
+  }
+
   requeueFactoryJob(
     identity: Identity,
     jobId: JobId,

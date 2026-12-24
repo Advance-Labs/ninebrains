@@ -2013,3 +2013,18 @@ files and Ninebrains-only slices (brain, mission-control, brain-core) are not li
 |---|---|---|
 | `src/core/manifests/shared/settings-contributions.ts` | Adds `ninebrains.factoryBudgets` and `ninebrains.factoryState` | Budgets, Pause record and day spend survive restarts |
 | `src/core/services/settings/node/wire-controller.ts`, `wire-controller.test.ts` | Refuses renderer writes to `ninebrains.factoryState` | A generic settings write would skip the presence check (R5-4) |
+
+## 141. Software factory J-03: GitHub issue intake (`sf/j-03`)
+
+All of it is off unless `FACTORY_ENABLED` is on; the `intake` wire domain then answers
+`unavailable`. New files (the plugin's `impl/github/intake.ts`, the intake slice,
+`factory-issue-reader.ts`, `create-intake.ts`) are not listed.
+
+| File | Change |
+|---|---|
+| `packages/plugins/src/issues/capabilities/issues.ts`, `types.ts`, `index.ts` | Optional reads: issues by label, one issue's label and edit history, a user's permission, repo admins. |
+| `packages/plugins/src/issues/impl/github/index.ts` | Registers those reads. |
+| `packages/plugins/src/issues/impl/github/index.test.ts` | Tests which 403s read as `forbidden`. |
+| `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Builds intake; `resolveProjectRepositoryUrls` is lifted out of the pull-requests registration so both use it. |
+| `apps/emdash-desktop/src/main/bootstrap/boot/wiring.ts` | Passes `intake` to the controllers. |
+| `apps/emdash-desktop/src/core/manifests/node/controllers.ts`, `shared/domain-contracts.ts` | Registers the `intake` domain. |
