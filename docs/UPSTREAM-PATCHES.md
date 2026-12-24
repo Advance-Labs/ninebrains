@@ -2075,3 +2075,17 @@ files and Ninebrains-only slices (brain, intake, mission-control) are not listed
 | ------------------------------------------------ | ----------------------------------------------------------------------- | ------------------------------------------------------------------------ |
 | `apps/emdash-desktop/vitest.config.ts`           | `browser` project includes `tooling/factory-harness/**/*.browser.test.tsx` | F20 renders the Mission Control surfaces in a real browser               |
 | `apps/emdash-desktop/tsconfig.{node,browser}.json` | That file moves from the Node program to the browser program          | It imports renderer components, which the Node program must not see      |
+
+## 147. Software factory C0-C: runtime contracts and command table
+
+The factory runtime (`packages/core/src/runtimes/factory/`), `apps/workspace-server/src/factory/`
+and `apps/workspace-server/src/commands/` are new fork code. Files inherited from Emdash that
+changed:
+
+- `apps/workspace-server/src/index.ts`: a table loads one file per new command
+  (`Ninebrains:` comments). The existing commands are unchanged.
+- `apps/workspace-server/src/config.ts`: eight command names and the factory keys, returned under
+  `factory` only when one is set.
+- `apps/workspace-server/src/config.test.ts`: one case for the factory keys.
+- `packages/core/package.json`, `packages/core/tsdown.config.ts`: the `runtimes/factory/node` and
+  `runtimes/factory/testing` entry points.

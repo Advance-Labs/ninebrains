@@ -1,0 +1,87 @@
+/**
+ * The factory process: the host runtime plus its own status socket (contracts §3.6, R4-25). The
+ * gateway (N-03) and the sources join here; nothing is reachable from the network yet.
+ */
+import { chmod, mkdir } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { createFactoryRuntime } from '@emdash/core/runtimes/factory/node';
+import { createController, defineContract, procedure } from '@emdash/wire/rpc';
+import { z } from 'zod';
+import { serveSocket } from '../wire/serve-socket';
+
+export const FACTORY_DB_SCHEMA_VERSION = 1;
+
+const healthSchema = z.object({ version: z.string(), uptimeMs: z.number() });
+
+/** `health` and `doctor` status only. */
+export const factoryStatusContract = defineContract({
+  health: procedure({ input: z.void().optional(), output: healthSchema }),
+  doctor: procedure({
+    input: z.void().optional(),
+    output: healthSchema.extend({ schemaVersion: z.number(), paused: z.boolean() }),
+  }),
+});
+
+export interface FactoryOptions {
+  stateDir: string;
+  socketPath: string;
+  appVersion: string;
+  uid?: number;
+}
+
+export async function startFactory({
+  stateDir,
+  socketPath,
+  appVersion,
+  uid = process.getuid?.(),
+}: FactoryOptions): Promise<{ dispose(): Promise<void> }> {
+  if (uid === 0) throw new Error('the factory refuses to run as root; run it as nbfactory');
+
+  await mkdir(stateDir, { recursive: true, mode: 0o700 });
+  checkSchemaVersion(join(stateDir, 'factory.db'));
+
+  const socketDir = dirname(socketPath);
+  await mkdir(socketDir, { recursive: true, mode: 0o700 });
+  await chmod(socketDir, 0o700); // before listening, so the socket is never reachable by others
+
+  const runtime = createFactoryRuntime();
+  const startedAt = Date.now();
+  const health = () => ({ version: appVersion, uptimeMs: Date.now() - startedAt });
+  const controller = createController(factoryStatusContract, {
+    health,
+    doctor: () => ({
+      ...health(),
+      schemaVersion: FACTORY_DB_SCHEMA_VERSION,
+      paused: runtime.heartbeat.current().paused,
+    }),
+  });
+
+  const socket = await serveSocket(controller, { socketPath });
+  await chmod(socketPath, 0o600);
+
+  return {
+    async dispose() {
+      await socket.dispose();
+      await runtime.dispose();
+    },
+  };
+}
+
+/** `meta(schema_version)`: a database from a newer server is never opened for writing. */
+function checkSchemaVersion(path: string): void {
+  // Loaded here so the other commands do not print Node's experimental-SQLite warning.
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+  const db = new DatabaseSync(path);
+  try {
+    db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)").run(
+      String(FACTORY_DB_SCHEMA_VERSION)
+    );
+    const row = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
+    if (Number(row?.['value']) > FACTORY_DB_SCHEMA_VERSION) {
+      throw new Error('factory.db is from a newer version; upgrade or roll back the server');
+    }
+  } finally {
+    db.close();
+  }
+}

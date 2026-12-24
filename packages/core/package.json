@@ -40,6 +40,16 @@
       "types": "./dist/runtimes-factory-api.d.mts",
       "default": "./dist/runtimes-factory-api.mjs"
     },
+    "./runtimes/factory/node": {
+      "development": "./src/runtimes/factory/node/index.ts",
+      "types": "./dist/runtimes-factory-node.d.mts",
+      "default": "./dist/runtimes-factory-node.mjs"
+    },
+    "./runtimes/factory/testing": {
+      "development": "./src/runtimes/factory/testing/index.ts",
+      "types": "./dist/runtimes-factory-testing.d.mts",
+      "default": "./dist/runtimes-factory-testing.mjs"
+    },
     "./primitives/path/api": {
       "development": "./src/primitives/path/api/index.ts",
       "types": "./dist/primitives-path-api.d.mts",

@@ -17,6 +17,28 @@ describe('loadWorkspaceServerConfig', () => {
     });
   });
 
+  // Ninebrains: software-factory keys.
+  it('leaves unset factory keys out and reads them from EMDASH_WS_', () => {
+    const config = expectLoaded(
+      loadWorkspaceServerConfig(['factory'], {
+        EMDASH_WS_FACTORY_ENABLED: 'true',
+        EMDASH_WS_GATEWAY_LISTEN: '127.0.0.1:443',
+        EMDASH_WS_PINNED_SERVER_SHA256: 'a'.repeat(64),
+      })
+    );
+
+    expect(config).toEqual({
+      command: 'factory',
+      appVersion: '0.0.0',
+      serve: { kind: 'socket', path: undefined },
+      factory: {
+        enabled: true,
+        gatewayListen: '127.0.0.1:443',
+        pinnedServerSha256: 'a'.repeat(64),
+      },
+    });
+  });
+
   it('preserves legacy socket serving args', () => {
     const config = expectLoaded(loadWorkspaceServerConfig(['--socket', '/tmp/workspace.sock'], {}));
 
