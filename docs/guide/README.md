@@ -35,6 +35,7 @@ Ninebrains is free and open source (Apache-2.0), and a fork of
 - [Everyday workflow](ide-workflow.md): tasks, the editor, diffs, pull requests, MCP, skills and
   automations.
 - [Several computers](several-computers.md): share live sessions through one always-on machine.
+- [Rent a cloud server as your host](cloud-host.md): set one up by pasting one file.
 - [Keyboard shortcuts](keyboard-shortcuts.md).
 - [Configuration](configuration.md) and
   [files outside the data folder](files-outside-data-folder.md): settings, environment variables
