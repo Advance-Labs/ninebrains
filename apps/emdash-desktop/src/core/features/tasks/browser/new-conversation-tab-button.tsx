@@ -4,6 +4,7 @@ import { observer } from 'mobx-react-lite';
 import { useTaskViewContext } from '@core/features/tasks/contributions/browser/task-view-context';
 import { useTaskComposition } from '@core/features/workbench/api/browser/task-composition-context';
 import { useOpenModal } from '@core/manifests/browser/modal-api';
+import { BRAIN_UI_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import { BoundShortcut } from '@core/primitives/keybindings/browser/shortcut';
 import { usePaneContext } from '@core/primitives/workbench-shell/browser/tabs/pane-context';
 
@@ -79,14 +80,18 @@ export const NewConversationTabButton = observer(function NewConversationTabButt
             <MessageSquarePlus />
             New conversation
           </DropdownMenu.Item>
-          <DropdownMenu.Item
-            disabled={!taskView.isLocalWorkspace}
-            title={taskView.isLocalWorkspace ? undefined : 'The Brain TUI only runs in local tasks'}
-            onClick={handleOpenBrain}
-          >
-            <Brain />
-            Brain TUI
-          </DropdownMenu.Item>
+          {BRAIN_UI_ENABLED && (
+            <DropdownMenu.Item
+              disabled={!taskView.isLocalWorkspace}
+              title={
+                taskView.isLocalWorkspace ? undefined : 'The Brain TUI only runs in local tasks'
+              }
+              onClick={handleOpenBrain}
+            >
+              <Brain />
+              Brain TUI
+            </DropdownMenu.Item>
+          )}
         </DropdownMenu.Content>
       </DropdownMenu.Root>
     </div>

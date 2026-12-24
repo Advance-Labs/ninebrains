@@ -24,6 +24,7 @@ import { getTaskComposition } from '@core/features/workbench/api/browser/task-co
 import { getSidebarStore } from '@core/features/workbench/contributions/browser/app-stores';
 import { openModal } from '@core/manifests/browser/modal-api';
 import { projectAvailabilityUi } from '@core/manifests/browser/project-availability-ui';
+import { BRAIN_UI_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import { normalizeBrowserUrl } from '@core/primitives/browser/api';
 import { openExternal } from '@core/primitives/desktop-host/browser/host-client';
 import { getNavigation } from '@core/primitives/navigation/browser/navigation-selectors';
@@ -186,11 +187,13 @@ const taskScopeImplementation = {
   }),
   'task.openBrain': (params) => ({
     availability: () =>
-      taskAvailability(
-        params,
-        () => getTaskComposition(params.projectId, params.taskId)?.isLocalWorkspace ?? false,
-        'The Brain TUI only runs in local tasks'
-      ),
+      !BRAIN_UI_ENABLED
+        ? hidden
+        : taskAvailability(
+            params,
+            () => getTaskComposition(params.projectId, params.taskId)?.isLocalWorkspace ?? false,
+            'The Brain TUI only runs in local tasks'
+          ),
     execute: () => {
       void getTaskComposition(params.projectId, params.taskId)
         ?.openBrainTerminal()

@@ -12,6 +12,14 @@
  */
 export const UPDATES_ENABLED: boolean = true;
 
+/**
+ * Entry points to the Brain, the Planner and the Lanes grid: the home "Open Planner" action, the
+ * "Brain TUI" menu items, and the `lanes.open`, `planner.open` and `task.openBrain` commands. Off
+ * since 2026-12-24: the flow was too unintuitive to use. The features still ship; only the ways
+ * in are hidden.
+ */
+export const BRAIN_UI_ENABLED: boolean = false;
+
 /** Emdash account sign-in against Emdash's auth server. Ninebrains has no account server. */
 export const HOSTED_ACCOUNT_ENABLED: boolean = false;
 

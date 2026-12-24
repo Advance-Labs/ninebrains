@@ -29,6 +29,7 @@ import {
   type LifecycleScriptsStore,
 } from '@core/features/workspaces/api/browser/lifecycle-scripts';
 import { projectAvailabilityUi } from '@core/manifests/browser/project-availability-ui';
+import { BRAIN_UI_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import { BoundShortcut } from '@core/primitives/keybindings/browser/shortcut';
 import { cn } from '@core/primitives/styling/browser/cn';
 
@@ -291,11 +292,15 @@ export function NewTerminalButton({
             ))
           )}
           {/* Ninebrains: the Brain TUI as a terminal kind (UPSTREAM-PATCHES 80). */}
-          <DropdownMenu.Separator />
-          <DropdownMenu.Item onClick={onOpenBrain}>
-            <Brain />
-            Brain TUI
-          </DropdownMenu.Item>
+          {BRAIN_UI_ENABLED && (
+            <>
+              <DropdownMenu.Separator />
+              <DropdownMenu.Item onClick={onOpenBrain}>
+                <Brain />
+                Brain TUI
+              </DropdownMenu.Item>
+            </>
+          )}
         </DropdownMenu.Content>
       </DropdownMenu.Root>
     </div>
