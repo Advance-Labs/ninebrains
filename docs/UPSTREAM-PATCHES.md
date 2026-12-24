@@ -1922,3 +1922,9 @@ inherited from Emdash is listed.
 | File | Change | Why |
 |---|---|---|
 | `CONTRIBUTING.md` | Gate slot paragraph rewritten; new "Gated commands" section | Documents the shared slots, the config file, the 90-minute cap and how to point the `~/.claude` hook at `gated.mjs` |
+
+## 133. Software factory E-08: gate leases in the stall watchdog (`sf/e-08`)
+
+A session whose process tree holds or waits for a gate slot is not stalled. The escalations slice,
+`create-local-signals.ts` and the new `stall-gate-lease.test.ts` are Ninebrains-only, so no file
+inherited from Emdash changes.

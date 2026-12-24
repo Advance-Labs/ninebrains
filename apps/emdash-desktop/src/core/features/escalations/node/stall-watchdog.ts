@@ -1,7 +1,7 @@
 /**
  * Stall detection (software-factory E-05). A `working` session with no output or status change for
  * a window of awake time and no live child is a first-window stall; after a second window it is a
- * second-window stall. E-08 adds the gate-lease exemption.
+ * second-window stall. A session holding or waiting for a gate slot counts as busy (E-08).
  */
 export const STALL_WINDOW_MS = 15 * 60_000;
 /** A tool command can start a moment before the last output the runtime recorded. */
