@@ -2102,6 +2102,6 @@ fork code. Files inherited from Emdash that changed:
 
 | File | Change | Why |
 |---|---|---|
-| `packages/shared/src/logger/redact.ts`, `redact.test.ts` | Redacts Slack app and Linear tokens (`Ninebrains:` comment) | The host holds both (SEC-54) |
+| `packages/shared/src/logger/redact.ts`, `redact.test.ts` | Redacts Slack app, Linear and stateless `ghs_<appId>_<JWT>` GitHub installation tokens (`Ninebrains:` comments) | The host holds all three (SEC-54) |
 | `apps/workspace-server/src/config.ts` | `sentinelAppId` factory key | The App JWT needs the Sentinel App's id |
 

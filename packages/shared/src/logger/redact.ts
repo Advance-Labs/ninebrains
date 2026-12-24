@@ -27,6 +27,8 @@ const SECRET_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
   // PEM blocks (private keys)
   [/-----BEGIN[^-\n]{1,40}-----[\s\S]+?-----END[^-\n]{1,40}-----/g, '[REDACTED_PEM_BLOCK]'],
   // Known token prefixes — order matters: vendor-specific before generic
+  // Ninebrains: stateless installation tokens are `ghs_<appId>_<JWT>`, about 520 characters.
+  [/\bghs_[A-Za-z0-9._-]{36,}/g, '[REDACTED_GITHUB_TOKEN]'],
   [/\bgh[opsu]_[A-Za-z0-9]{36,255}\b/g, '[REDACTED_GITHUB_TOKEN]'],
   [/\bglpat-[A-Za-z0-9_-]{20,}\b/g, '[REDACTED_GITLAB_TOKEN]'],
   [/\bnpm_[A-Za-z0-9]{36,}\b/g, '[REDACTED_NPM_TOKEN]'],
