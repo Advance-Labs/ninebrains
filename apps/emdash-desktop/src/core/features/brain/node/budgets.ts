@@ -22,7 +22,6 @@ export interface FactoryGateDeps {
   budgets(): Promise<FactoryBudgets>;
   state: { get(): Promise<FactoryState>; set(next: FactoryState): Promise<void> };
   freeDiskGb(): Promise<number>;
-  /** K implements it from synced PR data. Absent: base CI is unknown and never trips. */
   baseCi?: BaseCiStatus;
   now?(): number;
 }
@@ -34,9 +33,16 @@ const dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: BUDGET_TZ });
 export class FactoryBudgetGate {
   /** Last Pause record read or written, for the synchronous read models. */
   current: FactoryPause = DEFAULT_FACTORY_STATE.pause;
+  /**
+   * K's landing sync implements it and is built after this gate, so it is bound late.
+   * Absent: base CI is unknown and never trips.
+   */
+  baseCi: BaseCiStatus | undefined;
   private chain: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly deps: FactoryGateDeps) {}
+  constructor(private readonly deps: FactoryGateDeps) {
+    this.baseCi = deps.baseCi;
+  }
 
   private now(): number {
     return this.deps.now?.() ?? Date.now();
@@ -94,7 +100,7 @@ export class FactoryBudgetGate {
   }
 
   private async tripped(job: Job): Promise<string[]> {
-    const { brain, baseCi } = this.deps;
+    const { brain } = this.deps;
     const budgets = await this.deps.budgets();
     const state = await this.deps.state.get();
     const freeGb = await this.deps.freeDiskGb();
@@ -113,7 +119,8 @@ export class FactoryBudgetGate {
     const openPrs = jobs.filter(
       (j) => j.landing?.prNumber != null && !['landed', 'closed'].includes(j.landing.state)
     ).length;
-    if (openPrs >= budgets.maxOpenFactoryPrs) {
+    // A job whose pull request is already open adds none, so the cap never holds its repair.
+    if (job.landing?.prNumber == null && openPrs >= budgets.maxOpenFactoryPrs) {
       rules.push(`${openPrs} factory pull requests open (limit ${budgets.maxOpenFactoryPrs})`);
     }
 
@@ -123,6 +130,7 @@ export class FactoryBudgetGate {
         .listRuns(APP_IDENTITY, { since: this.now() - 48 * 3_600_000 })
         .filter((r) => factoryIds.has(r.jobId) && dayFormat.format(r.startedAt) === today)
         .map((r) => r.jobId)
+        .filter((id) => id !== job.id) // a second run is not a second job
     ).size;
     if (startedToday >= MAX_JOBS_PER_DAY) {
       rules.push(`${startedToday} factory jobs started today (limit ${MAX_JOBS_PER_DAY})`);
@@ -135,7 +143,7 @@ export class FactoryBudgetGate {
 
     // ponytail: a job without a base branch is not checked; J-03 sets it on intake.
     if (PAUSE_ON_BASE_RED && job.repo && job.baseBranch) {
-      if (baseCi?.get(job.repo, job.baseBranch) === 'red') {
+      if (this.baseCi?.get(job.repo, job.baseBranch) === 'red') {
         rules.push(`CI is red on ${job.repo} ${job.baseBranch}`);
       }
     }

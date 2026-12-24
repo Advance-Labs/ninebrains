@@ -111,6 +111,8 @@ export type NinebrainsServices = {
   /** The Job verification modal plus Settings → Gates (the per-project test command). */
   readonly gates: GatesWireService;
   readonly routing: RoutingService;
+  /** Software factory: the persisted budgets and Pause. Undefined with FACTORY_ENABLED off. */
+  readonly factoryGate: FactoryBudgetGate | undefined;
   resolveLaneLaunch(
     conversationId: string,
     upstream: NinebrainsLaunchInput
@@ -300,7 +302,7 @@ export async function createNinebrainsServices(
             const disk = await statfs(userDataDir);
             return (disk.bavail * disk.bsize) / 1e9;
           },
-          // K passes `baseCi` here once it reads synced PR data.
+          // K binds `gate.baseCi` once its landing sync exists.
         }),
         confirmPresence: (reason: string) => confirmPresence(reason),
         priceOf: (profileId: string) => factoryProfiles.get(profileId)?.price,
@@ -500,6 +502,7 @@ export async function createNinebrainsServices(
     planner,
     gates: { ...gates.verification, ...createProjectPrefsService(gates.rigor) },
     routing,
+    factoryGate: factory?.gate,
     resolveLaneLaunch: (conversationId, upstream) =>
       brainService.resolveSessionLaunch(conversationId, upstream) ??
       laneService.resolveLaneLaunch(conversationId, upstream),
