@@ -2085,7 +2085,12 @@ changed:
 - `apps/workspace-server/src/index.ts`: a table loads one file per new command
   (`Ninebrains:` comments). The existing commands are unchanged.
 - `apps/workspace-server/src/config.ts`: eight command names and the factory keys, returned under
-  `factory` only when one is set.
-- `apps/workspace-server/src/config.test.ts`: one case for the factory keys.
+  `factory` only when one is set. A factory command's argv skips the serve option parser and is
+  returned as `args`.
+- `apps/workspace-server/src/config.test.ts`: cases for the factory keys and command argv.
+- `apps/emdash-desktop/src/core/features/machines/browser/pages/machine-details-page.tsx`: a
+  Devices section, shown only with `FACTORY_ENABLED` (placeholder panel in `../devices/`, V-02's).
+- `apps/emdash-desktop/src/core/features/machines/browser/pages/machine-details-page.browser.test.tsx`:
+  one case for that flag.
 - `packages/core/package.json`, `packages/core/tsdown.config.ts`: the `runtimes/factory/node` and
   `runtimes/factory/testing` entry points.

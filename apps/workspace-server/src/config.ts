@@ -20,6 +20,14 @@ const workspaceServerCommands = [
   'rollback',
   'doctor',
 ] as const;
+// Ninebrains: these read `serve`; every other command gets its argv untouched.
+const serverCommands: readonly WorkspaceServerCommand[] = [
+  'serve',
+  'start',
+  'stop',
+  'status',
+  'service',
+];
 const serviceActions = ['install', 'uninstall', 'status'] as const;
 
 export type WorkspaceServerCommand = (typeof workspaceServerCommands)[number];
@@ -60,6 +68,8 @@ export type WorkspaceServerConfig = {
   serve: { kind: 'stdio' } | { kind: 'socket'; path: string | undefined };
   /** Ninebrains: set only when a factory key is. */
   factory?: FactoryConfig;
+  /** Ninebrains: a factory command's own argv, set only when there is some; it parses it. */
+  args?: string[];
 };
 
 export const workspaceServerRawConfigSchema = z
@@ -109,10 +119,11 @@ export function loadWorkspaceServerConfig(
 ): Result<WorkspaceServerConfig, WorkspaceServerConfigError> {
   const command = parseCommand(argv);
   if (!command.success) return command;
+  const ownArgv = !serverCommands.includes(command.data.command);
 
   const parsed = parseConfig({
     schema: workspaceServerRawConfigSchema,
-    argv: command.data.argv,
+    argv: ownArgv ? [] : command.data.argv,
     env,
     envFiles,
     envPrefix: WORKSPACE_SERVER_ENV_PREFIX,
@@ -158,6 +169,9 @@ export function loadWorkspaceServerConfig(
     };
   }
 
+  if (ownArgv && command.data.argv.length > 0) {
+    return { success: true, data: { ...parsed.data, args: command.data.argv } };
+  }
   return parsed;
 }
 

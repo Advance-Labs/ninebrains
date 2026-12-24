@@ -39,6 +39,16 @@ describe('loadWorkspaceServerConfig', () => {
     });
   });
 
+  // Ninebrains: factory commands parse their own argv.
+  it.each([
+    ['authorize-desktop', 'abc'],
+    ['doctor', '--audit'],
+  ] as const)('passes %s %s through to the command', (command, arg) => {
+    const config = expectLoaded(loadWorkspaceServerConfig([command, arg], {}));
+
+    expect(config).toMatchObject({ command, args: [arg] });
+  });
+
   it('preserves legacy socket serving args', () => {
     const config = expectLoaded(loadWorkspaceServerConfig(['--socket', '/tmp/workspace.sock'], {}));
 
