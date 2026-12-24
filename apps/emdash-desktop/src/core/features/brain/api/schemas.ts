@@ -125,6 +125,14 @@ export type BrainRunBudgetsView = z.infer<typeof brainRunBudgetsViewSchema>;
 
 export const brainDispatcherViewSchema = z.object({
   paused: z.boolean(),
+  /** Ninebrains: the software factory's persisted Pause, when it is on. */
+  factoryPause: z
+    .object({
+      reasons: z.array(z.string()),
+      source: z.enum(['user', 'budget', 'host']).nullable(),
+    })
+    .nullable()
+    .optional(),
   /** Global STOP latched: no dispatch and no runs until cleared. */
   stopLatched: z.boolean(),
   laneModes: z.record(z.string(), laneRunModeSchema),

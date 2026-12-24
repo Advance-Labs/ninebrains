@@ -214,6 +214,8 @@ export function claimJob(
 ): Job {
   requireLane(identity, 'claim_job');
   const job = loadLiveJob(ctx.store, identity, jobId);
+  // Factory jobs go out only through the app dispatcher, which holds the Pause and budgets.
+  if (job.source) throw new ForbiddenError('factory jobs are dispatched by the app, not claimed');
   if (job.state !== 'ready') {
     throw new IllegalTransitionError(
       job.id,

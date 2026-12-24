@@ -2,6 +2,7 @@ import '@emdash/ui/style.css';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FactoryPauseBanner } from './factory-pause-banner';
 import { MissionControlList } from './mission-control-list';
 import { PermissionList } from './permission-list';
 import type { MissionRow } from './rows';
@@ -53,6 +54,20 @@ describe('mission control', () => {
   afterEach(() => {
     act(() => root.unmount());
     host.remove();
+  });
+
+  it('shows one pause banner listing every tripped rule, with Resume', async () => {
+    const onResume = vi.fn();
+    await render(
+      <FactoryPauseBanner reasons={['disk is low', '$30.00 spent']} onResume={onResume} />
+    );
+    expect(host.querySelectorAll('[data-testid="factory-pause-banner"]')).toHaveLength(1);
+    expect([...host.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+      'disk is low',
+      '$30.00 spent',
+    ]);
+    await act(async () => button('Resume')!.click());
+    expect(onResume).toHaveBeenCalledOnce();
   });
 
   it('collapses Done to its count and shows a row per session', async () => {

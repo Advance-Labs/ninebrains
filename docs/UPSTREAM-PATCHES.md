@@ -1981,3 +1981,14 @@ not listed.
 A session whose process tree holds or waits for a gate slot is not stalled. The escalations slice,
 `create-local-signals.ts` and the new `stall-gate-lease.test.ts` are Ninebrains-only, so no file
 inherited from Emdash changes.
+
+## 133. Software factory J-02: dispatch budgets, Pause, Resume with presence (`sf/j-02`)
+
+Factory jobs (those with a `source`) pass the budgets before each dispatch; a tripped rule writes a
+persisted Pause that only a presence-checked Resume clears. Wired only with `FACTORY_ENABLED`. New
+files and Ninebrains-only slices (brain, mission-control, brain-core) are not listed.
+
+| File (under `apps/emdash-desktop/`) | Change | Why |
+|---|---|---|
+| `src/core/manifests/shared/settings-contributions.ts` | Adds `ninebrains.factoryBudgets` and `ninebrains.factoryState` | Budgets, Pause record and day spend survive restarts |
+| `src/core/services/settings/node/wire-controller.ts`, `wire-controller.test.ts` | Refuses renderer writes to `ninebrains.factoryState` | A generic settings write would skip the presence check (R5-4) |

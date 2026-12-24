@@ -116,6 +116,8 @@ export const brainContract = defineContract({
     data: z.void(),
     error: brainErrorSchema,
   }),
+  /** Ninebrains: clears the factory's Pause. Main asks for presence before it does (R5-4). */
+  resumeFactory: fallible({ input: z.void(), data: z.void(), error: brainErrorSchema }),
   setLaneMode: fallible({
     input: z.object({ laneId: z.string().min(1), mode: laneRunModeSchema }),
     data: z.void(),
