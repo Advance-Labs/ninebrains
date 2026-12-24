@@ -22,9 +22,28 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
 | Last `UPSTREAM-PATCHES.md` section                                                                                                                       | `683fba892` | §122                                                       |
 | F15, stage A part (rows re-derived on a host clock turn `no_signal` after 60 s; no stall), local gated run                                               | `0af34ec66` | Passed                                                     |
 | F10, stage A, local gated run: **not passed**                                                                                                            | `0af34ec66` | 2 scenarios are expected failures (see Known limits)       |
+| F1, stage B, offline rows (harness `f1`, `f1-credentials`, `release-guard`, `presence`); live rows open (Not checked) | `9bd59222b` | Passed |
+| F3, stage B: real git diffs read and tiered as K-03 does | `9bd59222b` | Passed |
+| F5, stage B: intake to one PR marked ready, others only proposals | `9bd59222b` | Passed |
+| F6, stage B: one job, archived on close | `9bd59222b` | Passed |
+| F7, stage B: **not passed** (red base does not pause) | `9bd59222b` | 1 expected failure |
+| F8, stage B: landing verdicts over K-02's own push | `9bd59222b` | Passed |
+| F20, stage B desktop: **not passed** (no proposal Start screen); what exists renders inert in Chromium | `9bd59222b` | 1 expected failure |
+| F22, stage B, factory side only: the PAT is used for reads, factory branch pushes and draft/ready PRs | `9bd59222b` | Passed |
+| F24, stage B: planted tokens, add-then-delete, held secret, moved tracking ref | `9bd59222b` | Passed |
 
 ## Not checked
 
+- Stage B ran locally only, with a fake GitHub and a scripted `claude -p`. No real agent, ruleset,
+  Electron app or packaged build. The harness composes the slices itself, so the `FACTORY_ENABLED`
+  wiring in `create-ninebrains-services.ts` and `create-intake.ts` is not exercised.
+- F22: what GitHub refuses the builder PAT (merge, push to `main`, own approval, push after
+  approval, `v*` tag, release asset). A fake replaying the rules would test only itself; R-B
+  confirms on the real repository.
+- F7: the 2 h sleep and 40 min slot wait are `factory-run.test.ts` with fake clocks, not a real
+  suspend or CLI gate slot. A crash that orphans a real `claude -p`, and a real auto-update.
+- F1: inspector and Node REPL attempts against a release build (`kill -USR1`,
+  `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS`), and every row `f1-credentials.test.ts` lists as todo.
 - Web Push to an installed iOS PWA served through `tailscale serve` (S0-b).
 - WebAuthn platform authenticators with an RP ID on `*.ts.net` (S0-b).
 - launchd `AbandonProcessGroup` keeping tmux alive across a server restart (S0-c).
@@ -111,3 +130,7 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
   fine-grained PAT. A lane can still read the keychain directly where nothing sandboxes it (U-1).
 - Sandboxed lanes read one SSH key, `~/.ssh/ninebrains_dev` (or `NINEBRAINS_DEV_SSH_KEY`). Without
   that file, git over SSH fails in attended lanes (Lucas, U-1 step 10).
+- F7: a red base does not pause dispatch. Intake creates jobs with no `job.baseBranch`, which J-02
+  requires, and `create-ninebrains-services.ts` passes no `baseCi`. Follow-up jobs for J and K.
+- F20: no desktop screen shows a proposal's body or calls `intake.startProposal`. Follow-up job
+  for V. "Open PR" opens the synced GitHub URL with no confirm; untrusted text holds no link.
