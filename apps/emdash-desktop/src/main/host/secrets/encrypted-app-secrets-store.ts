@@ -36,6 +36,17 @@ export class EncryptedAppSecretsStore {
     return secret(this.safeStorageApi.decryptString(Buffer.from(encrypted, 'base64')), key);
   }
 
+  // Ninebrains: software factory K-02 matches every held secret against what it is about to push.
+  async listSecretValues(): Promise<string[]> {
+    const rows = await this.db
+      .select({ key: appSecrets.key, secret: appSecrets.secret })
+      .from(appSecrets);
+    const own = rows.filter((row) => row.key.startsWith(this.keyPrefix));
+    if (own.length === 0) return [];
+    this.assertSecureStorageAvailable();
+    return own.map((row) => this.safeStorageApi.decryptString(Buffer.from(row.secret, 'base64')));
+  }
+
   async setSecret(key: string, value: Secret<string>): Promise<void> {
     this.assertSecureStorageAvailable();
     // Boundary disclosure: the Electron safeStorage write is a documented

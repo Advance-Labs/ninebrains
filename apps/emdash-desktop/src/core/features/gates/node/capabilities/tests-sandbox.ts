@@ -16,8 +16,8 @@
  */
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve as resolvePath, sep } from 'node:path';
-import { defaultSlotDir } from './command-slots';
 import { APP_ID } from '@core/primitives/app-identity/api/app-identity';
+import { defaultSlotDir } from './command-slots';
 
 export interface TestsGateSettings {
   allowNetwork?: boolean;

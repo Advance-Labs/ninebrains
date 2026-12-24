@@ -218,7 +218,10 @@ export type FactoryRunnerDeps = Omit<UnattendedDeps, 'prompt' | 'interrupted' | 
 };
 
 function factoryPrompt(job: Job): string {
-  const lines = [buildJobPrompt(job)];
+  const lines = [
+    buildJobPrompt(job),
+    'Commit all your work with git before you call complete_job. Only committed work is checked and pushed.',
+  ];
   if (job.attempts > 0) {
     lines.push('An earlier attempt failed verification. Call read_inbox for the feedback first.');
   }

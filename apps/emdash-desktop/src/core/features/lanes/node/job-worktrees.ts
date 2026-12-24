@@ -4,10 +4,12 @@
  * The Task id is derived from the job id, so a requeued job finds its worktree again and reaping
  * needs no stored mapping, also after a restart.
  */
+import { createBoundExec, hardenGitExec } from '@emdash/core/services/exec/api';
 import { err, ok } from '@emdash/shared';
 import type { Brain, Identity } from '@ninebrains/brain-core';
 import { MIN_FREE_DISK_GB } from '@core/features/brain/api/factory-budgets';
 import type { JobWorktreeProvisioner } from '@core/features/landing/api';
+import { bareRefName } from '@core/primitives/git/api/utils';
 import type { LaneProjectsPort, LaneTasksPort } from './lane-ports';
 
 const APP: Identity = { role: 'brain', brainId: 'app' };
@@ -26,6 +28,15 @@ export interface JobWorktrees extends JobWorktreeProvisioner {
   pathOf(jobId: string): string | undefined;
   /** The factory job a lane slot holds right now, for the gates. */
   onLane(laneId: string): { projectId: string; worktreePath: string } | undefined;
+}
+
+/** The GitHub branch name of a project base such as `origin/main`; a local branch stays as is. */
+async function plainBranch(cwd: string, ref: string): Promise<string> {
+  const git = hardenGitExec(createBoundExec({ file: 'git', cwd }), 'app-write');
+  return git.exec(['show-ref', '--verify', '--quiet', `refs/remotes/${ref}`]).then(
+    () => bareRefName(ref),
+    () => ref
+  );
 }
 
 export function createJobWorktrees(deps: JobWorktreesDeps): JobWorktrees {
@@ -74,7 +85,7 @@ export function createJobWorktrees(deps: JobWorktreesDeps): JobWorktrees {
           tier: 'standard',
           repo: job.repo,
           branch,
-          baseBranch,
+          baseBranch: job.baseBranch ?? (await plainBranch(path, baseBranch)),
           prNumber: null,
           prHeadSha: null,
           ci: 'none',

@@ -120,6 +120,7 @@ export function createDesktopWireOptions(
     planner: services.ninebrains.planner,
     gates: services.ninebrains.gates,
     routing: services.ninebrains.routing,
+    landing: services.ninebrains.landing,
     legacyPortOperations,
     logger: log,
     loggingOperations: {

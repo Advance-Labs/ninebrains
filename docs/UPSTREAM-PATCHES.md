@@ -1914,7 +1914,6 @@ docs map.
 
 
 
-<<<<<<< HEAD
 
 ## 132. Software factory H-05: agent credentials (`sf/h-05`)
 
@@ -2032,3 +2031,35 @@ through the existing lanes `LaneTasksPort`. Everything is dark without `FACTORY_
 - `packages/core/src/runtimes/workspace-registry/node/runtime.ts`: `finalizeWorktreeCreation` forces
   `preservePatterns` to `[]` for `factory/` branches, so no `.env` or other preserved file is copied
   into a factory worktree. `packages/core/src/runtimes/workspace-registry/node/api/delete-worktree.contract.test.ts` covers it.
+
+## 137. Software factory H-10: Electron fuses, remote-debugging refusal, presence (`sf/h-10`)
+
+Release builds fuse off the Node inspector and `NODE_OPTIONS`, load only an integrity-checked asar,
+and refuse `--remote-debugging-port`/`-pipe`. `runAsNode` stays on: workers, the ACP adapters and
+brain-mcp need it, so C11 stays open (H-11). New files (presence helper, release guard, fuses, profiling config, smoke) are
+not listed.
+
+| File (under `apps/emdash-desktop/`) | Change | Why |
+|---|---|---|
+| `electron-builder.config.ts`, `electron-builder.canary.config.ts` | `electronFuses: RELEASE_FUSES` | One fuse set for both channels |
+| `package.json` | `package:profiling` script | The only build with the inspector on |
+| `src/entry/main.ts`, `main.test.ts` | Exit before bootstrap on a remote-debugging switch | Same-user code could drive the renderer |
+| `src/main/bootstrap/boot/phases/apply-identity.ts` | Dev builds are named `… Dev` | Own safeStorage item |
+| `src/main/host/secrets/encrypted-app-secrets-store.ts`, `apps/emdash-desktop/src/main/host/secrets/encrypted-app-secrets-store.db.test.ts` | Optional key prefix, `dev:` in dev and profiling builds | They never load release secrets. Dev builds must re-add saved tokens once |
+| `src/main/host/updates/update-service.ts` | Profiling build never updates | It must not become a daily install |
+| `src/core/primitives/app-identity/api/app-identity.ts` | `profiling` variant | Own name and profile |
+| `src/core/features/gates/node/capabilities/tests-sandbox.ts`, `.test.ts` | Seatbelt denies signals outside the sandbox and the app's mach services | A tests command could signal the app |
+| `agents/workflows/flows.md` (repo root) | Profiling and fuse-smoke commands, and a note on the fused inspector | Maintainers need another way to profile main |
+
+## 138. Software factory K-02: gates on headSha, squash commit, secret scan, draft PR (`sf/k-02`)
+
+A factory job's gates now run on a clean checkout of the worker's HEAD; after they pass, main
+pushes one squash commit of its own with the builder PAT and opens a draft PR. All of it is dark
+without `FACTORY_ENABLED`. New files (the landing slice's `node/`) are Ninebrains-only.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/services/exec/api/index.ts` | Exports `hardenGitExec` | The push goes through the T36 hardening |
+| `apps/emdash-desktop/src/main/host/secrets/encrypted-app-secrets-store.ts`, `apps/emdash-desktop/src/main/host/secrets/encrypted-app-secrets-store.db.test.ts` | `listSecretValues()` | The push is scanned for every secret main holds |
+| `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Passes `builderToken` (the project's GitHub account token) | Main's push credential |
+| `apps/emdash-desktop/src/main/bootstrap/boot/wiring.ts` | Passes the landing service to the controllers | `landing.status` |
