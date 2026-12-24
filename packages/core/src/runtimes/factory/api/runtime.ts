@@ -7,6 +7,7 @@ import type { LeasedLiveModelProvider } from '@emdash/wire/rpc';
 import { cell, expose } from '@emdash/wire/state';
 import { factoryContract } from './contract';
 import type { DigestItem } from './events';
+import type { MonitorStatus } from './monitor';
 import type { AuditLog, PushSender, SecretStore, TriageModel, GitHubAppTokenMinter } from './ports';
 import type {
   DeliveryService,
@@ -36,7 +37,13 @@ export interface FactoryParts {
     deps: ServiceDeps & { onDigest(item: Omit<DigestItem, 'id' | 'at'>): void }
   ) => EscalationService;
   devices: (deps: ServiceDeps & { verifier: Verifier }) => DeviceService;
-  fleet: (deps: ServiceDeps & { escalations: EscalationService }) => FleetService;
+  fleet: (
+    deps: ServiceDeps & {
+      escalations: EscalationService;
+      /** The monitor is composed later: only call this after composition. */
+      monitorStatus?: () => MonitorStatus;
+    }
+  ) => FleetService;
   heartbeat: (deps: ServiceDeps) => HeartbeatService;
   delivery: (
     deps: ServiceDeps & {
@@ -73,7 +80,11 @@ export function composeFactoryRuntime(
   const triage = parts.triage(host);
   const verifier = parts.verifier(host);
   const escalations = parts.escalations({ ...base, onDigest: (item) => fleet.addDigest(item) });
-  const fleet = parts.fleet({ ...base, escalations });
+  const fleet: FleetService = parts.fleet({
+    ...base,
+    escalations,
+    monitorStatus: () => monitor.status(),
+  });
   const devices = parts.devices({ ...base, verifier });
   const heartbeat = parts.heartbeat(base);
   const delivery = parts.delivery({ ...base, escalations, fleet, devices, push });
@@ -133,6 +144,7 @@ export function composeFactoryRuntime(
   let timer: TimerHandle | undefined;
   const tick = () => {
     escalations.sweep();
+    fleet.tick?.();
     refreshFleet(); // staleness is a function of time
     beat.refresh();
   };

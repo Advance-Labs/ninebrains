@@ -99,6 +99,8 @@ export interface FleetService extends Observable {
   digest(since: number): DigestItem[];
   /** Host time the desktop was last in use (`receivedAt - idleMs`), for E-02's presence rule. */
   desktopActiveAt(): number | null;
+  /** The runtime's tick, for what has no change event: E-07 checks the monitor's caps here. */
+  tick?(): void;
 }
 
 export interface HeartbeatService extends Observable {
