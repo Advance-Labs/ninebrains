@@ -176,6 +176,11 @@ export async function launchApp({ env: extraEnv = {}, unattendedScript } = {}) {
   app.process().stderr?.pipe(mainLog);
   const page = await app.firstWindow();
   await page.waitForLoadState('domcontentloaded');
+  // The Brain, Planner and Lanes entry points are hidden by default (BRAIN_UI_ENABLED in
+  // fork-flags.ts); these suites drive them, so switch them on and reload.
+  await page.evaluate(() => localStorage.setItem('ninebrains.brainUi', 'on'));
+  await page.reload();
+  await page.waitForLoadState('domcontentloaded');
   return { app, page, root, repo, fake };
 }
 

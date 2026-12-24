@@ -1844,7 +1844,17 @@ only the workspace server passes.
 | `apps/emdash-desktop/src/main/gateway/desktop-workers.ts` | Passes that path to the TUI worker | Turns the persistence on for the desktop |
 | `apps/workspace-server/src/gateway/workspace-workers.ts` | Passes its existing endpoint file as `hookEndpointFilePath` | Follows the field's move; behaviour unchanged |
 
-## 127. Software factory C0-A: flags, job types, fleet, budgets, stub slices (`sf/c0-a`)
+## 127. The e2e suites switch the Brain UI back on (`fix/e2e-brain-ui`)
+
+Patch 124 hid the Brain, Planner and Lanes entry points, and the release e2e job (which PR CI skips)
+failed: three suites open Lanes from the command palette.
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/src/core/primitives/app-identity/api/fork-flags.ts` | `BRAIN_UI_ENABLED` is on when localStorage `ninebrains.brainUi` is `on` | A switch the harness can set at runtime; also lets a user bring the Brain back |
+| `apps/emdash-desktop/e2e/harness.mjs` | `launchApp` sets that key and reloads | Every suite launches through it |
+
+## 128. Software factory C0-A: flags, job types, fleet, budgets, stub slices (`sf/c0-a`)
 
 Stage A contracts. Everything ships dark behind `MISSION_CONTROL_ENABLED` and `FACTORY_ENABLED`
 (both off). Only files inherited from Emdash are listed.
@@ -1858,7 +1868,7 @@ Stage A contracts. Everything ships dark behind `MISSION_CONTROL_ENABLED` and `F
 | `src/core/features/settings/contributions/{views,settings-pages}.ts`, `src/core/features/settings/browser/{components/SettingsPage.tsx,search/settings-search.ts}`, `src/core/features/settings/browser/factory` | `factory` settings tab, registered only with `FACTORY_ENABLED` | Placeholder so V-04 needs no manifest edit |
 | `src/core/manifests/browser/{browser-contributions,view-catalog,scope-catalog,settings-page-contributions,settings-page-contributions.test}.ts`, `src/core/manifests/shared/{command-catalog,domain-contracts}.ts`, `src/core/manifests/node/controllers.ts` | Register the empty `intake`, `landing`, `mission-control`, `escalations` slices and the `landing` wire domain | Later lanes only edit their own slice |
 
-## 128. Software factory E-05: local needs-you signals (`sf/e-05`)
+## 129. Software factory E-05: local needs-you signals (`sf/e-05`)
 
 Stall watchdog, pending ACP permissions and Mission Control's needs-you notification. Dark behind
 `MISSION_CONTROL_ENABLED`; with it off no timer runs and notifications behave as before. Only files
