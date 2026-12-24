@@ -9,6 +9,12 @@ import { HomeMainPanel } from './home-view';
 
 const navigateSpy = vi.hoisted(() => vi.fn());
 
+// The planner tile ships behind BRAIN_UI_ENABLED (off in releases); these tests cover it switched on.
+vi.mock('@core/primitives/app-identity/api/fork-flags', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  BRAIN_UI_ENABLED: true,
+}));
+
 const projectState = vi.hoisted(() => ({ size: 0 }));
 
 vi.mock('@core/primitives/navigation/browser/navigation-hooks', () => ({

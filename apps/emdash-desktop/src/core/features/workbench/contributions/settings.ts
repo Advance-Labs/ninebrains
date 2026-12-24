@@ -74,7 +74,8 @@ export const interfaceSettingsContribution = defineSettingsContribution<
     showLeftSidebarLineChanges: true,
     showLeftSidebarPrStatus: true,
     showLeftSidebarTimestamps: true,
-    hideContextBar: false,
+    // Ninebrains: off by default; turn it back on in Settings → Interface.
+    hideContextBar: true,
   },
 });
 

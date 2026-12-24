@@ -1805,3 +1805,18 @@ Tailscale branch was not run.
 
 New Ninebrains-only file: `docs/guide/cloud-host.md`.
 Also changed: `docs/guide/README.md` and `docs/guide/several-computers.md` link to the guide.
+
+## 124. Hide the Brain, the context bar and a quiet Activity badge (`feat/hide-unused-ui`)
+
+The user does not use the Brain (the flow is too unintuitive), the "Add context" bar under the
+terminal, or the Activity badge. All three are hidden, not deleted.
+
+| File | Change | Why |
+|---|---|---|
+| `src/core/primitives/app-identity/api/fork-flags.ts` | `BRAIN_UI_ENABLED = false` | One switch for every way into the Brain, Planner and Lanes |
+| `src/core/features/workbench/browser/home-view.tsx` | "Open Planner" tile only with the flag | As above |
+| `src/core/features/tasks/browser/new-conversation-tab-button.tsx`, `src/core/features/terminals/browser/task-terminal/terminal-drawer-tab-bar.tsx` | "Brain TUI" menu items only with the flag | As above |
+| `src/core/features/workbench/browser/window-scope.tsx`, `src/core/features/tasks/browser/task-scope.tsx` | `lanes.open`, `planner.open`, `task.openBrain` are `hidden` without the flag | Keeps them out of the command palette |
+| `src/core/features/workbench/contributions/settings.ts` | `hideContextBar` defaults to `true` | Upstream already had the setting; Settings → Interface turns the bar back on |
+| `src/core/features/tasks/browser/components/activity-badge.tsx` | `ActivityBadge` renders only when a step failed | A failed setup or run script is still the one thing worth a titlebar badge |
+| `src/core/features/workbench/browser/home-view.browser.test.tsx`, `src/renderer/tests/browser/terminal-shell-menu.test.tsx` | Mock the flag on | Keep the hidden entry points tested |

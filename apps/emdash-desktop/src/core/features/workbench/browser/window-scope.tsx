@@ -16,6 +16,7 @@ import { useWorkspaceLayoutContext } from '@core/features/workbench/contribution
 import { openModal } from '@core/manifests/browser/modal-api';
 import { projectAvailabilityUi } from '@core/manifests/browser/project-availability-ui';
 import { windowScope } from '@core/manifests/browser/scope-catalog';
+import { BRAIN_UI_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import { openExternal } from '@core/primitives/desktop-host/browser/host-client';
 import { confirmRegistry } from '@core/primitives/keybindings/browser';
 import {
@@ -142,6 +143,7 @@ export function WindowScope({ children }: { readonly children: ReactNode }) {
       execute: () => toggleZenMode(),
     }),
     'lanes.open': () => ({
+      availability: () => (BRAIN_UI_ENABLED ? enabled : hidden),
       execute: () => getNavigation().navigate(lanesViewDef({})),
     }),
     // Ninebrains: other slices open a job's verification by command id.
@@ -153,9 +155,11 @@ export function WindowScope({ children }: { readonly children: ReactNode }) {
     // Ninebrains: the planner canvas for the given, current or first project.
     'planner.open': () => ({
       availability: () =>
-        currentProjectId || getProjectManagerStore().projects.size > 0
-          ? enabled
-          : disabled('Add a project first'),
+        !BRAIN_UI_ENABLED
+          ? hidden
+          : currentProjectId || getProjectManagerStore().projects.size > 0
+            ? enabled
+            : disabled('Add a project first'),
       execute: (input) => {
         const projectId =
           input?.projectId ??

@@ -10,6 +10,12 @@ beforeAll(() => {
   ).IS_REACT_ACT_ENVIRONMENT = true;
 });
 
+// The Brain TUI item ships behind BRAIN_UI_ENABLED (off in releases); these tests cover it on.
+vi.mock('@core/primitives/app-identity/api/fork-flags', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  BRAIN_UI_ENABLED: true,
+}));
+
 describe('terminal shell menu', () => {
   let host: HTMLDivElement;
   let root: Root;

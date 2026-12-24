@@ -7,6 +7,7 @@ import { plannerViewDef } from '@core/features/planner/contributions/views';
 import { getProjectManagerStore } from '@core/features/projects/api/browser/stores/project-selectors';
 import { homeViewDef } from '@core/features/workbench/contributions/views';
 import { useOpenModal } from '@core/manifests/browser/modal-api';
+import { BRAIN_UI_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import { EmdashShimmerLogo } from '@core/primitives/app-identity/browser/emdash-shimmer-logo';
 import { Shortcut } from '@core/primitives/keybindings/browser/shortcut';
 import { useNavigate } from '@core/primitives/navigation/browser/navigation-hooks';
@@ -44,12 +45,17 @@ const PROJECT_ACTIONS = [
 
 const HOME_ACTIONS = [
   ...PROJECT_ACTIONS.map((action) => ({ ...action, kind: 'project' as const })),
-  {
-    kind: 'planner' as const,
-    label: 'Open Planner',
-    description: 'Draw a job plan, then run it across the lanes',
-    icon: Network,
-  },
+  // Ninebrains: hidden with BRAIN_UI_ENABLED.
+  ...(BRAIN_UI_ENABLED
+    ? [
+        {
+          kind: 'planner' as const,
+          label: 'Open Planner',
+          description: 'Draw a job plan, then run it across the lanes',
+          icon: Network,
+        },
+      ]
+    : []),
 ];
 
 export const HomeMainPanel = observer(function HomeMainPanel() {

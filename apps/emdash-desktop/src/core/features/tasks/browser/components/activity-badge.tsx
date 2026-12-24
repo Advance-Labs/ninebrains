@@ -258,6 +258,9 @@ export const ActivityBadge = observer(function ActivityBadge({
   const [retryingScript, setRetryingScript] = useState<ScriptStepId | null>(null);
   const steps = taskStore?.workspaceLifecycle;
   if (!taskStore || !steps) return null;
+  // Ninebrains: only a failed step earns a titlebar badge; running and settled steps stay quiet.
+  // fetch-refs never shows in the popover, so it cannot raise the badge either.
+  if (!steps.some((step) => step.status === 'failed' && step.id !== 'fetch-refs')) return null;
 
   // The same drawer-activation path the script pill used: focus the script's
   // output tab, then open the bottom terminal drawer.
