@@ -1,7 +1,7 @@
 /**
  * E-05 local signals: stalls and pending ACP permissions, held in memory, plus Mission Control's
- * one notification per entry into Needs you. Blocked jobs keep their existing notification
- * (gates `job-blocked.ts`).
+ * one notification per entry into Needs you, blocked jobs included (gates `job-blocked.ts` stays
+ * quiet for those).
  */
 import { deriveFleetGroup, type FleetSignals } from '@emdash/core/runtimes/factory/api';
 import { cell, peek } from '@emdash/wire/state';
@@ -25,7 +25,16 @@ export type ConversationRow = {
   status: AgentStatus;
 };
 
+/** A blocked Brain job and the task its lane works in. */
+export type BlockedJob = {
+  taskId: string;
+  projectId: string;
+  conversationId: string;
+  title: string;
+};
+
 export type LocalSignalsDeps = {
+  blockedJobs(): BlockedJob[];
   /** Conversations of live tasks that are working, waiting or failed, plus the given ids. */
   loadConversations(extraIds: string[]): Promise<ConversationRow[]>;
   /** Local sessions only: host sessions are not watched. */
@@ -105,7 +114,8 @@ export class LocalSignalsService {
     );
 
     const signals: LocalSignals = {};
-    const needsYou = new Map<string, { row: ConversationRow; body: string }>();
+    type Entry = Omit<BlockedJob, 'title'> & { title: string; body: string };
+    const needsYou = new Map<string, Entry>();
     for (const row of rows) {
       const pending = permissions.has(row.conversationId);
       const stall = stalls.get(row.conversationId) ?? null;
@@ -139,7 +149,21 @@ export class LocalSignalsService {
           : stall === 'second'
             ? 'Your agent has stalled'
             : 'Your agent is waiting for input';
-      needsYou.set(row.taskId, { row, body });
+      needsYou.set(row.taskId, { ...row, title: row.taskName, body });
+    }
+    for (const job of this.deps.blockedJobs()) {
+      const derived = deriveFleetGroup({
+        now,
+        previousGroup: null,
+        receivedAt: null,
+        job: { state: 'blocked', proposed: false },
+        landing: null,
+        agent: null,
+        stall: null,
+        escalations: [],
+      });
+      if (derived?.group !== 'needs_you' || needsYou.has(job.taskId)) continue;
+      needsYou.set(job.taskId, { ...job, body: 'A job is blocked' });
     }
 
     if (JSON.stringify(peek(this.tasks)) !== JSON.stringify(signals)) this.tasks.set(signals);
@@ -148,19 +172,15 @@ export class LocalSignalsService {
     const previous = this.needsYou;
     this.needsYou = new Set(needsYou.keys());
     if (!previous) return;
-    for (const [taskId, { row, body }] of needsYou) {
+    for (const [taskId, { projectId, conversationId, title, body }] of needsYou) {
       if (previous.has(taskId)) continue;
       if (this.deps.isAppFocused() && this.focusedTaskId === taskId) continue;
-      const target = {
-        projectId: row.projectId,
-        taskId,
-        conversationId: row.conversationId,
-      };
+      const target = { projectId, taskId, conversationId };
       this.deps.publish({
         kind: NEEDS_YOU_NOTIFICATION_KIND,
         groupKey: `needs-you:${taskId}`,
         dedupeKey: `needs-you:${taskId}:${now}`,
-        title: row.taskName,
+        title,
         body,
         sound: 'needs_attention',
         target: { kind: 'task', ...target },

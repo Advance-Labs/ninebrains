@@ -2,7 +2,11 @@ import { deriveFleetGroup, type FleetInput } from '@emdash/core/runtimes/factory
 import { peek } from '@emdash/wire/state';
 import { describe, expect, it, vi } from 'vitest';
 import { localFleetInput } from '../api/schemas';
-import { LocalSignalsService, type ConversationRow } from './local-signals-service';
+import {
+  LocalSignalsService,
+  type BlockedJob,
+  type ConversationRow,
+} from './local-signals-service';
 import type { WorkingSession } from './stall-watchdog';
 
 const MIN = 60_000;
@@ -14,6 +18,7 @@ function setup() {
     sessions: [] as WorkingSession[],
     permissions: [] as string[],
     focused: false,
+    blocked: [] as BlockedJob[],
   };
   const publish = vi.fn();
   const service = new LocalSignalsService({
@@ -22,6 +27,7 @@ function setup() {
     localSessions: () => state.sessions,
     pendingPermissionIds: () => state.permissions,
     hasLiveChild: async () => false,
+    blockedJobs: () => state.blocked,
     isAppFocused: () => state.focused,
     publish,
     onError: (error) => {
@@ -134,6 +140,27 @@ describe('LocalSignalsService', () => {
     state.rows = [row('awaiting-input')];
     await service.tick();
     expect(publish).toHaveBeenCalledTimes(2);
+  });
+
+  it('notifies a blocked job once per task, and not for the task on screen', async () => {
+    const { state, service, publish } = setup();
+    await service.tick();
+    const job = (taskId: string): BlockedJob => ({
+      taskId,
+      projectId: 'p1',
+      conversationId: `c-${taskId}`,
+      title: 'Ship it',
+    });
+    state.focused = true;
+    service.setFocusedTask('t2');
+    state.rows = [row('error')];
+    state.blocked = [job('t1'), job('t2'), job('t3')];
+    await service.tick();
+    await service.tick();
+    expect(publish.mock.calls.map(([n]) => [n.target.taskId, n.body])).toEqual([
+      ['t1', 'Your agent hit an error'],
+      ['t3', 'A job is blocked'],
+    ]);
   });
 
   it('raises nothing for a finished turn or an idle prompt', async () => {

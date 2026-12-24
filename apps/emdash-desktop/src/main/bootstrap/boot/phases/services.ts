@@ -934,6 +934,7 @@ export async function bootServices(
     ? createLocalSignals({
         db,
         scope: appScope,
+        ninebrains,
         publish: (notification) => void notificationService.publish(notification),
       })
     : undefined;

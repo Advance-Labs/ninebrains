@@ -2,6 +2,7 @@
 import type { Scope } from '@emdash/shared/concurrency';
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { powerMonitor } from 'electron';
+import { APP_IDENTITY } from '@core/features/brain/node/dispatcher';
 import { createLiveChildProbe } from '@core/features/escalations/node/live-child';
 import { LocalSignalsService } from '@core/features/escalations/node/local-signals-service';
 import type { AppDb } from '@core/services/app-db/node/db';
@@ -12,10 +13,12 @@ import { agentStatusService } from '@main/core/agent-status/agent-status-service
 import { tuiAgentStatusBridge } from '@main/core/agent-status/tui-agent-status-bridge';
 import { isAppFocused } from '@main/host/window';
 import { log } from '@main/lib/logger';
+import type { NinebrainsServices } from './create-ninebrains-services';
 
 export function createLocalSignals(deps: {
   db: AppDb;
   scope: Scope;
+  ninebrains: Pick<NinebrainsServices, 'brain' | 'lanes'>;
   publish(notification: PublishNotification): void;
 }): LocalSignalsService {
   const service = new LocalSignalsService({
@@ -60,6 +63,14 @@ export function createLocalSignals(deps: {
         .filter((s) => s.pendingPermissionCount > 0)
         .map((s) => s.conversationId),
     hasLiveChild: createLiveChildProbe(),
+    // The task comes from lane state in main, never from the job record (SEC-18).
+    blockedJobs: () =>
+      deps.ninebrains.brain.brain.listJobs(APP_IDENTITY, { states: ['blocked'] }).flatMap((job) => {
+        const lane = job.laneId ? deps.ninebrains.lanes.getLane(job.laneId) : undefined;
+        if (!lane) return [];
+        const { projectId, taskId, conversationId } = lane;
+        return [{ projectId, taskId, conversationId, title: job.title }];
+      }),
     isAppFocused,
     publish: deps.publish,
     onError: (error) => log.warn('local signals failed', { error: String(error) }),

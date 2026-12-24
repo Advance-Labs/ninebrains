@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { basename } from 'node:path';
 import {
   collectLocalProcessTreeAsync,
   makeTmuxSessionName,
@@ -13,7 +14,15 @@ export type ProcessProbe = {
   /** `<session name> <pane pid>` lines from Ninebrains' tmux server; empty without one. */
   listPanes(): Promise<string>;
   descendants(pid: number): Promise<ProcessInfo[]>;
+  /** Executable per pid; a pid that has exited is missing. */
+  commands(pids: number[]): Promise<Map<number, string>>;
 };
+
+/**
+ * Not work: Claude Code on macOS keeps a `caffeinate -i -t 300` child and respawns it every few
+ * minutes, including while the session sits silent.
+ */
+const KEEP_AWAKE = new Set(['caffeinate']);
 
 const systemProbe: ProcessProbe = {
   platform: process.platform,
@@ -27,6 +36,20 @@ const systemProbe: ProcessProbe = {
       );
     }),
   descendants: async (pid) => (await collectLocalProcessTreeAsync(pid)).descendants,
+  commands: (pids) =>
+    new Promise((resolve) => {
+      execFile(
+        'ps',
+        ['-p', pids.join(','), '-o', 'pid=,comm='],
+        { encoding: 'utf8', timeout: 2000 },
+        (_error, stdout) =>
+          resolve(
+            new Map(
+              [...stdout.matchAll(/^\s*(\d+)\s+(.+)$/gm)].map((m) => [Number(m[1]), m[2]!.trim()])
+            )
+          )
+      );
+    }),
 };
 
 /**
@@ -56,8 +79,11 @@ export function createLiveChildProbe(probe: ProcessProbe = systemProbe): HasLive
     if (roots.length === 0) return true;
     for (const root of roots) {
       const children = await probe.descendants(root);
-      // An unreadable start time counts as new: better a missed stall than a false one.
-      if (children.some((c) => !(Date.parse(c.startTime ?? '') < startedAfter))) return true;
+      // An unreadable start time or command counts: better a missed stall than a false one.
+      const fresh = children.filter((c) => !(Date.parse(c.startTime ?? '') < startedAfter));
+      if (fresh.length === 0) continue;
+      const commands = await probe.commands(fresh.map((c) => c.pid));
+      if (fresh.some((c) => !KEEP_AWAKE.has(basename(commands.get(c.pid) ?? '')))) return true;
     }
     return false;
   };
