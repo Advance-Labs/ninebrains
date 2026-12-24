@@ -109,6 +109,8 @@ export interface HeartbeatService extends Observable {
   host(): MonitorStatus['host'];
   /** The minter or the push sender saw this credential refused, or accepted again. */
   noteCredential(secret: SecretName, rejected: boolean): void;
+  /** The push service accepted a weekly test push, sent at `sentAt`, for this subscription. */
+  noteTestPush(sub: PushSubscription, sentAt: number): void;
 }
 
 export interface DeliveryService {

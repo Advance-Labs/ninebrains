@@ -204,16 +204,19 @@ export function composeFactoryRuntime(
   };
 }
 
-/** Pause stops every push, and a refused VAPID key is a host alarm. */
+/** Pause stops every push, a refused VAPID key is a host alarm, and a delivered test is owed an ack. */
 function guardPush(push: PushSender, heartbeat: HeartbeatService): PushSender {
   return {
     async send(sub, payload, options) {
       // `network` leaves the item waiting, so it goes out after Resume.
-      if (heartbeat.current().paused) return err('network' as const);
+      // The ack can arrive before the send resolves, so the time is taken first.
+      const { paused, hostTime } = heartbeat.current();
+      if (paused) return err('network' as const);
       const result = await push.send(sub, payload, options);
       if (result.success || result.error === 'rejected') {
         heartbeat.noteCredential('vapid-private.jwk', !result.success);
       }
+      if (result.success && payload.kind === 'test') heartbeat.noteTestPush(sub, hostTime);
       return result;
     },
   };

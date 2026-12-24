@@ -8,15 +8,8 @@
 import { createEmitter } from '@emdash/shared';
 import type { TimerHandle } from '@emdash/shared/scheduling';
 import { FACTORY_API_VERSION } from '../../api/contract';
-import type { Device } from '../../api/devices';
 import type { DigestItem } from '../../api/events';
-import {
-  HOST_CHECKS,
-  HOST_TZ,
-  TEST_PUSH_SLOT,
-  type Heartbeat,
-  type MonitorStatus,
-} from '../../api/monitor';
+import { HOST_CHECKS, type Heartbeat, type MonitorStatus } from '../../api/monitor';
 import type { SecretName, SecretStore } from '../../api/ports';
 import type {
   DeviceService,
@@ -56,9 +49,8 @@ const sourceSecrets = {
 
 interface State {
   paused: boolean;
-  pausedAt: number | null;
-  /** Weekly test slots an ended Pause covered. */
-  skippedSlots: number[];
+  /** By push endpoint: when the oldest delivered test push still unacked was sent. */
+  testPushes: Record<string, number>;
   streaks: Record<string, { fails: number; passes: number; alarmed: boolean }>;
   /** Secrets the minter or the push sender last saw refused. */
   rejected: SecretName[];
@@ -70,31 +62,12 @@ interface State {
 
 const EMPTY: State = {
   paused: false,
-  pausedAt: null,
-  skippedSlots: [],
+  testPushes: {},
   streaks: {},
   rejected: [],
   since: {},
   degraded: [],
 };
-
-const slotTime = new Intl.DateTimeFormat('en-US', {
-  timeZone: HOST_TZ,
-  hourCycle: 'h23',
-  weekday: 'short',
-  hour: '2-digit',
-});
-const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
-/** The newest weekly test slot at or before `at`. `HOST_TZ` is whole hours off UTC. */
-function lastTestSlot(at: number): number {
-  const day = weekdays[TEST_PUSH_SLOT.weekday]!;
-  const hour = TEST_PUSH_SLOT.time.slice(0, 2);
-  for (let t = Math.floor(at / HOUR) * HOUR; ; t -= HOUR) {
-    const part = Object.fromEntries(slotTime.formatToParts(t).map((p) => [p.type, p.value]));
-    if (part['weekday'] === day && part['hour'] === hour) return t;
-  }
-}
 
 export function createHeartbeat(
   deps: ServiceDeps & {
@@ -167,16 +140,11 @@ export function createHeartbeat(
     return since !== null && clock.now() - since > ms;
   };
 
-  const pauseCovers = (slot: number) => state.pausedAt !== null && state.pausedAt <= slot + HOUR;
-
   const pushBroken = (): boolean => {
     const now = clock.now();
     const phones = devices
       .list()
-      .filter(
-        (d): d is Device & { activatedAt: number } =>
-          d.role === 'phone' && d.activatedAt !== null && d.revokedAt === null
-      );
+      .filter((d) => d.role === 'phone' && d.activatedAt !== null && d.revokedAt === null);
     const subscribed = phones.filter((d) => d.pushSubscription !== null);
     const unsubscribed = heldFor(
       'no_subscription',
@@ -184,12 +152,13 @@ export function createHeartbeat(
       DAY
     );
 
-    const slot = lastTestSlot(now - DAY);
-    // A Pause over the slot means no test push was sent.
-    const skipped = state.skippedSlots.includes(slot) || (state.paused && pauseCovers(slot));
-    const expected = subscribed.filter((d) => d.activatedAt < slot);
+    // Only a test the push service accepted can be acked: the slot itself proves nothing.
+    const tested = subscribed.flatMap((d) => {
+      const sentAt = state.testPushes[d.pushSubscription!.endpoint];
+      return sentAt === undefined ? [] : [{ sentAt, ackAt: d.lastTestPushAckAt ?? 0 }];
+    });
     const unacked =
-      !skipped && expected.length > 0 && expected.every((d) => (d.lastTestPushAckAt ?? 0) < slot);
+      tested.length > 0 && tested.every((t) => t.ackAt < t.sentAt && now - t.sentAt > DAY);
     return unsubscribed || unacked;
   };
 
@@ -385,20 +354,8 @@ export function createHeartbeat(
   schedule(FIRST_CHECK_MS);
 
   const setPaused = (paused: boolean, deviceId: string, detail: string) => {
-    // Only real transitions: a second Pause from another device must not move the start.
-    if (paused !== state.paused) {
-      const now = clock.now();
-      if (paused) state.pausedAt = now;
-      else {
-        // Checks only ever ask about slots from the newest one at least a day old onwards.
-        const oldest = lastTestSlot(now - DAY);
-        const covered = [oldest, lastTestSlot(now)].filter((s) => s < now && pauseCovers(s));
-        const kept = state.skippedSlots.filter((s) => s >= oldest);
-        state.skippedSlots = [...new Set([...kept, ...covered])];
-      }
-      state.paused = paused;
-      save();
-    }
+    state.paused = paused;
+    save();
     audit.append({
       at: clock.now(),
       type: paused ? 'pause' : 'resume',
@@ -420,6 +377,22 @@ export function createHeartbeat(
       state.rejected = rejected
         ? [...state.rejected, secret]
         : state.rejected.filter((name) => name !== secret);
+      save();
+    },
+    noteTestPush({ endpoint }, sentAt) {
+      if (disposed) return;
+      const next: State['testPushes'] = {};
+      // Rebuilt from the live subscriptions, so a replaced or revoked one is forgotten.
+      for (const d of devices.list()) {
+        if (!d.pushSubscription || d.revokedAt !== null) continue;
+        const key = d.pushSubscription.endpoint;
+        const known = state.testPushes[key];
+        const owed = known !== undefined && (d.lastTestPushAckAt ?? 0) < known;
+        // Next week's test must not restart the clock on one that was never acked.
+        if (key === endpoint && !owed) next[key] = sentAt;
+        else if (known !== undefined) next[key] = known;
+      }
+      state.testPushes = next;
       save();
     },
     check,

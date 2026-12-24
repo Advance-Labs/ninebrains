@@ -1,10 +1,11 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { err, ok } from '@emdash/shared';
 import { ManualClock } from '@emdash/shared/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHeartbeat, DEAD_MAN_PERIOD_MS } from '.';
-import type { Device } from '../../api/devices';
+import type { Device, PushPayload } from '../../api/devices';
 import { createInMemoryFactoryRuntime, inMemoryFactoryParts } from '../../api/in-memory';
 import { HOST_CHECKS, type MonitorStatus, type TailnetStatus } from '../../api/monitor';
 import type { FactoryRuntime } from '../../api/runtime';
@@ -51,6 +52,7 @@ function phone(over: Partial<Device> = {}): Device {
 
 function harness(dir = stateDir(), clock = new ManualClock(START)) {
   const sent: string[] = [];
+  const pushed: PushPayload[] = [];
   const world = {
     disk: { root: 100 * GIB, state: 10 * GIB },
     tailnet: 'ok' as 'ok' | 'stopped' | 'stale' | 'missing',
@@ -61,6 +63,7 @@ function harness(dir = stateDir(), clock = new ManualClock(START)) {
     healthy: true,
     status: null as null | ((status: MonitorStatus) => void),
     deadManDown: false,
+    pushDown: false,
   };
   const probes: HostProbes = {
     diskFreeBytes: (path) => {
@@ -93,6 +96,12 @@ function harness(dir = stateDir(), clock = new ManualClock(START)) {
       audit: createAudit,
       escalations: createEscalations,
       fleet: createFleet,
+      push: () => ({
+        async send(_sub, payload) {
+          pushed.push(payload);
+          return world.pushDown ? err('network' as const) : ok();
+        },
+      }),
       devices: (deps) => ({ ...inMemoryFactoryParts.devices(deps), list: () => world.phones }),
       heartbeat: (deps) =>
         (heartbeat = createHeartbeat(
@@ -122,7 +131,40 @@ function harness(dir = stateDir(), clock = new ManualClock(START)) {
   const hostAlarms = () =>
     runtime.escalations.list().filter((e) => e.kind === 'host' && e.state === 'open');
   const digest = () => runtime.fleet.digest(0).filter((item) => item.kind === 'host');
-  return { runtime, heartbeat, clock, world, sent, advance, periods, hostAlarms, digest, dir };
+  /** What delivery does in the weekly slot: one `test` push to every subscribed phone. */
+  const testPush = async () => {
+    for (const { pushSubscription } of world.phones) {
+      await runtime.push.send(
+        pushSubscription!,
+        { v: 1, kind: 'test', count: 0, ref: 'r' },
+        { urgency: 'normal', ttlSec: 60 }
+      );
+    }
+  };
+  return {
+    runtime,
+    heartbeat,
+    clock,
+    world,
+    sent,
+    pushed,
+    advance,
+    periods,
+    hostAlarms,
+    digest,
+    testPush,
+    dir,
+  };
+}
+
+/** The host is down for `ms`. Days pass without running a check for every 5 minutes of them. */
+async function restartAfter(h: H, ms: number): Promise<H> {
+  await h.runtime.dispose();
+  cleanups.pop();
+  await h.clock.advanceBy(ms);
+  const next = harness(h.dir, h.clock);
+  next.world.phones = h.world.phones;
+  return next;
 }
 
 const source = (over: Partial<MonitorStatus['github']> = {}): MonitorStatus['github'] => ({
@@ -281,90 +323,94 @@ describe('liveness checks', () => {
   });
 
   it('reports phones without a subscription only after 24 hours, and pushes nothing', async () => {
-    const h = harness();
+    let h = harness();
     h.world.phones = [phone({ pushSubscription: null })];
-    await h.advance(23 * HOUR);
+    await h.periods(1);
+    h = await restartAfter(h, 23 * HOUR);
+    await h.periods(3);
     expect([...new Set(h.sent)]).toEqual([URL_]);
-    await h.advance(HOUR + 3 * DEAD_MAN_PERIOD_MS);
+    h = await restartAfter(h, HOUR);
+    await h.periods(3);
     expect(h.sent.at(-1)).toContain('/fail?reason=push_broken');
     expect(h.hostAlarms()).toHaveLength(1);
     expect(h.hostAlarms()[0]).toMatchObject({ kind: 'host' });
-    expect((h.runtime.push as unknown as { sent?: unknown[] }).sent ?? []).toEqual([]);
+    expect(h.pushed).toEqual([]);
   });
 
-  it('reports a weekly test push nobody acked for 24 hours', async () => {
-    const h = harness();
-    // The slot is Tuesday 11:00 Toronto = 2026-12-22 16:00 UTC.
-    const slot = Date.UTC(2026, 11, 22, 16);
-    h.world.phones = [phone({ lastTestPushAckAt: slot - 7 * DAY + MIN })];
-    await h.advance(slot + 23 * HOUR - h.clock.now());
+  it('reports a delivered test push nobody acked for 24 hours', async () => {
+    let h = harness();
+    h.world.phones = [phone({ lastTestPushAckAt: START - 6 * DAY })];
+    await h.testPush();
+    h = await restartAfter(h, 23 * HOUR);
+    await h.periods(3);
     expect([...new Set(h.sent)]).toEqual([URL_]);
-    await h.advance(slot + DAY + 3 * DEAD_MAN_PERIOD_MS - h.clock.now());
+    h = await restartAfter(h, HOUR);
+    await h.periods(3);
     expect(h.sent.at(-1)).toContain('/fail?reason=push_broken');
-    h.world.phones = [phone({ lastTestPushAckAt: slot + MIN })];
+    h.world.phones = [phone({ lastTestPushAckAt: h.clock.now() })];
     await h.periods(2);
     expect(h.sent.at(-1)).toBe(URL_);
   });
 
-  it('expects no test push for a slot that fell in a Pause', async () => {
-    const h = harness();
+  it('keeps the alarm when the next weekly test goes out unacked too', async () => {
+    let h = harness();
     h.world.phones = [phone()];
-    h.world.phones[0]!.lastTestPushAckAt = START - 5 * DAY; // after last week's slot
-    h.heartbeat.pause('d1', 'away');
-    await h.advance(START + 3 * DAY - h.clock.now());
-    h.heartbeat.resume('d1');
+    await h.testPush();
+    h = await restartAfter(h, 7 * DAY);
+    await h.testPush();
+    await h.periods(3);
+    expect(h.sent.at(-1)).toContain('/fail?reason=push_broken');
+  });
+
+  it('is content while one phone acks', async () => {
+    let h = harness();
+    const other = { endpoint: 'https://web.push.apple.com/y', p256dh: 'p', auth: 'a' };
+    h.world.phones = [phone(), phone({ id: 'p2', pushSubscription: other })];
+    await h.testPush();
+    h.world.phones[1]!.lastTestPushAckAt = START;
+    h = await restartAfter(h, 7 * DAY);
+    // The second phone has a new test to ack; the first still owes last week's.
+    await h.testPush();
     await h.periods(3);
     expect([...new Set(h.sent)]).toEqual([URL_]);
   });
 
-  /** The slot is Tuesday 11:00 Toronto = 2026-12-22 16:00 UTC. */
-  const pauses: Array<[string, Array<[number, 'pause' | 'resume']>]> = [
+  /** An active phone that acked last week's test, and a slot in which this week's did not arrive. */
+  const undelivered: Array<[string, (h: H) => Promise<void>]> = [
+    ['the host was down over the slot', async () => {}],
     [
-      'a repeated pause',
-      [
-        [0, 'pause'],
-        [3, 'pause'],
-      ],
+      'the phone subscribed again after the slot',
+      async (h) => {
+        await h.testPush();
+        const endpoint = 'https://web.push.apple.com/new';
+        h.world.phones = [phone({ pushSubscription: { endpoint, p256dh: 'p', auth: 'a' } })];
+      },
     ],
     [
-      'a later second pause',
-      [
-        [0, 'pause'],
-        [2, 'resume'],
-        [3, 'pause'],
-      ],
+      'every send in the slot failed',
+      async (h) => {
+        h.world.pushDown = true;
+        await h.testPush();
+      },
     ],
     [
-      'a stray resume before a later pause',
-      [
-        [0, 'pause'],
-        [2, 'resume'],
-        [3, 'resume'],
-        [3, 'pause'],
-      ],
+      'the slot fell in a Pause',
+      async (h) => {
+        h.heartbeat.pause('d1', 'away');
+        await h.testPush();
+        h.heartbeat.resume('d1');
+      },
     ],
   ];
-  it.each(pauses)('still expects no test push after %s', async (_name, steps) => {
-    const h = harness();
-    h.world.phones = [phone({ lastTestPushAckAt: START - 5 * DAY })];
-    for (const [day, step] of steps) {
-      await h.advance(START + day * DAY - h.clock.now());
-      if (step === 'pause') h.heartbeat.pause('d1', 'away');
-      else h.heartbeat.resume('d1');
-    }
-    await h.advance(START + 5 * DAY - h.clock.now());
-    expect([...new Set(h.sent)]).toEqual([URL_]);
-  });
-
-  it('keeps every covered slot a check can still ask about', async () => {
-    const h = harness();
-    h.world.phones = [phone({ lastTestPushAckAt: START - 5 * DAY })];
-    h.heartbeat.pause('d1', 'away');
-    // Resumed just after the second slot: checks still look at the first for a day.
-    await h.advance(START + 8 * DAY + 6 * HOUR - h.clock.now());
-    h.heartbeat.resume('d1');
+  it.each(undelivered)('expects no ack when %s', async (_name, slot) => {
+    let h = harness();
+    h.world.phones = [phone({ lastTestPushAckAt: START - 6 * DAY })];
+    await h.periods(1);
+    await slot(h);
+    h = await restartAfter(h, 3 * DAY); // Thursday: the slot was Tuesday 11:00
     await h.periods(3);
     expect([...new Set(h.sent)]).toEqual([URL_]);
+    expect(h.hostAlarms()).toEqual([]);
   });
 
   it('leaves a foreign host escalation alone', async () => {
@@ -452,9 +498,9 @@ describe('degraded checks', () => {
   });
 
   it('writes no reboot line in the first week', async () => {
-    const h = harness();
+    const h = await restartAfter(harness(), 6 * DAY);
     h.world.rebootSince = START;
-    await h.advance(6 * DAY);
+    await h.periods(3);
     expect(h.digest()).toEqual([]);
     expect(h.heartbeat.host().rebootRequiredSince).toBe(START);
   });
@@ -473,11 +519,17 @@ describe('degraded checks', () => {
 
 describe('a silent triage', () => {
   it('raises one in-app escalation after 24 hours, without /fail', async () => {
-    const h = harness();
-    h.world.status = (s) => (s.triage.error = 'unavailable');
-    await h.advance(23 * HOUR);
+    let h = harness();
+    const down: World['status'] = (s) => (s.triage.error = 'unavailable');
+    h.world.status = down;
+    await h.periods(1);
+    h = await restartAfter(h, 23 * HOUR);
+    h.world.status = down;
+    await h.periods(3);
     expect(h.hostAlarms()).toEqual([]);
-    await h.advance(2 * HOUR);
+    h = await restartAfter(h, HOUR);
+    h.world.status = down;
+    await h.periods(3);
     expect(h.hostAlarms().map((e) => e.dedupeKey)).toEqual(['host:triage_down']);
     expect([...new Set(h.sent)]).toEqual([URL_]);
     h.world.status = null;

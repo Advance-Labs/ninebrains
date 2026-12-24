@@ -109,6 +109,7 @@ export function createInMemoryHeartbeat({ clock, audit }: ServiceDeps): Heartbea
       devServerActive: false,
     }),
     noteCredential: () => {},
+    noteTestPush: () => {},
     onChange: (listener) => changes.subscribe(listener),
   };
 }
