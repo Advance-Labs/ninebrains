@@ -103,7 +103,7 @@ Describe 'setup-vbox.ps1' {
       $changes | Should -Contain "$attach 2 --type dvddrive --medium $(Join-Path $script:VmDir 'seed.iso')"
       $changes | Should -Contain "$attach 1 --type hdd --medium $(Join-Path $script:VmDir 'nb-host-state-1.2.0.vdi')"
       $changes | Should -Contain "$attach 0 --type hdd --medium $(Join-Path $script:VmDir 'nb-host-1.2.0.vdi')"
-      $changes | Should -Contain "sharedfolder add nb-host --name nb-backup --hostpath $(Join-Path $script:Root 'nb-host-backups')"
+      $changes | Should -Contain "sharedfolder add nb-host --name nb-backups --hostpath $(Join-Path $script:Root 'nb-host-backups')"
       Join-Path $script:Image 'nb-host-1.2.0.vdi' | Should -Exist
     }
     It 'sets 10 GB, 2 CPUs and an 80 percent cap' {
@@ -155,7 +155,7 @@ Describe 'setup-vbox.ps1' {
       $global:VBox.Machines['nb-host'] = @(
         'VMState="poweroff"', 'storagecontrollername0="SATA"', '"SATA-0-0"="/x/nb-host-1.0.0.vdi"',
         'Forwarding(0)="ssh,tcp,127.0.0.1,2228,,22"', 'Forwarding(1)="web,tcp,,8080,,80"',
-        'SharedFolderNameMachineMapping1="nb-backup"'
+        'SharedFolderNameMachineMapping1="nb-backups"'
       )
     }
     It 'leaves disks and seed alone and needs no image' {

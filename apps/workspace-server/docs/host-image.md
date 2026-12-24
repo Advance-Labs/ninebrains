@@ -20,7 +20,7 @@ powershell -ExecutionPolicy Bypass -File .\setup-vbox.ps1 -ImageDir C:\VMs\image
 
 - The VM gets one forward, `127.0.0.1:2228` to its SSH port. The installer stops if another VM
   already forwards 2228.
-- `dev`'s backups go to the shared folder `nb-backup` (`C:\VMs\nb-host-backups`).
+- `dev`'s backups go to the shared folder `nb-backups` (`C:\VMs\nb-host-backups`).
 - The installer reports sleep and update-restart settings and changes neither.
 - Windows 10 Home is past end of support, and it is what the reference host runs. A forced Windows
   restart stops the VM until the startup task brings it back.

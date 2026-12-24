@@ -17,7 +17,7 @@ Needed for the first install only. The files there are not modified.
 VirtualBox machine folder. The VM goes in <VmRoot>\nb-host.
 
 .PARAMETER BackupDir
-Host folder shared with the VM as "nb-backup". Default: <VmRoot>\nb-host-backups.
+Host folder shared with the VM as "nb-backups". Default: <VmRoot>\nb-host-backups.
 
 .PARAMETER DetachSeed
 Run once, after the first boot has finished: ejects the seed ISO and deletes the VM's copy.
@@ -47,7 +47,7 @@ $ErrorActionPreference = 'Stop'
 
 $vm = 'nb-host'
 $sshPort = 2228
-$shareName = 'nb-backup'
+$shareName = 'nb-backups'
 $taskName = 'Start nb-host VM'
 $taskArguments = "startvm `"$vm`" --type headless"
 # SATA ports. The system disk is attached last, so its presence means the media are complete.
