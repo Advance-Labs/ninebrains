@@ -37,6 +37,8 @@ export interface BrainOptions {
   onListenerError?: (error: unknown) => void;
   /** SEC-08: minimum gates per project and job kind, from the app's rigor settings. Defaults to none. */
   resolveGateFloor?: GateFloorResolver;
+  /** K-01, on with the factory: jobs with a `source` run only unattended, never by a lane's claim. */
+  reserveSourcedJobs?: boolean;
 }
 
 /**
@@ -57,6 +59,7 @@ export class Brain {
       now: options.now ?? Date.now,
       newId: options.newId ?? randomUUID,
       resolveGateFloor: options.resolveGateFloor ?? (() => []),
+      reserveSourcedJobs: options.reserveSourcedJobs ?? false,
     };
   }
 

@@ -1915,6 +1915,7 @@ docs map.
 
 
 <<<<<<< HEAD
+
 ## 132. Software factory H-05: agent credentials (`sf/h-05`)
 
 All of it is off unless `FACTORY_ENABLED` is on (SEC-49), except the longer secret deny list in
@@ -1936,6 +1937,8 @@ All of it is off unless `FACTORY_ENABLED` is on (SEC-49), except the longer secr
 | `src/core/primitives/agents/api/agent-payload.ts` | `agentSupportsAcp` is false, so the UI offers no Chat UI. |
 
 ## 132. Software factory H-06: shared gate script and one host-wide lease set (`sf/h-06`)
+
+## 133. Software factory H-06: shared gate script and one host-wide lease set (`sf/h-06`)
 
 `tooling/scripts/gated.mjs` (new) and `gate-slots.mjs` now share one lease set with the app's tests
 gate (`gates/node/capabilities/command-slots.ts`). Those files are Ninebrains-only; only the file
@@ -2011,3 +2014,21 @@ All of it is off unless `FACTORY_ENABLED` is on; the `intake` wire domain then a
 | `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Builds intake; `resolveProjectRepositoryUrls` is lifted out of the pull-requests registration so both use it. |
 | `apps/emdash-desktop/src/main/bootstrap/boot/wiring.ts` | Passes `intake` to the controllers. |
 | `apps/emdash-desktop/src/core/manifests/node/controllers.ts`, `shared/domain-contracts.ts` | Registers the `intake` domain. |
+
+## 134. Software factory K-01: job worktrees and unattended factory runs (`sf/k-01`)
+
+No file inherited from Emdash is edited. The job worktrees reach upstream's Task service only
+through the existing lanes `LaneTasksPort`. Everything is dark without `FACTORY_ENABLED`.
+
+## 135. Software factory K-01 review fixes (`sf/k-01`)
+
+- `packages/core/src/runtimes/workspace-registry/node/runtime.ts`: `resolveProjectConfigFor` drops
+  the lifecycle scripts and `shellSetup` for worktrees created on a `factory/` branch, so a job's
+  files are never run outside its sandbox.
+  `packages/core/src/runtimes/workspace-registry/node/api/delete-worktree.contract.test.ts` covers it.
+
+## 136. Software factory K-01: STOP during verification, preserved files (`sf/k-01`)
+
+- `packages/core/src/runtimes/workspace-registry/node/runtime.ts`: `finalizeWorktreeCreation` forces
+  `preservePatterns` to `[]` for `factory/` branches, so no `.env` or other preserved file is copied
+  into a factory worktree. `packages/core/src/runtimes/workspace-registry/node/api/delete-worktree.contract.test.ts` covers it.

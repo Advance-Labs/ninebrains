@@ -21,7 +21,9 @@ afterEach(async () => {
 });
 
 async function setup(
-  extra: Partial<Pick<BrainServiceDeps, 'verification' | 'brainCliBin' | 'brain' | 'factory'>> = {}
+  extra: Partial<
+    Pick<BrainServiceDeps, 'verification' | 'brainCliBin' | 'brain' | 'factory' | 'jobWorktrees'>
+  > = {}
 ) {
   const userDataDir = realpathSync(mkdtempSync(join(tmpdir(), 'nb-service-')));
   const brain = extra.brain ?? new Brain({ store: new InMemoryBrainStore() });
@@ -290,6 +292,42 @@ describe('BrainService', () => {
     await service.stopAll();
 
     expect(brain.getJob(APP_IDENTITY, job.id)).toMatchObject({ state: 'ready', laneId: null });
+  });
+
+  it('STOP leaves an attended slot lane running a factory job, and its attempts, alone', async () => {
+    const { service, brain, stopped } = await setup({
+      jobWorktrees: {
+        provision: () => new Promise(() => {}),
+        reap: async () => {},
+        roots: () => [],
+        slotDir: '/nowhere',
+      },
+    });
+    await service.dispatcher.tick(); // registers the lane
+    const job = brain.createJob(APP_IDENTITY, {
+      projectId: 'p1',
+      title: 'Work',
+      repo: 'o/r',
+      source: {
+        kind: 'manual',
+        externalId: 'o/r#1',
+        url: null,
+        trusted: false,
+        trustedLabelAt: null,
+        trustedContentHash: null,
+      },
+    });
+    brain.startRun(APP_IDENTITY, {
+      jobId: brain.assignJob(APP_IDENTITY, job.id, 'lane-1').id,
+      laneId: 'lane-1',
+      mode: 'unattended',
+    });
+    const failed = vi.spyOn(brain, 'failJob');
+
+    expect(await service.stopAll()).toMatchObject({ data: { stoppedLanes: 0 } });
+    expect(stopped).toEqual([]);
+    expect(failed).not.toHaveBeenCalled();
+    expect(brain.getJob(APP_IDENTITY, job.id).state).toBe('running');
   });
 
   it('T37 Clear STOP keeps a pause the user set before STOP', async () => {
