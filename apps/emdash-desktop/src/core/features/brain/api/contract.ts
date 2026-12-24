@@ -12,6 +12,7 @@ import {
   brainNoteViewSchema,
   brainSessionViewSchema,
   brainUnreadSchema,
+  factoryStatsSchema,
   type BrainWireEvent,
 } from './schemas';
 
@@ -116,6 +117,10 @@ export const brainContract = defineContract({
     data: z.void(),
     error: brainErrorSchema,
   }),
+  /** Ninebrains: clears the factory's Pause. Main asks for presence before it does (R5-4). */
+  resumeFactory: fallible({ input: z.void(), data: z.void(), error: brainErrorSchema }),
+  /** Ninebrains: the Stats popover's numbers (V-04). */
+  factoryStats: fallible({ input: z.void(), data: factoryStatsSchema, error: brainErrorSchema }),
   setLaneMode: fallible({
     input: z.object({ laneId: z.string().min(1), mode: laneRunModeSchema }),
     data: z.void(),

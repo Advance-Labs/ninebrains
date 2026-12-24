@@ -5,6 +5,7 @@ import {
   ForbiddenError,
   IllegalTransitionError,
   InvalidInputError,
+  mergedUnchanged,
   NotFoundError,
   type Brain,
   type GateKind,
@@ -15,13 +16,17 @@ import type {
   ExecRunSpec,
   RunBudgets,
 } from '@core/features/exec-runs/api/node/types';
+import type { JobWorktreeProvisioner } from '@core/features/landing/api';
 import type { LaneConfig, LaneRunMode } from '@core/features/lanes/api';
 import type { PackLaunch } from '@core/features/packs/api/launch';
 import type { LaunchRouting } from '@core/features/routing/api/node/launch-env';
+import { usd } from '@core/features/routing/api/node/price';
+import type { ProfilePrice } from '@core/features/routing/api/profile';
 import type { BrainAddress, BrainDispatcherView, BrainError } from '../api';
 import { pastePrompt, type LaneAgentState } from './attended';
 import { BrainSessions, type BrainSessionPorts } from './brain-sessions';
 import { BrainViews, doneView, noteView } from './brain-views';
+import { isFactoryJob, type FactoryBudgetGate } from './budgets';
 import { APP_IDENTITY, Dispatcher, type DispatchLane } from './dispatcher';
 import { brainLaunchKey, laneLaunchKey, type BrainEndpoint } from './endpoint';
 import { brainEvents } from './event-host';
@@ -33,7 +38,12 @@ import {
   type UpstreamLaunchArgs,
 } from './launch-config';
 import { stopEverything } from './stop';
-import { DEFAULT_UNATTENDED_BUDGETS, runJobUnattended } from './unattended';
+import {
+  DEFAULT_UNATTENDED_BUDGETS,
+  FactoryRunner,
+  runJobUnattended,
+  type UnattendedDeps,
+} from './unattended';
 import { startVerification, type GateRunnerPort, type VerificationHandler } from './verification';
 
 /** The user acting in the UI. Lane replies to a user message land in `brain:user`. */
@@ -102,10 +112,20 @@ export interface BrainServiceDeps {
   claudeConfigDir?: string;
   /** Model routing. Without it a lane on a model profile refuses to launch. */
   routing?: BrainRoutingPort;
+  /** The software factory's budgets and Pause; wired only with `FACTORY_ENABLED`. */
+  factory?: {
+    gate: FactoryBudgetGate;
+    /** H-10's presence helper. Resume runs only after it resolves true (R5-4). */
+    confirmPresence(reason: string): Promise<boolean>;
+    /** The model profile's own price (SEC-43). */
+    priceOf?(profileId: string): ProfilePrice | undefined;
+  };
   onError(context: string, error: unknown): void;
   sleep?(ms: number): Promise<void>;
   dispatch?: { intervalMs?: number; debounceMs?: number; submitDelayMs?: number };
   unattendedBudgets?: RunBudgets;
+  /** Software factory (K-01): wired only with `FACTORY_ENABLED`. */
+  jobWorktrees?: JobWorktreeProvisioner & { roots(): string[]; slotDir: string };
 }
 
 const brainLaunchId = (brainId: string) => `brain-${brainId}`.slice(0, 64);
@@ -150,6 +170,7 @@ export class BrainService {
   /** Profile routes prepared for the next launch of a lane, taken once (or why they failed). */
   private readonly preparedRoutes = new Map<string, LaunchRouting | Error>();
   private readonly offs: Array<() => void> = [];
+  private readonly factory: FactoryRunner | undefined;
 
   constructor(private readonly deps: BrainServiceDeps) {
     this.brain = deps.brain;
@@ -157,6 +178,26 @@ export class BrainService {
     this.sessions = new BrainSessions(deps.sessions, (brainId) =>
       this.release(brainLaunchKey(brainId), brainLaunchId(brainId))
     );
+    const unattended: UnattendedDeps = {
+      brain: deps.brain,
+      supervisor: deps.supervisor,
+      endpoint: deps.endpoint,
+      brainMcp: deps.brainMcp,
+      pack: (projectId, roleId) => this.pack(projectId, roleId),
+      siblingWorktrees: (laneId) => this.siblingWorktrees(laneId),
+      budgets: deps.unattendedBudgets,
+      routing: (lane) => this.routeFor(lane),
+      // J-02: every run's cost, factory worktree runs included, counts toward the dollar budget.
+      onResult: (jobId, profileId, result) => this.recordRunSpend(jobId, profileId, result),
+    };
+    if (deps.jobWorktrees) {
+      this.factory = new FactoryRunner({
+        ...unattended,
+        worktrees: deps.jobWorktrees,
+        slotDir: deps.jobWorktrees.slotDir,
+        onError: deps.onError,
+      });
+    }
     // The dispatcher first: the views read its state as soon as they are built.
     this.dispatcher = new Dispatcher(
       {
@@ -176,21 +217,11 @@ export class BrainService {
           );
         },
         runUnattended: async (lane, job) => {
-          await runJobUnattended(
-            {
-              brain: deps.brain,
-              supervisor: deps.supervisor,
-              endpoint: deps.endpoint,
-              brainMcp: deps.brainMcp,
-              pack: (projectId, roleId) => this.pack(projectId, roleId),
-              siblingWorktrees: (laneId) => this.siblingWorktrees(laneId),
-              budgets: deps.unattendedBudgets,
-              routing: (lane) => this.routeFor(lane),
-            },
-            lane,
-            job
-          );
+          if (job.source && this.factory) await this.factory.run(lane, job);
+          else await runJobUnattended(unattended, lane, job);
         },
+        factory: deps.factory?.gate,
+        isFactory: (job) => this.factory !== undefined && job.source !== undefined,
         onError: deps.onError,
         onChange: () => this.views.schedule(),
       },
@@ -237,15 +268,23 @@ export class BrainService {
       ),
       brain.events.on('messageSent', ({ message }) =>
         brainEvents.emit(undefined, { type: 'message', messageId: message.id, to: message.to })
-      )
+      ),
+      brain.events.on('factoryPause', () => this.views.schedule())
     );
+    // A Pause survives a restart, so the banner must show before the first factory dispatch.
+    void this.deps.factory?.gate
+      .load()
+      .then(() => this.views.schedule())
+      .catch((error: unknown) => this.deps.onError('brain: factory pause not read', error));
     void this.sessions.initialize();
+    this.factory?.start();
     this.dispatcher.start();
     this.views.refresh();
   }
 
   async dispose(): Promise<void> {
     this.dispatcher.dispose();
+    await this.factory?.dispose();
     this.verification.dispose();
     this.views.dispose();
     for (const off of this.offs.splice(0)) off();
@@ -415,6 +454,33 @@ export class BrainService {
     return ok(undefined);
   }
 
+  /** Ninebrains: clears the factory's Pause. Main asks for presence first (R5-4). */
+  async resumeFactory(): Promise<Result<void, BrainError>> {
+    const { factory } = this.deps;
+    if (!factory) return err({ type: 'unavailable', message: 'The factory is off.' });
+    if (!(await factory.confirmPresence('resume factory dispatch'))) {
+      return err({ type: 'forbidden', message: 'Resume was not confirmed.' });
+    }
+    try {
+      await factory.gate.resume();
+    } catch (error) {
+      this.deps.onError('brain: factory resume failed', error);
+      return err({ type: 'internal', message: 'The Brain could not do that.' });
+    }
+    this.dispatcher.schedule();
+    return ok(undefined);
+  }
+
+  /** Ninebrains: factory PRs opened, and how many were merged exactly as pushed (V-04). */
+  factoryStats() {
+    return attempt(this.deps.onError, () => {
+      const opened = this.brain
+        .listJobs(APP_IDENTITY, { includeArchived: true })
+        .flatMap((job) => (job.landing && job.landing.prNumber !== null ? [job.landing] : []));
+      return { opened: opened.length, mergedUnchanged: opened.filter(mergedUnchanged).length };
+    });
+  }
+
   /** Persists the mode with the lane first, so a restart keeps it (the dispatcher mirrors it). */
   async setLaneMode(laneId: string, mode: LaneRunMode): Promise<Result<void, BrainError>> {
     try {
@@ -475,20 +541,25 @@ export class BrainService {
     const { supervisor, lanes, onError } = this.deps;
     const result = await stopEverything({
       latch: () => this.dispatcher.latch(),
-      killAllRuns: () => supervisor.killAll(),
+      killAllRuns: () => {
+        const killed = supervisor.killAll();
+        this.factory?.stop();
+        return killed;
+      },
       activeRunCount: () => supervisor.activeRunIds.length,
       dispatchedAttendedLanes: () =>
         lanes
           .list()
           .filter((lane) => this.dispatcher.modeOf(lane.laneId) === 'attended')
-          .filter(
-            (lane) =>
-              this.brain.listJobs(APP_IDENTITY, {
-                laneId: lane.laneId,
-                states: ['claimed', 'running'],
-                limit: 1,
-              }).length > 0
-          )
+          .filter((lane) => {
+            const [held] = this.brain.listJobs(APP_IDENTITY, {
+              laneId: lane.laneId,
+              states: ['claimed', 'running'],
+              limit: 1,
+            });
+            // A factory job runs unattended in its own worktree: the lane's session never had it.
+            return held !== undefined && !(held.source && this.factory);
+          })
           .map((lane) => lane.laneId),
       stopLane: async (laneId) => {
         // Requeue first and synchronously: the docs promise the held job goes back to
@@ -626,6 +697,25 @@ export class BrainService {
     return prepared;
   }
 
+  /**
+   * A factory job's run (worker or reviewer) at list price, toward the day's dollar budget
+   * (SEC-43). Runs of the user's own jobs are not counted.
+   */
+  async recordRunSpend(
+    jobId: string,
+    profileId: string | null | undefined,
+    result: Pick<ExecRunResult, 'usage' | 'costUsd'>
+  ): Promise<void> {
+    const { factory } = this.deps;
+    const job = this.deps.brain.store.getJob(jobId);
+    if (!factory || !job || !isFactoryJob(job)) return;
+    const price = profileId ? factory.priceOf?.(profileId) : undefined;
+    const own = price ? usd(result.usage, price) : undefined;
+    // ponytail: a subscription run has no profile price, so the CLI's list-price total stands
+    // in; a run killed before reporting one adds nothing (the wall clock is its backstop).
+    await factory.gate.recordSpend(own?.priced ? own.usd : (result.costUsd ?? 0));
+  }
+
   private agentOf(laneId: string): LaneAgentState | undefined {
     return this.deps.lanes.list().find((lane) => lane.laneId === laneId)?.agent;
   }
@@ -638,7 +728,8 @@ export class BrainService {
     const sessions = this.sessions
       .ids()
       .flatMap((brainId) => this.sessions.worktreeOf(brainId) ?? []);
-    return [...lanes, ...sessions];
+    // A factory run filters its own path out of these.
+    return [...lanes, ...sessions, ...(this.deps.jobWorktrees?.roots() ?? [])];
   }
 
   private inboxes(): BrainAddress[] {
@@ -649,10 +740,17 @@ export class BrainService {
     ];
   }
 
+  private factoryPauseView(): BrainDispatcherView['factoryPause'] {
+    const pause = this.deps.factory?.gate.current;
+    if (!pause?.paused) return null;
+    return { reasons: pause.reason?.split('\n') ?? [], source: pause.source };
+  }
+
   private dispatcherView(): BrainDispatcherView {
     const state = this.dispatcher.state;
     return {
       paused: state.paused,
+      factoryPause: this.factoryPauseView(),
       stopLatched: state.stopLatched,
       laneModes: state.laneModes,
       activeRuns: this.deps.supervisor.activeRunIds.length,

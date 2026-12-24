@@ -200,8 +200,8 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = withoutForkHiddenEnt
     id: 'factory',
     label: 'Factory',
     tab: 'factory',
-    description: 'Software factory intake and dispatch.',
-    keywords: ['software factory', 'intake', 'budgets'],
+    description: 'Watched repositories, GitHub maintainers and dispatch budgets.',
+    keywords: ['software factory', 'intake', 'budgets', 'repositories', 'maintainers'],
   },
   // Ninebrains: models settings tab (features/routing).
   {

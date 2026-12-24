@@ -66,6 +66,8 @@ export default defineConfig({
     'runtimes-host-settings-api': 'src/runtimes/host-settings/api/index.ts',
     'runtimes-host-settings-node': 'src/runtimes/host-settings/node/index.ts',
     'runtimes-factory-api': 'src/runtimes/factory/api/index.ts',
+    'runtimes-factory-node': 'src/runtimes/factory/node/index.ts',
+    'runtimes-factory-testing': 'src/runtimes/factory/testing/index.ts',
     'runtimes-scripts-api': 'src/runtimes/scripts/api/index.ts',
     'runtimes-scripts-node': 'src/runtimes/scripts/node/index.ts',
     'services-preview-detection-api': 'src/services/preview-detection/api/index.ts',
@@ -90,6 +92,7 @@ export default defineConfig({
       'react',
       'semver',
       'smol-toml',
+      'vitest', // Ninebrains: the factory rules suite registers on the consumer's runner
       'zod',
     ],
   },

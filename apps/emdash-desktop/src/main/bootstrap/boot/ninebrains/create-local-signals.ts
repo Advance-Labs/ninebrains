@@ -5,6 +5,10 @@ import { powerMonitor } from 'electron';
 import { APP_IDENTITY } from '@core/features/brain/node/dispatcher';
 import { createLiveChildProbe } from '@core/features/escalations/node/live-child';
 import { LocalSignalsService } from '@core/features/escalations/node/local-signals-service';
+import {
+  isHoldingLease,
+  processStartTime,
+} from '@core/features/gates/node/capabilities/command-slots';
 import type { AppDb } from '@core/services/app-db/node/db';
 import { conversations, tasks } from '@core/services/app-db/node/schema';
 import type { PublishNotification } from '@core/services/notifications/api/schemas';
@@ -62,7 +66,7 @@ export function createLocalSignals(deps: {
         .localSessions()
         .filter((s) => s.pendingPermissionCount > 0)
         .map((s) => s.conversationId),
-    hasLiveChild: createLiveChildProbe(),
+    hasLiveChild: createLiveChildProbe({ startTime: processStartTime, isHolding: isHoldingLease }),
     // The task comes from lane state in main, never from the job record (SEC-18).
     blockedJobs: () =>
       deps.ninebrains.brain.brain.listJobs(APP_IDENTITY, { states: ['blocked'] }).flatMap((job) => {

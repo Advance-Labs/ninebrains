@@ -167,6 +167,12 @@ Update the `profile-packaged-main-process` note in `agents/` to use the profilin
 and never load the builder PAT, the factory identity key or pinned phone keys; test that a dev
 build started against a release build's userData finds none of them.
 
+**H-11 Close C11 (stage B, after H-10).** H-10 could not turn `RunAsNode` off: the wire workers use
+`child_process.fork`, and the Claude and Codex ACP adapters, brain-mcp and the Brain TUI run the app
+binary with `ELECTRON_RUN_AS_NODE=1`. Move the workers to `utilityProcess`, give the others another
+Node runtime, set `runAsNode: false`, and add the no-REPL case to `fuse-smoke.ts`. **H-10 is not done
+and C11 stays open until this merges.** Accepting the gap in a release is Lucas's decision.
+
 **Stage D (held, prerequisites of K-04):**
 
 - **H-02 `ci-ok` provenance (G4).** In `require-green.mjs`, resolve each `ci-ok` check run to its

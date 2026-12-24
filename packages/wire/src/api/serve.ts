@@ -10,7 +10,13 @@ import {
 import { isDownloadFileOpenResult } from './blob-channel';
 import type { Controller } from './controller';
 import type { WireInstrumentation } from './instrumentation';
-import { serializeWireError, WireError, type WireMessage, type WireTransport } from './protocol';
+import {
+  isWireError,
+  serializeWireError,
+  WireError,
+  type WireMessage,
+  type WireTransport,
+} from './protocol';
 import { formatStructuredCloneFailure, isStructuredCloneError } from './structured-clone';
 
 export type ServeOptions = {
@@ -57,16 +63,19 @@ export function serve(
     context: string
   ): ReturnType<typeof serializeWireError> | undefined {
     const attempt = tryPost({ kind: 'result', id, ok: true, value });
-    if (attempt.ok || !isStructuredCloneError(attempt.error)) return undefined;
+    if (attempt.ok) return undefined;
+    // Ninebrains: a transport may refuse a result itself (the WebSocket size cap).
+    const { error } = attempt;
+    const refused = isWireError(error, 'SERIALIZATION');
+    if (!refused && !isStructuredCloneError(error)) return undefined;
 
     const serialized = serializeWireError(
       new WireError(
         'SERIALIZATION',
-        `Wire response for ${context} could not be serialized: ${formatStructuredCloneFailure(
-          value,
-          'value'
-        )}`,
-        { cause: attempt.error }
+        `Wire response for ${context} could not be serialized: ${
+          refused ? error.message : formatStructuredCloneFailure(value, 'value')
+        }`,
+        { cause: error }
       )
     );
     post({ kind: 'result', id, ok: false, ...serialized });

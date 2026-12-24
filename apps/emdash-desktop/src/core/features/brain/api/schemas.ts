@@ -46,6 +46,13 @@ export const brainAddressSchema = z.object({
 });
 export type BrainAddress = z.infer<typeof brainAddressSchema>;
 
+/** Ninebrains: factory PRs over all time, archived jobs included (V-04). */
+export const factoryStatsSchema = z.object({
+  opened: z.number().int(),
+  mergedUnchanged: z.number().int(),
+});
+export type FactoryStats = z.infer<typeof factoryStatsSchema>;
+
 export const brainJobViewSchema = z.object({
   id: z.string(),
   projectId: z.string(),
@@ -125,6 +132,14 @@ export type BrainRunBudgetsView = z.infer<typeof brainRunBudgetsViewSchema>;
 
 export const brainDispatcherViewSchema = z.object({
   paused: z.boolean(),
+  /** Ninebrains: the software factory's persisted Pause, when it is on. */
+  factoryPause: z
+    .object({
+      reasons: z.array(z.string()),
+      source: z.enum(['user', 'budget', 'host']).nullable(),
+    })
+    .nullable()
+    .optional(),
   /** Global STOP latched: no dispatch and no runs until cleared. */
   stopLatched: z.boolean(),
   laneModes: z.record(z.string(), laneRunModeSchema),
