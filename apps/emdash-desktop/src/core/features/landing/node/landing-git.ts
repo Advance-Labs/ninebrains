@@ -1,19 +1,27 @@
 /**
  * K-02: git in repositories main owns (the T33 pattern). Nothing here runs git with the worker
- * worktree's config or hooks: the worker's objects are only read, through
- * `objects/info/alternates`. Every call goes through `hardenGitExec` with no system or global
- * config, so the only config in play is what `git init --template=` wrote.
+ * worktree's config or hooks: the worker's objects are only read. Every call goes through
+ * `hardenGitExec` with no system or global config, so the only config in play is what
+ * `git init --template=` wrote.
  *
  * One bare mirror per repository holds the base branches main fetched itself; each push gets a
- * fresh bare repository that borrows from the mirror and the worker's object store.
+ * fresh bare repository that borrows from the mirror only. The worker's object store is untrusted:
+ * git believes its commit-graph and does not rehash what it reads, so it is visible only to the
+ * calls that read the worker's commit (`GIT_ALTERNATE_OBJECT_DIRECTORIES`), ancestry is decided in
+ * the mirror, and what gets scanned and pushed is imported through `index-pack --strict`, which
+ * names every object by its own bytes.
  */
+import { once } from 'node:events';
 import { chmod, mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { createBoundExec, hardenGitExec, type BoundExec } from '@emdash/core/services/exec/api';
 import { buildScrubbedCommandEnv } from '@core/features/exec-runs/api/node/run-env';
 
 const MAX_DIFF = 64 * 1024 * 1024;
 const TIMEOUT_MS = 10 * 60_000;
+/** Neither index is verified against the objects it describes. */
+const NO_INDEXES = ['-c', 'core.commitGraph=false', '-c', 'core.multiPackIndex=false'];
 export const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 /** Token from the child's env only: never argv, never on disk. */
 const ASKPASS = `#!/bin/sh
@@ -46,6 +54,8 @@ export interface PushRepo {
   /** Throws unless `baseSha` is the fetched tip or one of its ancestors (R8-sec-B3). */
   assertOnBase(baseSha: string): Promise<void>;
   mergeBase(headSha: string): Promise<string>;
+  /** The tree id of a commit, the worker's included. */
+  treeOf(sha: string): Promise<string>;
   squash(input: {
     headSha: string;
     baseSha: string;
@@ -97,7 +107,14 @@ export async function openPushRepo(
     'app-write'
   );
   const run = async (cwd: string, args: string[], extra: NodeJS.ProcessEnv = env) =>
-    (await git.exec(args, { cwd, env: extra, timeoutMs: TIMEOUT_MS })).stdout.trim();
+    (
+      await git.exec([...NO_INDEXES, ...args], {
+        cwd,
+        env: extra,
+        timeoutMs: TIMEOUT_MS,
+        maxBuffer: MAX_DIFF,
+      })
+    ).stdout.trim();
   // GitHub repositories are sha1; a sha256 worker store fails closed at the first read.
   const init = (path: string) => run(options.dir, ['init', '-q', '--bare', '--template=', path]);
 
@@ -115,39 +132,81 @@ export async function openPushRepo(
   const path = join(options.dir, 'push', `${jobId}.git`);
   await rm(path, { recursive: true, force: true });
   await init(path);
-  await writeFile(
-    join(path, 'objects', 'info', 'alternates'),
-    `${join(mirror, 'objects')}\n${workerObjects}\n`
-  );
+  await writeFile(join(path, 'objects', 'info', 'alternates'), `${join(mirror, 'objects')}\n`);
+  const reading = { ...env, GIT_ALTERNATE_OBJECT_DIRECTORIES: workerObjects };
 
   const assertSha = (sha: string) => {
     if (!SHA.test(sha)) throw new Error(`Invalid commit id: ${sha}`);
   };
   const latin1 = async (args: string[]) =>
-    (await git.execBuffer(args, { cwd: path, env, maxBuffer: MAX_DIFF })).stdout.toString('latin1');
+    (
+      await git.execBuffer([...NO_INDEXES, ...args], { cwd: path, env, maxBuffer: MAX_DIFF })
+    ).stdout.toString('latin1');
+  const assertOnBase = async (baseSha: string) => {
+    assertSha(baseSha);
+    await run(mirror, ['merge-base', '--is-ancestor', baseSha, baseTip]).catch(() => {
+      throw new Error(`The verified base ${baseSha} is not on ${baseBranch}.`);
+    });
+  };
+  const treeOf = async (sha: string) => {
+    assertSha(sha);
+    return run(path, ['rev-parse', '--verify', `${sha}^{tree}`], reading);
+  };
+  const objectsIn = async (tree: string, readEnv: NodeJS.ProcessEnv) => {
+    const list = await run(path, ['ls-tree', '-r', '-t', '--full-tree', tree], readEnv);
+    const entries = list.split('\n').map((line) => line.split(/\s/, 3));
+    // Submodule commits are not ours to send.
+    return [tree, ...entries.filter(([, type]) => type && type !== 'commit').map((e) => e[2]!)];
+  };
+  /** Copies `tree`'s objects that the base tree lacks, each one rehashed on the way in. */
+  const importTree = async (tree: string, baseSha: string) => {
+    const have = new Set(await objectsIn(`${baseSha}^{tree}`, env));
+    const want = [...new Set(await objectsIn(tree, reading))].filter((oid) => !have.has(oid));
+    const signal = AbortSignal.timeout(TIMEOUT_MS);
+    const pack = await git.spawn([...NO_INDEXES, 'pack-objects', '--stdout', '-q'], {
+      cwd: path,
+      env: reading,
+      signal,
+    });
+    const index = await git.spawn([...NO_INDEXES, 'index-pack', '--strict', '--stdin'], {
+      cwd: path,
+      env,
+      signal,
+    });
+    const exits = [pack, index].map((child) => once(child, 'close'));
+    pack.stderr.resume();
+    index.stderr.resume();
+    index.stdout.resume();
+    pack.stdin.on('error', () => {});
+    pack.stdin.end(want.map((oid) => `${oid}\n`).join(''));
+    const piped = await pipeline(pack.stdout, index.stdin).catch((error: unknown) => error);
+    const codes = (await Promise.all(exits)).map(([code]) => code);
+    if (piped !== undefined || codes.some((code) => code !== 0)) {
+      throw new Error("The worker's objects did not verify; refusing to push them.");
+    }
+  };
 
   return {
     baseTip,
-    async assertOnBase(baseSha) {
-      assertSha(baseSha);
-      await run(path, ['merge-base', '--is-ancestor', baseSha, baseTip]).catch(() => {
-        throw new Error(`The verified base ${baseSha} is not on ${baseBranch}.`);
-      });
-    },
+    assertOnBase,
+    treeOf,
     async mergeBase(headSha) {
       assertSha(headSha);
-      return run(path, ['merge-base', baseTip, headSha]);
+      const base = await run(path, ['merge-base', baseTip, headSha], reading);
+      await assertOnBase(base);
+      return base;
     },
     async squash({ headSha, baseSha, message, name, email }) {
-      assertSha(headSha);
       assertSha(baseSha);
+      const tree = await treeOf(headSha);
+      await importTree(tree, baseSha);
       const who = {
         GIT_AUTHOR_NAME: name,
         GIT_AUTHOR_EMAIL: email,
         GIT_COMMITTER_NAME: name,
         GIT_COMMITTER_EMAIL: email,
       };
-      return run(path, ['commit-tree', `${headSha}^{tree}`, '-p', baseSha, '-m', message], {
+      return run(path, ['commit-tree', tree, '-p', baseSha, '-m', message], {
         ...env,
         ...who,
       });

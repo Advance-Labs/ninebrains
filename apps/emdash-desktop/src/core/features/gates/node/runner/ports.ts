@@ -59,6 +59,8 @@ export interface FactoryGateRun {
   headSha: string;
   /** Merge-base with a base tip main fetched itself. Replaces any creator-supplied `baseRef`. */
   baseSha: string;
+  /** `headSha` has the same files as `baseSha`, so there is nothing to verify or push. */
+  nothingCommitted?: boolean;
   prepareReviewCheckout(): Promise<{ path: string; dispose(): Promise<void> }>;
   dispose(): Promise<void>;
 }

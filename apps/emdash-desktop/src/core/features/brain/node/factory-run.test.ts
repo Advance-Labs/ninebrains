@@ -199,6 +199,7 @@ describe('factory runs', () => {
     f.brain.recordGateResult(APP_IDENTITY, f.job.id, { pass: false, feedback: 'tests failed' });
     await started(f, 2);
     expect(f.runs[1]!.spec.prompt).toContain('read_inbox');
+    expect(f.runs[1]!.spec.prompt).toContain('Commit all your work');
     f.brain.completeJob(me, f.job.id, { summary: 's' });
     f.runs[1]!.end(result(true, 'completed'));
     await vi.advanceTimersByTimeAsync(0);

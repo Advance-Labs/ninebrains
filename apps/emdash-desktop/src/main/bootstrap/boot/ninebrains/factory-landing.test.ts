@@ -3,11 +3,13 @@
  * against a local bare repository as GitHub's git side and a fake GitHub API.
  */
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { deflateSync } from 'node:zlib';
 import type { GateContext } from '@emdash/gates-core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { prepareReviewCheckout } from '@core/features/gates/node/capabilities/review-checkout';
@@ -45,7 +47,32 @@ const git = (cwd: string, ...args: string[]) =>
     },
   }).trim();
 
-async function fakeGitHub(login: string) {
+/** Rewrites one parent in the worker's commit-graph, which git trusts over the object itself. */
+async function forgeParent(repo: string, child: string, parent: string): Promise<void> {
+  git(repo, '-c', 'commitGraph.generationVersion=1', 'commit-graph', 'write', '--reachable');
+  const path = join(repo, '.git', 'objects', 'info', 'commit-graph');
+  const graph = await readFile(path);
+  const chunk = (id: string) => {
+    for (let at = 8; ; at += 12) {
+      if (graph.toString('latin1', at, at + 4) === id) return Number(graph.readBigUInt64BE(at + 4));
+    }
+  };
+  const [oids, data] = [chunk('OIDL'), chunk('CDAT')];
+  const indexOf = (sha: string) => {
+    for (let i = 0; ; i++) {
+      if (graph.toString('hex', oids + i * 20, oids + i * 20 + 20) === sha) return i;
+    }
+  };
+  graph.writeUInt32BE(indexOf(parent), data + indexOf(child) * 36 + 20);
+  createHash('sha1')
+    .update(graph.subarray(0, -20))
+    .digest()
+    .copy(graph, graph.length - 20);
+  await chmod(path, 0o644);
+  await writeFile(path, graph);
+}
+
+async function fakeGitHub(login: string, faults: { pulls?: number; repo?: number } = {}) {
   const calls: Array<{ method: string; url: string; body: Record<string, unknown> | null }> = [];
   const server: Server = createServer((req, res) => {
     let raw = '';
@@ -55,6 +82,14 @@ async function fakeGitHub(login: string) {
       calls.push({ method: req.method ?? '', url, body: raw ? JSON.parse(raw) : null });
       res.setHeader('content-type', 'application/json');
       if (url === '/user') return res.end(JSON.stringify({ login, id: 7 }));
+      if (url === '/repos/o/r') {
+        res.statusCode = faults.repo ?? 200;
+        return res.end(JSON.stringify({ permissions: { push: true } }));
+      }
+      if (req.method === 'POST' && faults.pulls) {
+        res.statusCode = faults.pulls;
+        return res.end('{}');
+      }
       if (req.method === 'GET') return res.end('[]');
       res.end(JSON.stringify({ number: 41 }));
     });
@@ -68,6 +103,7 @@ interface Options {
   login?: string;
   held?: string[];
   title?: string;
+  faults?: { pulls?: number; repo?: number };
 }
 
 async function setup(options: Options = {}) {
@@ -95,7 +131,7 @@ async function setup(options: Options = {}) {
   });
 
   const errors: string[] = [];
-  const github = await fakeGitHub(options.login ?? 'nb-bot');
+  const github = await fakeGitHub(options.login ?? 'nb-bot', options.faults);
   const gitLog = join(root, 'git-argv.log');
   const gitBinary = join(root, 'git-spy.sh');
   await writeFile(gitBinary, `#!/bin/sh\nprintf '%s\\n' "$*" >> '${gitLog}'\nexec git "$@"\n`);
@@ -374,6 +410,80 @@ describe('K-02 factory landing', () => {
       )
     ).rejects.toThrow();
     expect(seen[0]).toBe(`Basic ${Buffer.from(`x-access-token:${PAT}`).toString('base64')}`);
+  });
+
+  it('keeps the record of what it pushed when the PR call fails', async () => {
+    const f = await setup({ faults: { pulls: 500 } });
+    const job = f.createJob();
+    await f.commit({ 'app.txt': 'clean\n' });
+    await f.runner.verifyJob(job.id);
+    const sha = git(f.remote, 'rev-parse', `refs/heads/factory/${job.id}`);
+    expect(f.fixture.job(job.id).landing).toMatchObject({
+      state: 'needs_human',
+      lastFactoryPushSha: sha,
+    });
+  });
+
+  it('sends the job back when nothing was committed', async () => {
+    const f = await setup();
+    const job = f.createJob();
+    await writeFile(join(f.worker, 'app.txt'), 'uncommitted\n');
+    await f.runner.verifyJob(job.id);
+    const after = f.fixture.job(job.id);
+    expect(f.pushed()).toBe('');
+    expect(after).toMatchObject({ state: 'running', attempts: 1 });
+    expect(after.result?.verification?.status).toBe('failed');
+    expect(f.seen.files).toEqual([]);
+  });
+
+  const openRepo = (f: Awaited<ReturnType<typeof setup>>) =>
+    openPushRepo(
+      { dir: f.landingDir, remoteUrlOf: () => f.remote },
+      {
+        repo: 'o/r',
+        baseBranch: 'main',
+        jobId: 'j',
+        token: PAT,
+        workerObjects: join(f.worker, '.git', 'objects'),
+      }
+    );
+
+  it('is not fooled by a forged commit-graph in the worker repository', async () => {
+    const f = await setup();
+    // main: base <- middle <- tip. The worker commits on base, then claims middle descends from it.
+    const middle = await f.commit({ 'app.txt': 'middle\n' });
+    await f.commit({ 'app.txt': 'tip\n' });
+    git(f.worker, 'push', '-q', f.remote, 'HEAD:main');
+    git(f.worker, 'checkout', '-q', '-b', 'side', f.base);
+    const own = await f.commit({ 'side.txt': 'mine\n' });
+    await forgeParent(f.worker, middle, own);
+
+    const repo = await openRepo(f);
+    await expect(repo.assertOnBase(own)).rejects.toThrow(/not on main/);
+    const merged = await repo.mergeBase(own);
+    expect(merged).toBe(f.base);
+  });
+
+  it('never pushes worker bytes that do not hash to their name', async () => {
+    const f = await setup();
+    const head = await f.commit({ 'app.txt': 'honest\n' });
+    const blob = git(f.worker, 'rev-parse', `${head}:app.txt`);
+    const loose = join(f.worker, '.git', 'objects', blob.slice(0, 2), blob.slice(2));
+    await chmod(loose, 0o644);
+    await writeFile(loose, deflateSync('blob 7\0forged\n'));
+    const repo = await openRepo(f);
+    await expect(
+      repo.squash({ headSha: head, baseSha: f.base, message: 'm', name: 'n', email: 'e@x' })
+    ).rejects.toThrow();
+  });
+
+  it('reports a PAT that does not cover the repo as absent', async () => {
+    const f = await setup({ faults: { repo: 404 } });
+    f.createJob();
+    await expect(f.landing.status()).resolves.toEqual({
+      success: true,
+      data: { repos: [{ repo: 'o/r', builderCredentialPresent: false }] },
+    });
   });
 
   it('reports the builder credential per repo', async () => {

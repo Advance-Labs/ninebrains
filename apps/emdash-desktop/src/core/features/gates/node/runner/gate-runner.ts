@@ -118,6 +118,20 @@ function setupFailure(error: unknown): Gate {
   };
 }
 
+/** K-02: gates on an unchanged base would pass work nobody can push. The worker can retry. */
+const NOTHING_COMMITTED: Gate = {
+  id: 'commit',
+  title: 'Committed work',
+  appliesTo: () => true,
+  run: async () => ({
+    pass: false,
+    evidence: [],
+    feedback:
+      'Nothing was committed: HEAD has the same files as the base branch. Commit all your work ' +
+      'with git, then call complete_job.',
+  }),
+};
+
 /** SEC-22: worker artifacts are left out on purpose; gates produce their own evidence. */
 function toGateJob(job: Job, attempt: number): GateJob {
   // A factory job's base is main's to compute (K-02), never its creator's to pick.
@@ -315,7 +329,7 @@ export class GateRunnerService {
         redact: this.redact,
       });
       const { testCommand } = this.deps.rigor.projectPrefs(job.projectId);
-      const gates = resolveGates({
+      let gates = resolveGates({
         ids: gateIds,
         builtIns: this.builtIns({ testCommand }),
         extra: this.deps.extraGates?.() ?? [],
@@ -327,6 +341,7 @@ export class GateRunnerService {
         factoryRun = await factoryGates.prepare(job, lane.worktreePath);
         gateJob.baseRef = factoryRun.baseSha;
         lane = { ...lane, worktreePath: factoryRun.worktreePath };
+        if (factoryRun.nothingCommitted) gates = [NOTHING_COMMITTED];
       }
       const capabilities = lane ? this.capabilitiesFor(lane) : this.unboundCapabilities();
       report = await runGates(

@@ -40,10 +40,15 @@ function gitTasks() {
   return port;
 }
 
-function setup(options: { provider?: 'claude' | 'codex'; freeGb?: number } = {}) {
+function setup(options: { provider?: 'claude' | 'codex'; freeGb?: number; baseRef?: string } = {}) {
   const brain = new Brain({ store: new InMemoryBrainStore() });
   const projects: LaneProjectsPort = {
-    get: async () => ({ projectId: 'p1', name: 'p', host: 'local', baseRef: 'main' }),
+    get: async () => ({
+      projectId: 'p1',
+      name: 'p',
+      host: 'local',
+      baseRef: options.baseRef ?? 'main',
+    }),
   };
   const tasks = gitTasks();
   const create = vi.spyOn(tasks, 'createWorktreeTask');
@@ -110,6 +115,15 @@ describe('factory job worktrees', () => {
     await f.worktrees.reap(b.id);
     expect(git('worktree', 'list')).not.toContain('factory/');
     expect(f.worktrees.roots()).toEqual([]);
+  });
+
+  it('records a remote-qualified project base as the plain branch name', async () => {
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    const f = setup({ baseRef: 'origin/main' });
+    const job = f.assigned();
+    expect((await f.worktrees.provision(job)).success).toBe(true);
+    expect(f.brain.getJob(APP, job.id).landing?.baseBranch).toBe('main');
+    await f.worktrees.reap(job.id);
   });
 
   it.each([

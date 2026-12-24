@@ -1,4 +1,4 @@
-/** K-02: the two GitHub calls main makes with the builder PAT: who it is, and the draft PR. */
+/** K-02: the GitHub calls main makes with the builder PAT: who it is, its repo, the draft PR. */
 
 export interface GitHubApiOptions {
   /** Default `https://api.github.com`. */
@@ -59,6 +59,24 @@ export async function checkBuilderCredential(
     );
   }
   return { name: data.login, email: `${data.id}+${data.login}@users.noreply.github.com` };
+}
+
+/**
+ * Whether the token reaches `repo` with push access.
+ * ponytail: on a public repo GitHub answers for the account, not the token's repository list;
+ * only a write would tell those apart.
+ */
+export async function canPush(
+  options: GitHubApiOptions,
+  token: string,
+  repo: string
+): Promise<boolean> {
+  const { data } = await call<{ permissions?: { push?: boolean } }>(
+    options,
+    token,
+    `/repos/${repo}`
+  );
+  return data.permissions?.push === true;
 }
 
 /** Opens the draft PR for the branch, or rewrites the open one. Returns its number. */

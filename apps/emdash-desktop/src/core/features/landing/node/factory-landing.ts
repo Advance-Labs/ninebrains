@@ -13,6 +13,7 @@ import type { Brain, Identity, Job, JobLanding } from '@ninebrains/brain-core';
 import { processGroups } from '@core/features/exec-runs/api/node/process-group';
 import type { LandingError, LandingRepoStatus } from '../api';
 import {
+  canPush,
   checkBuilderCredential,
   upsertDraftPullRequest,
   type GitHubApiOptions,
@@ -38,7 +39,7 @@ export interface LandingVerdict {
 }
 
 export interface FactoryLandingDeps {
-  brain: Pick<Brain, 'listJobs' | 'updateLanding'>;
+  brain: Pick<Brain, 'getJob' | 'listJobs' | 'updateLanding'>;
   git: LandingGitOptions;
   github?: GitHubApiOptions;
   /**
@@ -109,8 +110,13 @@ export function createFactoryLanding(deps: FactoryLandingDeps) {
       workerObjects,
     });
   };
+  // Re-read: a patch over the caller's copy would undo what was written after it was loaded.
   const write = (job: Job, patch: Partial<JobLanding>) =>
-    deps.brain.updateLanding(APP, job.id, { ...landingOf(job), ...patch, updatedAt: now() });
+    deps.brain.updateLanding(APP, job.id, {
+      ...landingOf(deps.brain.getJob(APP, job.id)),
+      ...patch,
+      updatedAt: now(),
+    });
 
   async function publish({ job, worktreePath, verdict, stillCurrent }: LandInput): Promise<void> {
     const landing = landingOf(job);
@@ -158,7 +164,6 @@ export function createFactoryLanding(deps: FactoryLandingDeps) {
       });
       const unverified = verdict.status !== 'passed';
       write(job, {
-        lastFactoryPushSha: sha,
         prNumber,
         state: unverified ? 'needs_human' : 'pr_open',
         reason: unverified ? 'The gates could not verify this change.' : null,
@@ -176,8 +181,10 @@ export function createFactoryLanding(deps: FactoryLandingDeps) {
       try {
         const repo = await pushRepo(job, token, gate.objects);
         let baseSha: string;
+        let nothingCommitted: boolean;
         try {
           baseSha = await repo.mergeBase(gate.commit);
+          nothingCommitted = (await repo.treeOf(gate.commit)) === (await repo.treeOf(baseSha));
         } finally {
           await repo.dispose();
         }
@@ -185,6 +192,7 @@ export function createFactoryLanding(deps: FactoryLandingDeps) {
           worktreePath: gate.path,
           headSha: gate.commit,
           baseSha,
+          nothingCommitted,
           prepareReviewCheckout: () => deps.checkout(worktreePath, 'review', gate.commit),
           dispose: () => gate.dispose(),
         };
@@ -214,12 +222,16 @@ export function createFactoryLanding(deps: FactoryLandingDeps) {
       for (const job of deps.brain.listJobs(APP)) {
         if (job.landing) projects.set(job.landing.repo, job.projectId);
       }
+      const covers = async (repo: string, projectId: string) => {
+        const token = await deps.builderToken(projectId);
+        if (!token) return false;
+        await checkBuilderCredential(github, token);
+        return canPush(github, token, repo);
+      };
       const repos = await Promise.all(
         [...projects].map(async ([repo, projectId]) => ({
           repo,
-          builderCredentialPresent:
-            (await deps.builderToken(projectId).catch(() => null))?.startsWith('github_pat_') ??
-            false,
+          builderCredentialPresent: await covers(repo, projectId).catch(() => false),
         }))
       );
       return ok({ repos });
