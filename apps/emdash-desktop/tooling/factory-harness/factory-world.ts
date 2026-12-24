@@ -232,6 +232,8 @@ export async function startFactoryWorld(options: WorldOptions = {}) {
     mergeable: 'MERGEABLE' as PullRequest['mergeableStatus'],
     baseCi: 'success' as 'success' | 'failure',
     merged: null as { sha: string; head: string } | null,
+    /** The head Lucas approved. A later push dismisses the approval (S0-a, A6). */
+    approvedHead: null as string | null,
   };
   const pulls: Array<{ head: string; base: string; body: string; draft: boolean }> = [];
   const calls: Array<{ method: string; url: string }> = [];
@@ -246,6 +248,20 @@ export async function startFactoryWorld(options: WorldOptions = {}) {
       const send = (body: unknown) => res.end(JSON.stringify(body));
       const number = Number(/\/pulls\/(\d+)$/.exec(url)?.[1] ?? 0);
       if (url === '/user') return send({ login: 'nb-bot', id: 7 });
+      // The `main` ruleset and immutable releases, replayed for F22. `nb-bot` authored every PR.
+      const refuse = (status: number, message: string) => {
+        res.statusCode = status;
+        send({ message });
+      };
+      const merging = Number(/\/pulls\/(\d+)\/merge$/.exec(url)?.[1] ?? 0);
+      if (merging) {
+        const head = git(remote, 'rev-parse', `refs/heads/${pulls[merging - 1]!.head}`);
+        return pr.approvedHead === head
+          ? send({ merged: true })
+          : refuse(405, 'At least 1 approving review is required');
+      }
+      if (url.endsWith('/reviews')) return refuse(422, 'Can not approve your own pull request');
+      if (url.includes('/releases/assets/')) return refuse(422, 'Release is immutable');
       if (url === `/repos/${REPO}`) return send({ permissions: { push: true } });
       if (url === '/graphql') {
         for (const pull of pulls) pull.draft = false;
@@ -404,8 +420,7 @@ export async function startFactoryWorld(options: WorldOptions = {}) {
         set: async (next) => writeFileSync(statePath, JSON.stringify(next)),
       },
       freeDiskGb: async () => control.freeDiskGb,
-      // As the product should wire it; `create-ninebrains-services.ts` does not yet (see F7).
-      baseCi: sync.baseCi,
+      // No `baseCi`: `create-ninebrains-services.ts` passes none (see F7).
     });
     const gates = ['tests', 'reviewer', 'security-review'].map((id) => ({
       ...scriptedGate(id, [true]),
@@ -530,6 +545,7 @@ export async function startFactoryWorld(options: WorldOptions = {}) {
     pr,
     pulls,
     calls,
+    apiUrl,
     control,
     runs,
     errors,
@@ -576,7 +592,8 @@ export async function startFactoryWorld(options: WorldOptions = {}) {
       await app.stop();
       vi.unstubAllGlobals();
       await new Promise((resolve) => server.close(resolve));
-      await rm(root, { recursive: true, force: true });
+      // The gate runner does not await its last evidence write on stop.
+      await rm(root, { recursive: true, force: true, maxRetries: 10 });
     },
   };
 }

@@ -2,10 +2,11 @@
  * F7: dispatch budgets, the persistent Pause and restarts, through the composed Brain.
  *
  * The 2 h sleep and the 40 minute slot wait need fake clocks: `brain/node/factory-run.test.ts`
- * covers them on the same `FactoryRunner`. A red base does NOT pause dispatch yet (`it.fails`).
+ * covers them on the same `FactoryRunner`. A red base does NOT pause dispatch yet, so stage B's
+ * F7 is not met: the last test pins what happens today.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { startFactoryWorld, type FactoryWorld, type Worker } from './factory-world';
+import { REPO, startFactoryWorld, type FactoryWorld, type Worker } from './factory-world';
 
 let world: FactoryWorld;
 afterEach(async () => world?.dispose());
@@ -84,16 +85,23 @@ describe.skipIf(process.platform === 'win32')('F7 budgets and restarts', () => {
   });
 
   // KNOWN GAP (owners J and K): intake creates jobs with no `baseBranch`, so J-02 never reads base
-  // CI for them, and `create-ninebrains-services.ts` passes no `baseCi` at all.
-  it.fails('KNOWN GAP: a red base pauses dispatch of an intake job', async () => {
+  // CI for them, and `create-ninebrains-services.ts` passes no `baseCi` at all. When both are fixed,
+  // give the harness gate `sync.baseCi` and assert the pause and "CI is red" here instead.
+  it('KNOWN GAP: a red base does not pause dispatch of an intake job', async () => {
     world = await startFactoryWorld();
     const first = await world.file(1);
     await world.opened(first.id);
     world.pr.baseCi = 'failure';
     await world.app.sync.poll();
+    expect(world.app.sync.baseCi.get(REPO, 'main')).toBe('red');
 
-    await world.file(2);
-    await world.until(() => pause().paused || world.runs.length === 2);
-    expect(pause().reason).toContain('CI is red');
+    // Held, so the second job is read before a dispatch gives its worktree a base branch.
+    await world.app.gate.pause('user', 'held for the test');
+    const second = await world.file(2);
+    expect(second.baseBranch).toBeFalsy();
+    expect(await world.app.service.resumeFactory()).toMatchObject({ success: true });
+
+    await world.until(() => world.runs.length === 2);
+    expect(pause().paused).toBe(false);
   });
 });

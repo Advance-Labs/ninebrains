@@ -2,8 +2,8 @@
  * F20, desktop part, in a real browser: markup from an issue, an agent or a tool call renders as
  * text on every desktop surface that shows it. The phone parts are stage C.
  *
- * Two desktop surfaces the row names do not exist yet, so nothing can be shown there: a proposal's
- * body with its Start button (`it.fails`), and drafts or escalations (stages C and E).
+ * Stage B's F20 is not met: no screen shows a proposal's body with Start, and "Open PR" opens with
+ * no confirm. Both are pinned as they are today (the confirm in `f20-link.browser.test.tsx`). Drafts and escalations are stages C and E.
  */
 import '@emdash/ui/style.css';
 import { act, type ReactNode } from 'react';
@@ -120,13 +120,16 @@ describe('F20 untrusted text on the desktop', () => {
   });
 
   // KNOWN GAP (owner V): intake has `startProposal`, but no desktop screen shows a proposal's body
-  // or offers Start, so there is nothing to render safely.
-  it.fails('KNOWN GAP: a proposal is shown with its body and a Start button', async () => {
-    const views = import.meta.glob('/src/core/features/{mission-control,intake}/browser/*.tsx', {
-      query: '?raw',
-      import: 'default',
-      eager: true,
-    });
-    expect(Object.values(views).join('\n')).toContain('startProposal');
+  // or offers Start. When one does, this fails: render PAYLOAD in that screen here instead.
+  it('KNOWN GAP: no screen shows a proposal with a Start button', () => {
+    const views = Object.values(
+      import.meta.glob('/src/core/features/{mission-control,intake}/browser/*.tsx', {
+        query: '?raw',
+        import: 'default',
+        eager: true,
+      })
+    );
+    expect(views.length).toBeGreaterThan(0);
+    expect(views.join('\n')).not.toContain('startProposal');
   });
 });
