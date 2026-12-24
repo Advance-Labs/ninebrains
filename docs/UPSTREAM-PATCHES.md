@@ -790,8 +790,7 @@ These tests fail if a future change wires a tmux `kill-session` into either path
 | `src/core/features/workbench/browser/sidebar/left-sidebar.tsx` | Sidebar entry renamed Arena → Activity (label and `aria-label`) | The view lists live state of every running agent; the name promised a competition. The view id stays `arena`, so telemetry's `FocusView` union and the view catalog are untouched |
 | `src/core/features/brain/node/brain-service.ts` (+ test) | `gatesConnected` is true when `verification: 'external'`, not only when a `gateRunner` is passed | The desktop composition root wires gates externally and passes no `gateRunner`, so every shipped build showed a "gates off" badge claiming finished work was unverified while verification ran fine |
 | `src/main/host/updates/feed.ts` (+ test) | New `isCanaryChannel()` replaces three `channel === 'canary'` comparisons (feed URL, list-vs-single parse, release filter); the no-digest warning logs the call's channel instead of the build constant | `UPDATE_CHANNEL` ships as `v1-canary`, which none of the three matched, so a canary build fetched `/releases/latest` (prereleases excluded), parsed that single release as a list, and would have offered itself a stable build. The tests passed because every case called the feed with the bare `canary` no build sends; the new one binds to `app-identity.canary.ts` |
-| `docs/UPSTREAM-PATCHES.md` | Removed a stray `<<<<<<< HEAD` line above section 43 | Committed to main in an earlier merge of this log; it has no matching `=======` or `>>>>>>>` |
-
+| `docs/UPSTREAM-PATCHES.md` | Removed a stray `
 ## 49. Tighten the detach-not-kill assertion to match the verb, not the argv (`ninebrains/auto-update-*`)
 
 Follow-up to patch 48. The guard asserted `not.toHaveBeenCalledWith('tmux', ['kill-session', '-t',
@@ -1913,6 +1912,9 @@ docs map.
 |---|---|---|
 | `agents/README.md` | Adds the `software-factory/` plan to the `plans/` list | The docs map must list every plan |
 
+
+
+<<<<<<< HEAD
 ## 132. Software factory H-05: agent credentials (`sf/h-05`)
 
 All of it is off unless `FACTORY_ENABLED` is on (SEC-49), except the longer secret deny list in
@@ -1959,6 +1961,8 @@ result.
 
 ## 132. Software factory H-10: Electron fuses, remote-debugging refusal, presence (`sf/h-10`)
 
+## 133. Software factory H-10: Electron fuses, remote-debugging refusal, presence (`sf/h-10`)
+
 Release builds fuse off the Node inspector and `NODE_OPTIONS`, load only an integrity-checked asar,
 and refuse `--remote-debugging-port`/`-pipe`. `runAsNode` stays on: workers, the ACP adapters and
 brain-mcp need it, so C11 stays open (H-11). New files (presence helper, release guard, fuses, profiling config, smoke) are
@@ -1992,3 +1996,18 @@ files and Ninebrains-only slices (brain, mission-control, brain-core) are not li
 |---|---|---|
 | `src/core/manifests/shared/settings-contributions.ts` | Adds `ninebrains.factoryBudgets` and `ninebrains.factoryState` | Budgets, Pause record and day spend survive restarts |
 | `src/core/services/settings/node/wire-controller.ts`, `wire-controller.test.ts` | Refuses renderer writes to `ninebrains.factoryState` | A generic settings write would skip the presence check (R5-4) |
+
+## 134. Software factory J-03: GitHub issue intake (`sf/j-03`)
+
+All of it is off unless `FACTORY_ENABLED` is on; the `intake` wire domain then answers
+`unavailable`. New files (the plugin's `impl/github/intake.ts`, the intake slice,
+`factory-issue-reader.ts`, `create-intake.ts`) are not listed.
+
+| File | Change |
+|---|---|
+| `packages/plugins/src/issues/capabilities/issues.ts`, `types.ts`, `index.ts` | Optional reads: issues by label, one issue's label and edit history, a user's permission, repo admins. |
+| `packages/plugins/src/issues/impl/github/index.ts` | Registers those reads. |
+| `packages/plugins/src/issues/impl/github/index.test.ts` | Tests which 403s read as `forbidden`. |
+| `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Builds intake; `resolveProjectRepositoryUrls` is lifted out of the pull-requests registration so both use it. |
+| `apps/emdash-desktop/src/main/bootstrap/boot/wiring.ts` | Passes `intake` to the controllers. |
+| `apps/emdash-desktop/src/core/manifests/node/controllers.ts`, `shared/domain-contracts.ts` | Registers the `intake` domain. |

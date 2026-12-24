@@ -11,6 +11,7 @@ import { escalationsContract, escalationsDomain } from '@core/features/escalatio
 import { filesDomain, filesWireContract } from '@core/features/files/api';
 import { gatesContract, gatesDomain } from '@core/features/gates/api';
 import { githubContract, githubDomain } from '@core/features/github/api';
+import { intakeContract, intakeDomain } from '@core/features/intake/api';
 import { integrationsContract, integrationsDomain } from '@core/features/integrations/api';
 import { issuesContract, issuesDomain } from '@core/features/issues/api';
 import { landingContract, landingDomain } from '@core/features/landing/api';
@@ -102,6 +103,7 @@ export const desktopDomainContracts = {
   [brainDomain]: brainContract,
   [plannerDomain]: plannerContract,
   [routingDomain]: routingContract,
+  [intakeDomain]: intakeContract,
   [landingDomain]: landingContract,
   [escalationsDomain]: escalationsContract,
 } as const;

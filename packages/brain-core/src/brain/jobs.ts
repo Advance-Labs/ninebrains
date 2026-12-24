@@ -92,13 +92,20 @@ export function dependenciesDone(ctx: BrainContext, jobId: JobId): boolean {
   });
 }
 
-/** Re-derives `proposed` vs `ready` from the dependency graph. Other states are left alone. */
+/**
+ * Whether a job may wait for a lane: its dependencies are done and it does not come from an
+ * untrusted source (J-03). An untrusted one stays `proposed` until the trust rule or the user's
+ * Start marks its source trusted.
+ */
+function startable(ctx: BrainContext, job: Job): boolean {
+  return job.source?.trusted !== false && dependenciesDone(ctx, job.id);
+}
+
+/** Re-derives `proposed` vs `ready` from `startable`. Other states are left alone. */
 export function settle(ctx: BrainContext, tx: Tx, job: Job): Job {
   if (job.archivedAt !== null) return job;
-  if (job.state === 'proposed' && dependenciesDone(ctx, job.id))
-    return transition(ctx, tx, job, 'ready');
-  if (job.state === 'ready' && !dependenciesDone(ctx, job.id))
-    return transition(ctx, tx, job, 'proposed');
+  if (job.state === 'proposed' && startable(ctx, job)) return transition(ctx, tx, job, 'ready');
+  if (job.state === 'ready' && !startable(ctx, job)) return transition(ctx, tx, job, 'proposed');
   return job;
 }
 
@@ -460,7 +467,7 @@ export function requeueJob(ctx: BrainContext, tx: Tx, identity: Identity, jobId:
       'only blocked or failed jobs can be requeued'
     );
   }
-  const target = dependenciesDone(ctx, job.id) ? 'ready' : 'proposed';
+  const target = startable(ctx, job) ? 'ready' : 'proposed';
   if (job.laneId) setLaneJob(ctx, tx, job.laneId, null);
   return transition(ctx, tx, job, target, {
     attempts: 0,
@@ -556,4 +563,34 @@ function setLaneJob(ctx: BrainContext, tx: Tx, laneId: LaneId, jobId: JobId | nu
   const next = { ...lane, activeJobId: jobId, updatedAt: ctx.now() };
   ctx.store.upsertLane(next);
   tx.raise({ type: 'laneChanged', payload: { lane: next } });
+}
+
+/** Intake's write of a source job's content and trust. Readiness is re-derived from the trust. */
+export function updateSourceJob(
+  ctx: BrainContext,
+  tx: Tx,
+  identity: Identity,
+  jobId: JobId,
+  patch: { source: JobSource; title?: string; body?: string; reason?: string | null }
+): Job {
+  requireBrain(identity, 'update_source_job');
+  const job = loadLiveJob(ctx.store, identity, jobId);
+  if (!job.source) throw new InvalidInputError(`job ${jobId} has no source`);
+  const { source } = factoryFields({ source: patch.source });
+  if (patch.title !== undefined) checkTitle(patch.title);
+  if (patch.body !== undefined) checkText('body', patch.body, LIMITS.bodyBytes, false);
+  if (patch.reason) checkText('reason', patch.reason, LIMITS.reasonChars);
+  return settle(ctx, tx, touch(ctx, tx, job, { ...patch, source }));
+}
+
+/** Drops a job no lane has worked on (its issue was closed or unlabeled). Raises no block. */
+export function archiveJob(ctx: BrainContext, tx: Tx, identity: Identity, jobId: JobId): Job {
+  requireBrain(identity, 'archive_job');
+  const job = loadLiveJob(ctx.store, identity, jobId);
+  if ((job.state !== 'proposed' && job.state !== 'ready') || job.landing) {
+    throw new InvalidInputError(`job ${jobId} has started and cannot be archived`);
+  }
+  const archived = touch(ctx, tx, job, { archivedAt: ctx.now() });
+  settleDependents(ctx, tx, jobId);
+  return archived;
 }

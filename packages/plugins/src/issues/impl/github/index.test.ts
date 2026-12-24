@@ -310,4 +310,19 @@ describe('github issues plugin', () => {
       });
     });
   });
+
+  it.each<[string, Record<string, string>, boolean]>([
+    ['Resource not accessible by personal access token', {}, true],
+    ['Must have push access to view collaborator permission.', {}, true],
+    ['Resource not accessible by personal access token', { 'retry-after': '60' }, false],
+    ['You have exceeded a secondary rate limit.', { 'retry-after': '60' }, false],
+    ['You have triggered an abuse detection mechanism.', {}, false],
+  ])('reads a 403 "%s" %o as forbidden: %s', async (message, headers, forbidden) => {
+    stubFetch(jsonResponse(403, { message }, { 'x-ratelimit-remaining': '4999', ...headers }));
+
+    const result = await issues.getCollaboratorPermission!(host, { repositoryUrl, login: 'a' });
+
+    if (forbidden) expect(result).toEqual({ success: true, data: 'forbidden' });
+    else expect(result.success).toBe(false);
+  });
 });
