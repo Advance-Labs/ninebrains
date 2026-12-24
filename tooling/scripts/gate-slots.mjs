@@ -4,20 +4,27 @@
  * 16 GB Mac (tsgo alone reaches 3.5 GB), and with many agents pushing at the same time they pushed
  * swap to 14 GB and hung the app. Waiting for a slot is cheaper than all of them thrashing.
  *
- * A slot is a file, created exclusively, holding its owner's pid and worktree. A slot whose owner
- * is gone is reclaimed, so a crashed or interrupted push never wedges the others.
+ * One lease set per user for the whole host, shared by gated.mjs, the pre-push hook and the app's
+ * tests gate (command-slots.ts implements the same files; command-slots.test.ts holds the two
+ * together). A slot is a file, created exclusively, holding its owner's pid and process start time.
+ * A slot whose owner is gone is reclaimed, so a crashed or interrupted push never wedges the others.
+ * A process inside a gate reuses its slot; that is proven by process ancestry, never by an
+ * environment variable an agent could set.
  *
  * ponytail: polling every 2 s, no queue order. Fairness only matters if waits get long.
  */
+import { execFileSync } from 'node:child_process';
 import {
   closeSync,
   linkSync,
   lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   statSync,
   unlinkSync,
+  writeFileSync,
   writeSync,
 } from 'node:fs';
 import os from 'node:os';
@@ -26,19 +33,67 @@ import path from 'node:path';
 const GIB = 1024 ** 3;
 /** An unreadable slot file is someone mid-write, not a dead owner, until it is this old. */
 const UNREADABLE_GRACE_MS = 10_000;
-/** No check run holds a slot this long; past it the owner's pid has likely been reused. */
-const MAX_HOLD_MS = 2 * 60 * 60_000;
+/** A slot is held at most this long: the holder stops its work and releases. */
+export const MAX_HOLD_MS = 90 * 60_000;
+/** A lease this much older than the cap belongs to a holder that failed to let go. */
+const RECLAIM_AFTER_MS = MAX_HOLD_MS + 2 * 60_000;
 
-/** NINEBRAINS_GATE_SLOTS, else one slot per 8 GB of RAM (2 on a 16 GB Mac), at least 1. */
-export function slotCount(env = process.env, totalMem = os.totalmem()) {
-  const fromEnv = Number.parseInt(env.NINEBRAINS_GATE_SLOTS ?? '', 10);
-  if (Number.isInteger(fromEnv) && fromEnv > 0) return fromEnv;
-  return Math.max(1, Math.floor(totalMem / (8 * GIB)));
+/** `userInfo`, not `$HOME`: every process of this user must read the same file. */
+function slotConfigFile() {
+  return path.join(os.userInfo().homedir, '.ninebrains', 'gate-slots');
 }
 
-/** Per user: on Linux `os.tmpdir()` is the shared /tmp, and another user must not own our slots. */
+const positive = (text) => {
+  const n = Number.parseInt(text ?? '', 10);
+  return n > 0 ? n : undefined;
+};
+
+/**
+ * The number in ~/.ninebrains/gate-slots, else one slot per 8 GB of RAM (2 on a 16 GB Mac), at
+ * least 1. NINEBRAINS_GATE_SLOTS can only lower it.
+ */
+export function slotCount(env = process.env, totalMem = os.totalmem(), configFile = slotConfigFile()) {
+  let configured;
+  try {
+    configured = positive(readFileSync(configFile, 'utf8'));
+  } catch {
+    // Not configured.
+  }
+  const limit = configured ?? Math.max(1, Math.floor(totalMem / (8 * GIB)));
+  return Math.min(limit, positive(env.NINEBRAINS_GATE_SLOTS) ?? limit);
+}
+
+/**
+ * Per user, and deliberately not `os.tmpdir()`: that follows TMPDIR, which sandboxes and the tests
+ * gate change, and each value would be its own set of slots.
+ */
 export function defaultSlotDir() {
-  return path.join(os.tmpdir(), `ninebrains-gate-slots-${process.getuid?.() ?? 'user'}`);
+  const base = process.platform === 'win32' ? os.tmpdir() : '/tmp';
+  return path.join(base, `ninebrains-gate-${process.getuid?.() ?? 'user'}`);
+}
+
+/**
+ * Parent pid and start time of a live process, or undefined where they cannot be read (Windows, a
+ * sandbox that blocks `ps`). Keep the start string identical to command-slots.ts.
+ */
+export function procInfo(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return undefined;
+  try {
+    if (process.platform === 'linux') {
+      const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+      const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+      return { ppid: Number(fields[1]), start: fields[19] };
+    }
+    const out = execFileSync('/bin/ps', ['-o', 'ppid=,lstart=', '-p', String(pid)], {
+      encoding: 'utf8',
+      env: { LC_ALL: 'C', TZ: 'UTC' },
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const [ppid, ...start] = out.trim().split(/\s+/);
+    return { ppid: Number(ppid), start: start.join(' ') };
+  } catch {
+    return undefined;
+  }
 }
 
 /** Ours, a real directory, and writable by nobody else. Anything else could be planted. */
@@ -80,6 +135,31 @@ function fileAgeMs(file, now) {
   }
 }
 
+/** Dead owner, a reused pid, or a lease held well past the cap. */
+function leaseIsStale(held, { isAlive, info, now }) {
+  if (!isAlive(held.pid)) return true;
+  const start = held.start && info(held.pid)?.start;
+  if (start && start !== held.start) return true;
+  return typeof held.startedAt === 'number' && now - held.startedAt > RECLAIM_AFTER_MS;
+}
+
+/** Is `pid` running inside a gate process that already holds a slot? */
+function insideHeldGate(dir, pid, info) {
+  const gates = new Map();
+  for (const name of readdirSync(dir).filter((f) => f.startsWith('slot-'))) {
+    const held = readOwner(path.join(dir, name));
+    // `nest` marks a gate process. The app holds leases too, but not all its children are inside one.
+    if (held?.nest === true && held.start) gates.set(held.pid, held.start);
+  }
+  if (gates.size === 0) return false;
+  for (let parent = info(pid)?.ppid; parent > 1; ) {
+    const next = info(parent);
+    if (gates.has(parent) && next?.start === gates.get(parent)) return true;
+    parent = next?.ppid;
+  }
+  return false;
+}
+
 /** For the wait message only: digits for the pid, a plain basename for the worktree. */
 const showPid = (pid) => String(pid).replace(/[^\d]/g, '') || '?';
 const showDir = (cwd) => path.basename(String(cwd ?? '?')).replace(/[^\w.-]/g, '?').slice(0, 60) || '?';
@@ -98,6 +178,7 @@ export function acquireGateSlot({
   pollMs = 2_000,
   maxWaitMs = 30 * 60_000,
   now = Date.now,
+  info = procInfo,
 } = {}) {
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -108,13 +189,24 @@ export function acquireGateSlot({
     log(`pre-push: ${dir} is not a private directory; running the checks without a gate slot.`);
     return () => {};
   }
+  if (insideHeldGate(dir, owner.pid, info)) return () => {};
   const started = now();
-  const mine = { ...owner, startedAt: started };
+  const mine = { ...owner, start: info(owner.pid)?.start, startedAt: started, nest: true };
+  // Read by others (K-01) to leave slot waits out of a job's wall clock.
+  const waiting = path.join(dir, 'waiting', `${owner.pid}-${started}`);
   let announced = false;
+  const stopWaiting = () => {
+    try {
+      if (announced) unlinkSync(waiting);
+    } catch {
+      // Never written, or already gone.
+    }
+  };
   for (;;) {
     // First, every pass: whatever happens below, no push waits longer than this.
     if (now() - started >= maxWaitMs) {
       log(`pre-push: waited ${Math.round(maxWaitMs / 60_000)} min for a gate slot; running anyway.`);
+      stopWaiting();
       return () => {};
     }
     const holders = [];
@@ -134,6 +226,7 @@ export function acquireGateSlot({
       try {
         linkSync(temp, file);
         unlinkSync(temp);
+        stopWaiting();
         if (announced) log(`pre-push: got a gate slot after ${Math.round((now() - started) / 1000)}s.`);
         return () => {
           // Only free the slot if it is still ours: a reclaimed slot belongs to someone else.
@@ -156,8 +249,7 @@ export function acquireGateSlot({
       }
       const held = readOwner(file);
       const stale = held
-        ? !isAlive(held.pid) ||
-          (typeof held.startedAt === 'number' && now() - held.startedAt > MAX_HOLD_MS)
+        ? leaseIsStale(held, { isAlive, info, now: now() })
         : fileAgeMs(file, now()) > UNREADABLE_GRACE_MS;
       if (stale) {
         try {
@@ -178,6 +270,13 @@ export function acquireGateSlot({
     if (reclaimed) continue; // try the freed slot straight away
     if (!announced) {
       announced = true;
+      try {
+        mkdirSync(path.dirname(waiting), { recursive: true, mode: 0o700 });
+        const entry = { pid: mine.pid, start: mine.start, since: started };
+        writeFileSync(waiting, JSON.stringify(entry), { mode: 0o600 });
+      } catch {
+        // Only the accounting suffers.
+      }
       const who = holders.map((h) => `pid ${showPid(h.pid)} in ${showDir(h.cwd)}`).join(', ');
       log(
         `pre-push: all ${slots} gate slot(s) busy (${who}); waiting so checks don't run side by side. ` +

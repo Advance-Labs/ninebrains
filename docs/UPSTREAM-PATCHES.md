@@ -1912,3 +1912,13 @@ docs map.
 | File | Change | Why |
 |---|---|---|
 | `agents/README.md` | Adds the `software-factory/` plan to the `plans/` list | The docs map must list every plan |
+
+## 132. Software factory H-06: shared gate script and one host-wide lease set (`sf/h-06`)
+
+`tooling/scripts/gated.mjs` (new) and `gate-slots.mjs` now share one lease set with the app's tests
+gate (`gates/node/capabilities/command-slots.ts`). Those files are Ninebrains-only; only the file
+inherited from Emdash is listed.
+
+| File | Change | Why |
+|---|---|---|
+| `CONTRIBUTING.md` | Gate slot paragraph rewritten; new "Gated commands" section | Documents the shared slots, the config file, the 90-minute cap and how to point the `~/.claude` hook at `gated.mjs` |

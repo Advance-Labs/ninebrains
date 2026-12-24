@@ -15,7 +15,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { acquireGateSlot } from './gate-slots.mjs';
+import { acquireGateSlot, MAX_HOLD_MS } from './gate-slots.mjs';
 
 export const ZERO_SHA = '0'.repeat(40);
 export const PROTECTED_REFS = ['refs/heads/main'];
@@ -96,7 +96,12 @@ export function runPrePush({
   stdin,
   env = process.env,
   run = (cmd, args, childEnv) =>
-    spawnSync(cmd, args, { stdio: 'inherit', env: childEnv, shell: process.platform === 'win32' }).status,
+    spawnSync(cmd, args, {
+      stdio: 'inherit',
+      env: childEnv,
+      shell: process.platform === 'win32',
+      timeout: MAX_HOLD_MS,
+    }).status,
   git = (args) => execFileSync('git', args, { encoding: 'utf8' }),
   log = console.error,
   acquireSlot = () => acquireGateSlot({ log }),

@@ -115,11 +115,30 @@ The hook skips the Playwright `browser` test projects: in a full local run they 
 and would block pushes for no real failure. CI's `test-browser` job still runs them on every PR.
 Push with `EMDASH_TEST_BROWSER=1 git push` to include them.
 
-The checks take a gate slot first, shared by every worktree on the machine: one slot per 8 GB of RAM
-(two on a 16 GB Mac). With many agents pushing at once, the extra pushes wait, and say whose checks
-they are waiting on, instead of running side by side. Each run costs about 1 GB of swap, and a dozen
-at once can hang the machine (#158). A slot whose owner died is reclaimed, and nothing waits more
-than 30 minutes. `NINEBRAINS_GATE_SLOTS=<n> git push` sets the limit.
+The checks take a gate slot first, shared by everything heavy this user runs on the host: the
+pre-push hook, `gated.mjs` and the app's tests gate. The default is one slot per 8 GB of RAM (two on
+a 16 GB Mac). With many agents pushing at once, the extra pushes wait, and say whose checks they are
+waiting on, instead of running side by side. Each run costs about 1 GB of swap, and a dozen at once
+can hang the machine (#158). A slot whose owner died is reclaimed, a CLI gate waits at most 30
+minutes, and a gate that holds a slot for 90 minutes stops its command. To set the limit, write a
+number to `~/.ninebrains/gate-slots`; `NINEBRAINS_GATE_SLOTS=<n>` can only lower it.
+
+### Gated commands
+
+Run any heavy command through the same slots, with the program as the first argument and no `--`:
+
+```bash
+node tooling/scripts/gated.mjs pnpm run typecheck
+node tooling/scripts/gated.mjs sh -c 'pnpm install && pnpm run build'
+```
+
+If you have a `~/.claude` hook that sends agents to `~/.claude/gate/gated.mjs`, replace that file
+with a link to the copy in your main checkout (not a worktree, which may be removed), so the hook
+uses the same slots:
+
+```bash
+ln -sf /path/to/ninebrains/tooling/scripts/gated.mjs ~/.claude/gate/gated.mjs
+```
 
 CI runs the Playwright-backed `browser` projects too, but run them locally for UI changes. The first
 run on a machine needs:
