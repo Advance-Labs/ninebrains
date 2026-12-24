@@ -57,6 +57,7 @@ export function acceptFactoryConnection(
   let greeted = false;
   let stopServing: Unsubscribe | undefined;
   let stopWatching: Unsubscribe | undefined;
+  let stopResume: Unsubscribe | undefined;
   let uvTimer: TimerHandle | undefined;
 
   const close = () => {
@@ -67,9 +68,12 @@ export function acceptFactoryConnection(
     stopFirst();
     stopServing?.();
     stopWatching?.();
+    stopResume?.();
+    stopDisconnect();
     transport.close?.();
   };
   const timer = runtime.clock.schedule(AUTH_HELLO_TIMEOUT_MS, close);
+  const stopDisconnect = transport.onDisconnect(close); // a peer may drop at any point
 
   const stopFirst = transport.onMessage((message) => {
     // Anything but one valid hello ends the connection, including a second frame before the reply.
@@ -77,29 +81,37 @@ export function acceptFactoryConnection(
     greeted = true;
     const hello = authHelloSchema.safeParse(message.input);
     if (!hello.success) return close();
-    void authenticate(runtime, hello.data, connNonce).then((session) => {
-      if (closed) return;
-      if (!session) return close();
-      timer.dispose();
-      stopFirst();
-      session.onUv = (until) => {
-        uvTimer?.dispose();
-        uvTimer = runtime.clock.schedule(until - runtime.clock.now(), close);
-      };
-      stopServing = serve(transport, createFactoryController(runtime, session));
-      const { deviceId, role } = session;
-      if (deviceId) {
-        stopWatching = runtime.devices.onChange(() => {
-          if (runtime.devices.get(deviceId)?.revokedAt !== null) close();
+    void authenticate(runtime, hello.data, connNonce)
+      .then((session) => {
+        if (closed) return;
+        if (!session) return close();
+        timer.dispose();
+        stopFirst();
+        session.onUv = (until) => {
+          uvTimer?.dispose();
+          uvTimer = runtime.clock.schedule(until - runtime.clock.now(), close);
+        };
+        // A pause assertion's challenge is fixed for the connection, so a resume ends the connection
+        // that used one (§3.6): the next pause needs a new nonce, and a replay has nowhere to go.
+        stopResume = runtime.heartbeat.onChange(() => {
+          if (session.pauseSpent && !runtime.heartbeat.current().paused) close();
         });
-      }
-      transport.post({
-        kind: 'result',
-        id: message.id,
-        ok: true,
-        value: { success: true, data: { role, deviceId } },
-      });
-    });
+        stopServing = serve(transport, createFactoryController(runtime, session));
+        const { deviceId, role } = session;
+        if (deviceId) {
+          stopWatching = runtime.devices.onChange(() => {
+            if (runtime.devices.get(deviceId)?.revokedAt !== null) close();
+          });
+        }
+        transport.post({
+          kind: 'result',
+          id: message.id,
+          ok: true,
+          value: { success: true, data: { role, deviceId } },
+        });
+      })
+      // The socket may already be closing, and a device service may throw: never a crash.
+      .catch(close);
   });
 
   const challenge: ChallengeFrame = {
