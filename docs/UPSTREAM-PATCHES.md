@@ -1975,3 +1975,9 @@ not listed.
 | `src/core/primitives/app-identity/api/app-identity.ts` | `profiling` variant | Own name and profile |
 | `src/core/features/gates/node/capabilities/tests-sandbox.ts`, `.test.ts` | Seatbelt denies signals outside the sandbox and the app's mach services | A tests command could signal the app |
 | `agents/workflows/flows.md` (repo root) | Profiling and fuse-smoke commands, and a note on the fused inspector | Maintainers need another way to profile main |
+
+## 133. Software factory E-08: gate leases in the stall watchdog (`sf/e-08`)
+
+A session whose process tree holds or waits for a gate slot is not stalled. The escalations slice,
+`create-local-signals.ts` and the new `stall-gate-lease.test.ts` are Ninebrains-only, so no file
+inherited from Emdash changes.
