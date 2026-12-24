@@ -28,6 +28,7 @@ import { isBlockedAddress } from '@core/features/gates/node/capabilities/ip-poli
 import {
   createPrepareReviewCheckout,
   prepareReviewCheckout,
+  readLaneHead,
 } from '@core/features/gates/node/capabilities/review-checkout';
 import { createRunCommand } from '@core/features/gates/node/capabilities/run-command';
 import { createSpawnReviewer } from '@core/features/gates/node/capabilities/spawn-reviewer';
@@ -403,13 +404,27 @@ export async function createNinebrainsServices(
           dir: join(userDataDir, 'ninebrains', 'landing'),
           remoteUrlOf: (repo) => `https://github.com/${repo}.git`,
         },
-        checkout: (worktreePath, use, commit) =>
+        workerHead: (worktreePath) => readLaneHead(worktreePath),
+        checkout: (repoPath, use, commit) =>
           prepareReviewCheckout({
-            worktreePath,
+            worktreePath: repoPath,
             commit,
             mirrorWorkingTree: false,
+            selfContained: true,
             root: use === 'gate' ? gateRoot.path : checkoutRoot,
           }),
+        // Network for installs. It only ever runs the base commit's scripts on the base's files.
+        runSetup: limitShellCommands(
+          createRunCommand({
+            allowedRoots: () => [gateRoot.path],
+            ninebrainsDataDir: join(userDataDir, 'ninebrains'),
+            userDataDir,
+            siblingWorktrees: () => laneWorktrees(),
+            deniedPaths: () => [checkoutRoot],
+            projectSettings: () => ({ allowNetwork: true }),
+          }),
+          gateCommandSlots()
+        ),
         builderToken: deps.builderToken,
         heldSecrets: () => encryptedAppSecretsStore.listSecretValues(),
       })

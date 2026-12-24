@@ -67,7 +67,7 @@ export interface FactoryGateRun {
 
 /** Main's side of a factory job's verification. The landing slice implements it. */
 export interface FactoryGates {
-  prepare(job: Job, worktreePath: string): Promise<FactoryGateRun>;
+  prepare(job: Job, worktreePath: string, signal: AbortSignal): Promise<FactoryGateRun>;
   /** Pushes the verified change and opens its PR. Throws when nothing may be pushed. */
   land(input: {
     job: Job;

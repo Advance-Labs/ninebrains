@@ -2,11 +2,16 @@
  * Software factory K-02: what main does around a factory job's gates, and after they pass.
  *
  * `prepare` gives the gates a clean checkout of the worker's HEAD and a base main fetched itself.
+ * The checkout is copied from the objects main verified, never borrowed from the worker's. Its
+ * dependencies come from the base commit's own `.emdash.json` scripts, run on the base files with
+ * network, before the worker's change is laid over them.
  * `land` writes one squash commit of main's own, scans it, pushes it from a main-owned repository
  * with the builder PAT and opens the draft PR. It implements the gate runner's `FactoryGates`.
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { EMDASH_CONFIG_FILE, parseEmdashConfig } from '@emdash/core/primitives/emdash-config/api';
+import type { GateCapabilities } from '@emdash/gates-core';
 import type { Result } from '@emdash/shared';
 import { ok } from '@emdash/shared';
 import type { Brain, Identity, Job, JobLanding } from '@ninebrains/brain-core';
@@ -25,10 +30,30 @@ const APP: Identity = { role: 'brain', brainId: 'app' };
 
 export interface JobCheckout {
   path: string;
-  commit: string;
-  /** The worker repository's object store. */
-  objects: string;
+  moveTo(commit: string): Promise<void>;
   dispose(): Promise<void>;
+}
+
+/** Package caches in the command's private temp dir: its sandbox can't write the user's. */
+const SETUP_CACHES = [
+  'npm_config_cache',
+  'npm_config_store_dir',
+  'XDG_CACHE_HOME',
+  'XDG_STATE_HOME',
+  'YARN_CACHE_FOLDER',
+  'PIP_CACHE_DIR',
+  'UV_CACHE_DIR',
+  'COREPACK_HOME',
+];
+
+/** The base repository's own prepare and setup scripts as one shell line, if it has any. */
+function setupCommand(config: string | undefined): string | undefined {
+  if (config === undefined) return undefined;
+  const { shellSetup, scripts } = parseEmdashConfig(config).data;
+  const steps = [scripts?.prepare, scripts?.setup].filter(Boolean);
+  if (steps.length === 0) return undefined;
+  const caches = SETUP_CACHES.map((name) => `${name}="$TMPDIR/${name}"`).join(' ');
+  return [`export ${caches}`, shellSetup, 'set -e', ...steps].filter(Boolean).join('\n');
 }
 
 export interface LandingVerdict {
@@ -42,11 +67,15 @@ export interface FactoryLandingDeps {
   brain: Pick<Brain, 'getJob' | 'listJobs' | 'updateLanding'>;
   git: LandingGitOptions;
   github?: GitHubApiOptions;
+  /** The worker's HEAD and the object store it is in. */
+  workerHead(worktreePath: string): Promise<{ commit: string; objects: string }>;
   /**
-   * A clean checkout of the worker's commit (default HEAD), uncommitted changes left out.
-   * `review` checkouts are the reviewer's; `gate` checkouts are where gate commands run.
+   * A self-contained checkout of a commit in a repository main owns. `review` checkouts are the
+   * reviewer's; `gate` checkouts are where gate commands run.
    */
-  checkout(worktreePath: string, use: 'gate' | 'review', commit?: string): Promise<JobCheckout>;
+  checkout(repoPath: string, use: 'gate' | 'review', commit: string): Promise<JobCheckout>;
+  /** Sandboxed like the tests gate, but with network: runs base scripts on base files only. */
+  runSetup: GateCapabilities['runCommand'];
   /** The project's GitHub token: the builder PAT. Read in main, handed only to git and GitHub. */
   builderToken(projectId: string): Promise<string | null>;
   /** Every secret the app holds, for the exact-match scan. */
@@ -128,10 +157,10 @@ export function createFactoryLanding(deps: FactoryLandingDeps) {
     assertCurrent();
     const token = await tokenFor(job);
     const identity = await checkBuilderCredential(github, token);
-    const source = await deps.checkout(worktreePath, 'review', headSha);
+    const { objects } = await deps.workerHead(worktreePath);
     let repo: PushRepo | undefined;
     try {
-      repo = await pushRepo(job, token, source.objects);
+      repo = await pushRepo(job, token, objects);
       await repo.assertOnBase(baseSha);
       const text = pullRequestText(job, landing, verdict);
       const sha = await repo.squash({ headSha, baseSha, message: text.message, ...identity });
@@ -170,34 +199,57 @@ export function createFactoryLanding(deps: FactoryLandingDeps) {
       });
     } finally {
       await repo?.dispose();
-      await source.dispose();
     }
   }
 
   return {
-    async prepare(job: Job, worktreePath: string) {
+    async prepare(job: Job, worktreePath: string, signal: AbortSignal) {
       const token = await tokenFor(job);
-      const gate = await deps.checkout(worktreePath, 'gate');
+      const head = await deps.workerHead(worktreePath);
+      const repo = await pushRepo(job, token, head.objects);
+      let gate: JobCheckout | undefined;
+      const dispose = async () => {
+        await gate?.dispose();
+        await repo.dispose();
+      };
       try {
-        const repo = await pushRepo(job, token, gate.objects);
-        let baseSha: string;
-        let nothingCommitted: boolean;
-        try {
-          baseSha = await repo.mergeBase(gate.commit);
-          nothingCommitted = (await repo.treeOf(gate.commit)) === (await repo.treeOf(baseSha));
-        } finally {
-          await repo.dispose();
+        const baseSha = await repo.mergeBase(head.commit);
+        const nothingCommitted = (await repo.treeOf(head.commit)) === (await repo.treeOf(baseSha));
+        // Main's own commit of the verified tree on the base: what `land` will push.
+        const commit = nothingCommitted
+          ? baseSha
+          : await repo.squash({
+              headSha: head.commit,
+              baseSha,
+              message: `Factory job ${job.id}`,
+              name: 'nb-bot',
+              email: 'nb-bot@invalid',
+            });
+        await repo.setHead(commit);
+        const setup = nothingCommitted
+          ? undefined
+          : setupCommand(await repo.readBaseFile(baseSha, EMDASH_CONFIG_FILE));
+        gate = await deps.checkout(repo.path, 'gate', setup ? baseSha : commit);
+        if (setup) {
+          // ponytail: the base's dependencies only, so a job that adds one fails its tests and
+          // goes to a human. The project's personal setup script is not read either.
+          const result = await deps.runSetup(setup, { cwd: gate.path, signal });
+          if (result.exitCode !== 0) {
+            const tail = `${result.stdout}\n${result.stderr}`.trim().slice(-2000);
+            throw new Error(`The base branch's setup script failed.\n${tail}`);
+          }
+          await gate.moveTo(commit);
         }
         return {
           worktreePath: gate.path,
-          headSha: gate.commit,
+          headSha: head.commit,
           baseSha,
           nothingCommitted,
-          prepareReviewCheckout: () => deps.checkout(worktreePath, 'review', gate.commit),
-          dispose: () => gate.dispose(),
+          prepareReviewCheckout: () => deps.checkout(repo.path, 'review', commit),
+          dispose,
         };
       } catch (error) {
-        await gate.dispose();
+        await dispose();
         throw error;
       }
     },

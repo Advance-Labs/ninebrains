@@ -338,7 +338,7 @@ export class GateRunnerService {
       const factoryGates = job.landing ? this.deps.factory : undefined;
       let lane = gates.length > 0 || factoryGates ? await this.laneFor(job) : undefined;
       if (factoryGates && lane) {
-        factoryRun = await factoryGates.prepare(job, lane.worktreePath);
+        factoryRun = await factoryGates.prepare(job, lane.worktreePath, signal);
         gateJob.baseRef = factoryRun.baseSha;
         lane = { ...lane, worktreePath: factoryRun.worktreePath };
         if (factoryRun.nothingCommitted) gates = [NOTHING_COMMITTED];

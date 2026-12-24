@@ -9,8 +9,10 @@
  * git believes its commit-graph and does not rehash what it reads, so it is visible only to the
  * calls that read the worker's commit (`GIT_ALTERNATE_OBJECT_DIRECTORIES`), ancestry is decided in
  * the mirror, and what gets scanned and pushed is imported through `index-pack --strict`, which
- * names every object by its own bytes.
+ * names every object by its own bytes. The gates' checkouts are copied from the same repository,
+ * so they read the bytes that get pushed.
  */
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { chmod, mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -50,11 +52,13 @@ export interface BaseFetch {
 }
 
 export interface PushRepo {
+  /** The bare repository itself, main's own. */
+  readonly path: string;
   readonly baseTip: string;
   /** Throws unless `baseSha` is the fetched tip or one of its ancestors (R8-sec-B3). */
   assertOnBase(baseSha: string): Promise<void>;
   mergeBase(headSha: string): Promise<string>;
-  /** The tree id of a commit, the worker's included. */
+  /** The tree id of a commit, the worker's included: read from bytes that hash to `sha`. */
   treeOf(sha: string): Promise<string>;
   squash(input: {
     headSha: string;
@@ -66,6 +70,9 @@ export interface PushRepo {
   /** The squash commit's full diff and its raw commit object, as latin1. */
   published(sha: string, baseSha: string): Promise<string[]>;
   push(sha: string, branch: string): Promise<void>;
+  setHead(sha: string): Promise<void>;
+  /** A file as of a commit on the base branch, from what main fetched; undefined if absent. */
+  readBaseFile(baseSha: string, file: string): Promise<string | undefined>;
   dispose(): Promise<void>;
 }
 
@@ -148,9 +155,21 @@ export async function openPushRepo(
       throw new Error(`The verified base ${baseSha} is not on ${baseBranch}.`);
     });
   };
+  // git does not rehash what it reads, so a forged commit object could name any tree.
   const treeOf = async (sha: string) => {
     assertSha(sha);
-    return run(path, ['rev-parse', '--verify', `${sha}^{tree}`], reading);
+    const { stdout } = await git.execBuffer([...NO_INDEXES, 'cat-file', 'commit', sha], {
+      cwd: path,
+      env: reading,
+      maxBuffer: MAX_DIFF,
+    });
+    const hash = createHash(sha.length === 40 ? 'sha1' : 'sha256')
+      .update(`commit ${stdout.length}\0`)
+      .update(stdout)
+      .digest('hex');
+    const tree = /^tree ([0-9a-f]+)\n/.exec(stdout.toString('latin1'))?.[1];
+    if (hash !== sha || !tree) throw new Error(`Commit ${sha} does not match its own bytes.`);
+    return tree;
   };
   const objectsIn = async (tree: string, readEnv: NodeJS.ProcessEnv) => {
     const list = await run(path, ['ls-tree', '-r', '-t', '--full-tree', tree], readEnv);
@@ -187,6 +206,7 @@ export async function openPushRepo(
   };
 
   return {
+    path,
     baseTip,
     assertOnBase,
     treeOf,
@@ -220,6 +240,15 @@ export async function openPushRepo(
     async push(sha, branch) {
       assertSha(sha);
       await run(path, ['push', '-q', '--no-verify', url, `+${sha}:refs/heads/${branch}`], authed);
+    },
+    async setHead(sha) {
+      assertSha(sha);
+      await run(path, ['update-ref', '--no-deref', 'HEAD', sha]);
+    },
+    async readBaseFile(baseSha, file) {
+      await assertOnBase(baseSha);
+      if (!(await run(path, ['ls-tree', baseSha, '--', file]))) return undefined;
+      return run(path, ['cat-file', 'blob', `${baseSha}:${file}`]);
     },
     dispose: () => rm(path, { recursive: true, force: true }),
   };

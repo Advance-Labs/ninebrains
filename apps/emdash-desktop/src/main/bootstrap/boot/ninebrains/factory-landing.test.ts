@@ -12,10 +12,16 @@ import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import type { GateContext } from '@emdash/gates-core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { prepareReviewCheckout } from '@core/features/gates/node/capabilities/review-checkout';
+import {
+  prepareReviewCheckout,
+  readLaneHead,
+} from '@core/features/gates/node/capabilities/review-checkout';
+import { createRunCommand } from '@core/features/gates/node/capabilities/run-command';
+import { defaultBuiltInGates } from '@core/features/gates/node/runner/gate-registry';
 import {
   BRAIN,
   createGateFixture,
+  fakeCapabilities,
   scriptedGate,
   type GateFixture,
 } from '@core/features/gates/node/runner/test-fixtures';
@@ -156,13 +162,20 @@ async function setup(options: Options = {}) {
     brain: fixture.brain,
     git: { dir: landingDir, remoteUrlOf: () => remote, gitBinary },
     github: { apiUrl: github.apiUrl },
-    checkout: (worktreePath, use, commit) =>
+    workerHead: (worktreePath) => readLaneHead(worktreePath),
+    checkout: (source, use, commit) =>
       prepareReviewCheckout({
-        worktreePath,
+        worktreePath: source,
         commit,
         mirrorWorkingTree: false,
+        selfContained: true,
         root: use === 'gate' ? gateRoot : reviewRoot,
       }),
+    runSetup: createRunCommand({
+      allowedRoots: () => [gateRoot],
+      ninebrainsDataDir: join(root, 'data'),
+      projectSettings: () => ({ allowNetwork: true, allowUnsandboxed: true }),
+    }),
     builderToken: async () => PAT,
     heldSecrets: async () => options.held ?? [],
   });
@@ -224,6 +237,7 @@ async function setup(options: Options = {}) {
   const argv = () => read(gitLog);
 
   return {
+    gateRoot,
     root,
     remote,
     worker,
@@ -493,5 +507,62 @@ describe('K-02 factory landing', () => {
       success: true,
       data: { repos: [{ repo: 'o/r', builderCredentialPresent: true }] },
     });
+  });
+
+  it('runs the real tests gate with dependencies the base setup installed', async () => {
+    const f = await setup();
+    // The base branch ignores its dependency and says how to install it.
+    const config = { scripts: { setup: 'mkdir -p vendor && echo ok > vendor/dep' } };
+    await f.commit({ '.gitignore': 'vendor\n', '.emdash.json': JSON.stringify(config) });
+    git(f.worker, 'push', '-q', f.remote, 'HEAD:main');
+    const job = f.createJob();
+    // The worker's own setup and its own copy of the dependency must not be used.
+    await mkdir(join(f.worker, 'vendor'));
+    await writeFile(join(f.worker, 'vendor', 'dep'), 'forged\n');
+    const own = { scripts: { setup: 'exit 1' } };
+    await f.commit({ '.emdash.json': JSON.stringify(own), 'app.txt': 'committed\n' });
+    const runCommand = createRunCommand({
+      allowedRoots: () => [f.gateRoot],
+      ninebrainsDataDir: join(f.root, 'data'),
+      projectSettings: () => ({ allowUnsandboxed: true }),
+    });
+    const runner = f.fixture.makeRunner({
+      builtInGates: () => [
+        ...defaultBuiltInGates({
+          testCommand: 'grep -qx ok vendor/dep && grep -qx committed app.txt && git log -1',
+        }).filter((gate) => gate.id === 'tests'),
+        scriptedGate('reviewer', [true]),
+        scriptedGate('security-review', [true]),
+      ],
+      capabilities: fakeCapabilities({ runCommand }),
+      factory: f.landing,
+    });
+
+    await runner.verifyJob(job.id);
+
+    const after = f.fixture.job(job.id);
+    expect(after.result?.verification?.status).toBe('passed');
+    expect(f.pushed()).toBe(`refs/heads/factory/${job.id}`);
+  });
+
+  it('gives the gates the real base objects, not ones the worker forged', async () => {
+    const f = await setup();
+    await f.commit({ 'spec.txt': 'real\n' });
+    git(f.worker, 'push', '-q', f.remote, 'HEAD:main');
+    const job = f.createJob();
+    const head = await f.commit({ 'app.txt': 'committed\n' });
+    const blob = git(f.worker, 'rev-parse', `${head}:spec.txt`);
+    const loose = join(f.worker, '.git', 'objects', blob.slice(0, 2), blob.slice(2));
+    await chmod(loose, 0o644);
+    await writeFile(loose, deflateSync('blob 7\0forged\n'));
+    const seen: string[] = [];
+    const spy = scriptedGate('tests', [true], async (ctx: GateContext) => {
+      seen.push(await readFile(join(ctx.worktreePath, 'spec.txt'), 'utf8'));
+      return { pass: true, evidence: [], feedback: 'ok' };
+    });
+
+    await f.fixture.makeRunner({ builtInGates: () => [spy], factory: f.landing }).verifyJob(job.id);
+
+    expect(seen).toEqual(['real\n']);
   });
 });
