@@ -1875,3 +1875,21 @@ Stage A view, dark behind `MISSION_CONTROL_ENABLED`. The view itself lives in th
 | `src/core/features/workbench/browser/window-scope.tsx` | Binds `app.toggleMissionControl` (`Mod+Shift+M`) | R4-30 |
 | `src/renderer/main.tsx` | Lands on Mission Control on the first launch with the flag on | R4-30 |
 | `src/core/primitives/conversations/api/conversations.ts`, `src/main/core/agent-status/agent-status-service.ts`, `src/core/features/conversations/api/browser/conversation-manager.ts` | `agent-status-changed` carries `notificationType`; the renderer keeps it | An `idle_prompt` is "your turn", not a blocker (R4-12). Not persisted: after a restart the type is unknown and counts as a blocker |
+
+## 129. Software factory E-05: local needs-you signals (`sf/e-05`)
+
+Stall watchdog, pending ACP permissions and Mission Control's needs-you notification. Dark behind
+`MISSION_CONTROL_ENABLED`; with it off no timer runs and notifications behave as before. Only files
+inherited from Emdash are listed.
+
+| File | Change | Why |
+|---|---|---|
+| `src/main/core/acp/agent-status-bridge.ts`, `src/main/core/agent-status/tui-agent-status-bridge.ts` | `localSessions()` accessor | The watchdog reads last output, pid and pending permission counts |
+| `src/main/core/acp/agent-status-transition.{ts,test.ts}` | `start` when the last pending permission is answered mid-turn (not flag-gated) | The conversation stayed `awaiting-input` until the turn ended |
+| `src/main/bootstrap/boot/ninebrains/create-local-signals.ts` *(new)* | Wires the service to the DB, bridges, window focus and `powerMonitor` | Main-process adapter |
+| `src/main/bootstrap/boot/{phases/services,wiring}.ts` | Creates the service with Mission Control on | Boot wiring |
+| `src/core/manifests/{shared/domain-contracts,node/controllers}.ts` | `escalations` wire domain | Live model of local signals, focused-task report |
+| `src/core/services/notifications/api/{routing,routing.test}.ts` | `mission-control.needs-you` shows while the app is focused | Its producer suppresses only the task on screen |
+| `src/core/services/notifications/node/producers/agent-status-producer.ts` | No `agent-attention` with Mission Control on | Replaced, never both; `agent-complete` unchanged |
+| `src/core/features/workbench/browser/window-scope.tsx` | Calls `useReportFocusedTask` | Main has no other view of the focused task |
+| `packages/core/src/runtimes/acp/node/session/permission-broker.test.ts` *(new)* | A pending permission never expires | The in-app band waits as before |
