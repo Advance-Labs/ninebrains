@@ -1853,3 +1853,13 @@ failed: three suites open Lanes from the command palette.
 |---|---|---|
 | `apps/emdash-desktop/src/core/primitives/app-identity/api/fork-flags.ts` | `BRAIN_UI_ENABLED` is on when localStorage `ninebrains.brainUi` is `on` | A switch the harness can set at runtime; also lets a user bring the Brain back |
 | `apps/emdash-desktop/e2e/harness.mjs` | `launchApp` sets that key and reloads | Every suite launches through it |
+
+## 128. The activation tests stop cutting real teardowns off at 500 ms (`sf/fix-teardown-race`)
+
+"concurrent activate and deactivate" failed on CI with `order-log` holding only `prepare`: its
+teardown ran past the suite's 500 ms default time-box, was killed, and deactivation succeeds anyway
+by design.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/runtimes/workspace-registry/node/api/activation.contract.test.ts` | The suite default is the production teardown time-box; only the hanging-teardown test sets 500 ms. The concurrent test also asserts no notices | The patch above gave one test its own bound and left every other test on the 500 ms one; a future failure now shows the notice that says why |
