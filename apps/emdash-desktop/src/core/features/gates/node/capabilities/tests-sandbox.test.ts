@@ -260,3 +260,26 @@ describe.skipIf(process.platform !== 'darwin' || !existsSync('/usr/bin/sandbox-e
     });
   }
 );
+
+describe.skipIf(process.platform !== 'darwin' || !existsSync('/usr/bin/sandbox-exec'))(
+  'C11 tests-gate commands cannot signal the app (real sandbox-exec)',
+  () => {
+    const profile = buildSeatbeltProfile({ worktree: lane, tempDir: lane, deniedPaths: [] });
+    const sandboxed = (script: string) =>
+      execFileSync('/usr/bin/sandbox-exec', ['-p', profile, '/bin/sh', '-c', script], {
+        stdio: 'pipe',
+      });
+
+    it('denies a signal to an outside process and allows one to its own child', () => {
+      // `process.pid` is outside the sandbox. Signal 0 runs the same permission check, harmlessly.
+      expect(() => sandboxed(`kill -0 ${process.pid}`)).toThrow();
+      expect(() => sandboxed('sleep 5 & kill $!')).not.toThrow();
+    });
+
+    it('denies the app mach services', () => {
+      expect(profile).toContain(
+        '(deny mach-lookup (global-name-regex #"^dev[.]advancelabs[.]ninebrains"))'
+      );
+    });
+  }
+);
