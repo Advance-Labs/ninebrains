@@ -1,0 +1,26 @@
+H-07 (G10): `environment: release` on the two release.yml jobs that read secrets. Skip it if U-1 step
+9b already added these lines. The `release` Environment must exist and hold the secrets (step 9b).
+Apply from the repo root: git apply agents/plans/software-factory/patches/H-07-release-environment.patch
+
+diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
+index 6cfbb514e..b55ffbb4d 100644
+--- a/.github/workflows/release.yml
++++ b/.github/workflows/release.yml
+@@ -138,6 +138,8 @@ jobs:
+     name: Build ${{ matrix.platform }}
+     needs: preflight
+     runs-on: ${{ matrix.os }}
++    # Signing secrets live in this Environment (required reviewer).
++    environment: release
+     timeout-minutes: 90
+     strategy:
+       fail-fast: false
+@@ -307,6 +309,8 @@ jobs:
+       ${{ !cancelled() && needs.e2e.result == 'success' && needs.build.result == 'success' &&
+       (needs.attest.result == 'success' || needs.attest.result == 'skipped') }}
+     runs-on: ubuntu-latest
++    # The update signing key lives in this Environment (required reviewer).
++    environment: release
+     permissions:
+       contents: write
+     env:

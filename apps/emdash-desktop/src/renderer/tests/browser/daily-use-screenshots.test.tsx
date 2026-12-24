@@ -78,6 +78,8 @@ function job(id: string, title: string, state: BrainJobView['state']): BrainJobV
     gates: ['tests', 'reviewer'],
     createdByBrain: 'b1',
     updatedAt: 1,
+    proposed: false,
+    landing: null,
   };
 }
 

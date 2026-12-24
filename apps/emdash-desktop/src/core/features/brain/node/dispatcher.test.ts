@@ -22,6 +22,14 @@ function setup(
   lanes: DispatchLane[],
   paste: (lane: DispatchLane) => PasteOutcome = () => 'pasted'
 ) {
+  return build(lanes, paste);
+}
+
+function build(
+  lanes: DispatchLane[],
+  paste: (lane: DispatchLane) => PasteOutcome,
+  isFactory?: () => boolean
+) {
   let clock = 1_000;
   const brain = new Brain({ store: new InMemoryBrainStore(), now: () => clock++ });
   const pasted: Array<{ laneId: string; prompt: string }> = [];
@@ -34,6 +42,7 @@ function setup(
       return paste(target);
     },
     runUnattended: async (target, job) => void unattended.push({ laneId: target.laneId, job }),
+    isFactory,
     onError: (context, error) => {
       throw new Error(`${context}: ${String(error)}`);
     },
@@ -108,6 +117,19 @@ describe('Dispatcher', () => {
     dispatcher.clearStop();
     expect(dispatcher.state).toMatchObject({ paused: true, stopLatched: false });
     expect(await dispatcher.tick()).toEqual([]);
+  });
+
+  it('runs a factory job unattended whatever mode its lane slot is in', async () => {
+    const { dispatcher, pasted, unattended, job } = build(
+      [lane('A')],
+      () => 'pasted',
+      () => true
+    );
+    const work = job('from an issue');
+    const [record] = await dispatcher.tick();
+    expect(record).toMatchObject({ jobId: work.id, mode: 'unattended', outcome: 'started' });
+    expect(unattended).toHaveLength(1);
+    expect(pasted).toEqual([]);
   });
 
   it('hands unattended lanes to the run path instead of pasting', async () => {

@@ -2,6 +2,14 @@ import { join } from 'node:path';
 import { formatCommandLine } from '@emdash/core/primitives/exec/api';
 import { brainHandshakePath, type BrainGrant } from '@ninebrains/brain-core';
 import { assertSafeArgv } from '@core/features/exec-runs/api/node/argv-guard';
+import {
+  ATTENDED_EGRESS_ALLOWED,
+  ATTENDED_EGRESS_DENIED,
+  agentGitHubCliEnv,
+  devGitSshCommand,
+  devSshKeyPath,
+  isNinebrainsRepo,
+} from '@core/features/exec-runs/api/node/factory-credentials';
 import { resolveLaneGitPaths } from '@core/features/exec-runs/api/node/lane-git-paths';
 import {
   assertSafeSettings,
@@ -16,6 +24,7 @@ import {
   type LaunchRouting,
 } from '@core/features/routing/api/node/launch-env';
 import { managedGatewaySettings } from '@core/features/routing/api/node/managed-settings';
+import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import type { BrainEndpoint } from './endpoint';
 import { buildLaneStatusHooks } from './hook-settings';
 import { launchDir, ninebrainsDataDir, writePrivateFileSync } from './lane-files';
@@ -119,6 +128,11 @@ export interface LaunchTarget {
   pack?: PackLaunch;
   /** The model route. Absent: the subscription, with the gateway variables neutralized. */
   routing?: LaunchRouting;
+  /**
+   * Set by the factory dispatcher: no GitHub credential, no `gh` login, no SSH (H-05, SEC-13).
+   * Only read with `FACTORY_ENABLED` on. No caller sets it yet (STATUS.md).
+   */
+  factoryDispatched?: boolean;
 }
 
 export interface LaunchConfigDeps {
@@ -141,6 +155,8 @@ export interface LaneLaunch {
   providerVars: Record<string, string>;
   mcpConfigPath: string;
   settingsPath: string | null;
+  /** Replaces the session's git credential spec. */
+  gitCredentials?: { mode: 'none' };
 }
 
 /**
@@ -169,6 +185,8 @@ export function buildLaneLaunch(
   const brain = brainServerEntry(deps.brainMcp, deps.endpoint.url, token, target.laneHint);
   const mcpConfigPath = join(dir, 'mcp.json');
   writePrivateFileSync(mcpConfigPath, buildMcpConfigJson(brain, target.pack));
+  const dispatched = FACTORY_ENABLED && target.factoryDispatched === true;
+  const sshKey = FACTORY_ENABLED && !dispatched ? devSshKeyPath() : undefined;
   const routing = target.routing ?? SUBSCRIPTION;
   const route = routeLaunch(target.provider, {
     ...routing,
@@ -186,6 +204,15 @@ export function buildLaneLaunch(
       siblingWorktrees: target.siblingWorktrees,
       claudeConfigDir: deps.claudeConfigDir,
       git: resolveLaneGitPaths(target.worktree),
+      // H-05: safeStorage blobs live in userData; no GitHub API from an attended lane.
+      ...(FACTORY_ENABLED
+        ? {
+            userDataDir: deps.userDataDir,
+            sshKey,
+            egressAllowedDomains: ATTENDED_EGRESS_ALLOWED,
+            egressDeniedDomains: ATTENDED_EGRESS_DENIED,
+          }
+        : {}),
     });
     assertSafeSettings(sandbox);
     // SEC-41: managed settings outrank our `--settings`, so a gateway there is refused.
@@ -199,7 +226,19 @@ export function buildLaneLaunch(
     // The route's `env` block outranks the user's own settings files (spike §13 Q2). No key.
     writePrivateFileSync(
       settingsPath,
-      JSON.stringify({ ...sandbox, hooks: buildLaneStatusHooks(), env: route.settingsEnv }, null, 2)
+      JSON.stringify(
+        {
+          ...sandbox,
+          hooks: buildLaneStatusHooks(),
+          env: route.settingsEnv,
+          // H-05: `--strict-mcp-config` alone does not stop claude.ai connectors (spike A9).
+          ...(FACTORY_ENABLED && isNinebrainsRepo(target.worktree)
+            ? { disableClaudeAiConnectors: true }
+            : {}),
+        },
+        null,
+        2
+      )
     );
     extraArgs = [
       `--mcp-config=${mcpConfigPath}`,
@@ -231,7 +270,24 @@ export function buildLaneLaunch(
     argv,
     envKind: 'layered',
   });
-  return { extraArgs, providerVars: route.env, mcpConfigPath, settingsPath };
+  const providerVars = FACTORY_ENABLED
+    ? {
+        ...route.env,
+        // A dispatched lane keeps no token at all, fine-grained or not.
+        ...agentGitHubCliEnv(dispatched ? {} : route.env),
+        // No agent holding every key; git over SSH gets the dev key and nothing else.
+        SSH_AUTH_SOCK: '',
+        // A Codex lane has no sandbox, but the same key choice applies to its git.
+        ...(sshKey ? { GIT_SSH_COMMAND: devGitSshCommand(sshKey) } : {}),
+      }
+    : route.env;
+  return {
+    extraArgs,
+    providerVars,
+    mcpConfigPath,
+    settingsPath,
+    ...(dispatched ? { gitCredentials: { mode: 'none' as const } } : {}),
+  };
 }
 
 const toml = (value: string) => JSON.stringify(value);
