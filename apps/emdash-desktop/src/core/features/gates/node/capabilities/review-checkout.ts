@@ -98,6 +98,8 @@ export interface ReviewCheckoutRequest extends GitOptions {
 export interface ReviewCheckout {
   path: string;
   commit: string;
+  /** The lane repository's object store, which the checkout borrows (K-02 pushes from it too). */
+  objects: string;
   dispose(): Promise<void>;
 }
 
@@ -402,6 +404,7 @@ export async function prepareReviewCheckout(
   return {
     path: realPath,
     commit,
+    objects,
     dispose() {
       disposed ??= (async () => {
         live.delete(realPath);

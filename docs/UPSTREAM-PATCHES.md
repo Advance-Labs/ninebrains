@@ -1979,3 +1979,16 @@ not listed.
 | `src/core/primitives/app-identity/api/app-identity.ts` | `profiling` variant | Own name and profile |
 | `src/core/features/gates/node/capabilities/tests-sandbox.ts`, `.test.ts` | Seatbelt denies signals outside the sandbox and the app's mach services | A tests command could signal the app |
 | `agents/workflows/flows.md` (repo root) | Profiling and fuse-smoke commands, and a note on the fused inspector | Maintainers need another way to profile main |
+
+## 138. Software factory K-02: gates on headSha, squash commit, secret scan, draft PR (`sf/k-02`)
+
+A factory job's gates now run on a clean checkout of the worker's HEAD; after they pass, main
+pushes one squash commit of its own with the builder PAT and opens a draft PR. All of it is dark
+without `FACTORY_ENABLED`. New files (the landing slice's `node/`) are Ninebrains-only.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/services/exec/api/index.ts` | Exports `hardenGitExec` | The push goes through the T36 hardening |
+| `apps/emdash-desktop/src/main/host/secrets/encrypted-app-secrets-store.ts`, `apps/emdash-desktop/src/main/host/secrets/encrypted-app-secrets-store.db.test.ts` | `listSecretValues()` | The push is scanned for every secret main holds |
+| `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Passes `builderToken` (the project's GitHub account token) | Main's push credential |
+| `apps/emdash-desktop/src/main/bootstrap/boot/wiring.ts` | Passes the landing service to the controllers | `landing.status` |
