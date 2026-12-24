@@ -160,7 +160,19 @@ export async function createGateFixture(options: GateFixtureOptions = {}) {
       gateSpec,
       ...factory,
     });
-    brain.claimJob(LANE, job.id, { start: true });
+    if (job.source) {
+      // A factory job is never claimed: the app assigns it (J-02).
+      brain.upsertLane(BRAIN, {
+        id: LANE_ID,
+        projectId: PROJECT,
+        provider: 'claude',
+        status: 'idle',
+      });
+      brain.assignJob(BRAIN, job.id, LANE_ID);
+      brain.startRun(BRAIN, { jobId: job.id, laneId: LANE_ID, mode: 'unattended' });
+    } else {
+      brain.claimJob(LANE, job.id, { start: true });
+    }
     brain.completeJob(LANE, job.id, { summary: 'done', artifacts: ['proof.png'] });
     return brain.getJob(BRAIN, job.id);
   }

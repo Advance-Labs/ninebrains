@@ -292,7 +292,7 @@ describe('GitHub intake trust rule', () => {
     github.open(1);
     github.label(1, 'lucas');
     const ready = await only();
-    brain.claimJob(upsertedLane(brain), ready.id, { start: true });
+    start(brain, ready.id);
     github.editBody(1, 'mallory', 'changed');
     const job = await only();
     expect(job).toMatchObject({
@@ -312,8 +312,7 @@ describe('GitHub intake trust rule', () => {
     github.open(1);
     github.label(1, 'lucas');
     const ready = await only();
-    const lane = upsertedLane(brain);
-    brain.claimJob(lane, ready.id, { start: true });
+    const lane = start(brain, ready.id);
     brain.completeJob(lane, ready.id, { summary: 's' });
     const gate = { pass: true, status: 'passed', headSha: 'h', baseSha: 'b' } as const;
     brain.recordGateResult(USER, ready.id, gate);
@@ -482,4 +481,12 @@ function upsertedLane(brain: Brain): Identity {
     status: 'idle',
   });
   return LANE;
+}
+
+/** A factory job is never claimed: the app assigns it (J-02). */
+function start(brain: Brain, jobId: string): Identity {
+  const lane = upsertedLane(brain);
+  brain.assignJob(USER, jobId, 'l1');
+  brain.startRun(USER, { jobId, laneId: 'l1', mode: 'unattended' });
+  return lane;
 }

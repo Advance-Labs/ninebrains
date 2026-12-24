@@ -790,7 +790,8 @@ These tests fail if a future change wires a tmux `kill-session` into either path
 | `src/core/features/workbench/browser/sidebar/left-sidebar.tsx` | Sidebar entry renamed Arena → Activity (label and `aria-label`) | The view lists live state of every running agent; the name promised a competition. The view id stays `arena`, so telemetry's `FocusView` union and the view catalog are untouched |
 | `src/core/features/brain/node/brain-service.ts` (+ test) | `gatesConnected` is true when `verification: 'external'`, not only when a `gateRunner` is passed | The desktop composition root wires gates externally and passes no `gateRunner`, so every shipped build showed a "gates off" badge claiming finished work was unverified while verification ran fine |
 | `src/main/host/updates/feed.ts` (+ test) | New `isCanaryChannel()` replaces three `channel === 'canary'` comparisons (feed URL, list-vs-single parse, release filter); the no-digest warning logs the call's channel instead of the build constant | `UPDATE_CHANNEL` ships as `v1-canary`, which none of the three matched, so a canary build fetched `/releases/latest` (prereleases excluded), parsed that single release as a list, and would have offered itself a stable build. The tests passed because every case called the feed with the bare `canary` no build sends; the new one binds to `app-identity.canary.ts` |
-| `docs/UPSTREAM-PATCHES.md` | Removed a stray `
+| `docs/UPSTREAM-PATCHES.md` | Removed a stray `<<<<<<< HEAD` line above section 43 | Committed to main in an earlier merge of this log; it has no matching `=======` or `>>>>>>>` |
+
 ## 49. Tighten the detach-not-kill assertion to match the verb, not the argv (`ninebrains/auto-update-*`)
 
 Follow-up to patch 48. The guard asserted `not.toHaveBeenCalledWith('tmux', ['kill-session', '-t',
@@ -2073,3 +2074,39 @@ dark without `FACTORY_ENABLED`. New files (the landing slice's `node/`) are Nine
 | File | Change | Why |
 |---|---|---|
 | `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Passes `clients.pullRequests` to the Ninebrains services | The landing poll reads synced PR data |
+
+## 140. Software factory J-02: dispatch budgets, Pause, Resume with presence (`sf/j-02`)
+
+Factory jobs (those with a `source`) pass the budgets before each dispatch; a tripped rule writes a
+persisted Pause that only a presence-checked Resume clears. Wired only with `FACTORY_ENABLED`. New
+files and Ninebrains-only slices (brain, mission-control, brain-core) are not listed.
+
+| File (under `apps/emdash-desktop/`) | Change | Why |
+|---|---|---|
+| `src/core/manifests/shared/settings-contributions.ts` | Adds `ninebrains.factoryBudgets` and `ninebrains.factoryState` | Budgets, Pause record and day spend survive restarts |
+| `src/core/services/settings/node/wire-controller.ts`, `wire-controller.test.ts` | Refuses renderer writes to `ninebrains.factoryState` | A generic settings write would skip the presence check (R5-4) |
+
+## 141. Software factory J-03: GitHub issue intake (`sf/j-03`)
+
+All of it is off unless `FACTORY_ENABLED` is on; the `intake` wire domain then answers
+`unavailable`. New files (the plugin's `impl/github/intake.ts`, the intake slice,
+`factory-issue-reader.ts`, `create-intake.ts`) are not listed.
+
+| File | Change |
+|---|---|
+| `packages/plugins/src/issues/capabilities/issues.ts`, `types.ts`, `index.ts` | Optional reads: issues by label, one issue's label and edit history, a user's permission, repo admins. |
+| `packages/plugins/src/issues/impl/github/index.ts` | Registers those reads. |
+| `packages/plugins/src/issues/impl/github/index.test.ts` | Tests which 403s read as `forbidden`. |
+| `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Builds intake; `resolveProjectRepositoryUrls` is lifted out of the pull-requests registration so both use it. |
+| `apps/emdash-desktop/src/main/bootstrap/boot/wiring.ts` | Passes `intake` to the controllers. |
+| `apps/emdash-desktop/src/core/manifests/node/controllers.ts`, `shared/domain-contracts.ts` | Registers the `intake` domain. |
+
+## 142. Software factory V-04: Settings → Factory and Stats (`sf/v-04`)
+
+Settings → Factory saves intake through J-03's presence-checked `intake` domain and the caps through
+the app settings; Mission Control gets a Stats popover. Both show only with `FACTORY_ENABLED`. New
+files and Ninebrains-only slices (brain, intake, mission-control) are not listed.
+
+| File (under `apps/emdash-desktop/`) | Change | Why |
+|---|---|---|
+| `src/core/features/settings/browser/search/settings-search.ts` | Better description and keywords on the Factory entry | Search finds repositories and maintainers |

@@ -5,6 +5,7 @@ import {
   ForbiddenError,
   IllegalTransitionError,
   InvalidInputError,
+  mergedUnchanged,
   NotFoundError,
   type Brain,
   type GateKind,
@@ -186,6 +187,8 @@ export class BrainService {
       siblingWorktrees: (laneId) => this.siblingWorktrees(laneId),
       budgets: deps.unattendedBudgets,
       routing: (lane) => this.routeFor(lane),
+      // J-02: every run's cost, factory worktree runs included, counts toward the dollar budget.
+      onResult: (jobId, profileId, result) => this.recordRunSpend(jobId, profileId, result),
     };
     if (deps.jobWorktrees) {
       this.factory = new FactoryRunner({
@@ -193,8 +196,6 @@ export class BrainService {
         worktrees: deps.jobWorktrees,
         slotDir: deps.jobWorktrees.slotDir,
         onError: deps.onError,
-        // Ninebrains (I-B): factory runs count toward the daily dollar budget too.
-        onResult: (jobId, profileId, result) => this.recordRunSpend(jobId, profileId, result),
       });
     }
     // The dispatcher first: the views read its state as soon as they are built.
@@ -216,12 +217,8 @@ export class BrainService {
           );
         },
         runUnattended: async (lane, job) => {
-          if (job.source && this.factory) {
-            await this.factory.run(lane, job);
-            return;
-          }
-          const result = await runJobUnattended(unattended, lane, job);
-          if (result) await this.recordRunSpend(job.id, lane.authProfileId, result);
+          if (job.source && this.factory) await this.factory.run(lane, job);
+          else await runJobUnattended(unattended, lane, job);
         },
         factory: deps.factory?.gate,
         isFactory: (job) => this.factory !== undefined && job.source !== undefined,
@@ -472,6 +469,16 @@ export class BrainService {
     }
     this.dispatcher.schedule();
     return ok(undefined);
+  }
+
+  /** Ninebrains: factory PRs opened, and how many were merged exactly as pushed (V-04). */
+  factoryStats() {
+    return attempt(this.deps.onError, () => {
+      const opened = this.brain
+        .listJobs(APP_IDENTITY, { includeArchived: true })
+        .flatMap((job) => (job.landing && job.landing.prNumber !== null ? [job.landing] : []));
+      return { opened: opened.length, mergedUnchanged: opened.filter(mergedUnchanged).length };
+    });
   }
 
   /** Persists the mode with the lane first, so a restart keeps it (the dispatcher mirrors it). */

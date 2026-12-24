@@ -50,7 +50,7 @@ function setup() {
       kind: 'manual',
       externalId: 'o/r#1',
       url: null,
-      trusted: false,
+      trusted: true,
       trustedLabelAt: null,
       trustedContentHash: null,
     },
@@ -65,6 +65,7 @@ function setup() {
       }),
   };
   const reap = vi.fn(async () => undefined);
+  const onResult = vi.fn(async () => undefined);
   const make = (worktrees: JobWorktreeProvisioner) =>
     new FactoryRunner({
       brain,
@@ -75,13 +76,14 @@ function setup() {
       siblingWorktrees: () => ['/hand/made/lane', worktree],
       slotDir,
       worktrees,
+      onResult,
     });
   const runner = make({
     provision: async () => ok({ taskId: 't', worktreePath: worktree, branch: `factory/${job.id}` }),
     reap,
   });
   const get = () => brain.getJob(APP_IDENTITY, job.id);
-  return { brain, job, runs, runner, make, reap, get };
+  return { brain, job, runs, runner, make, reap, get, onResult };
 }
 
 const started = async (f: ReturnType<typeof setup>, n = 1) => {
@@ -99,6 +101,8 @@ describe('factory runs', () => {
     f.runs[0]!.end(result(false, 'agent-error'));
     await done;
     expect(f.get().state).toBe('failed');
+    // The daily dollar budget (J-02) hears of worktree runs too.
+    expect(f.onResult).toHaveBeenCalledWith(f.job.id, undefined, expect.anything());
   });
 
   it('does not time out while a gate process of the job waits for a slot', async () => {

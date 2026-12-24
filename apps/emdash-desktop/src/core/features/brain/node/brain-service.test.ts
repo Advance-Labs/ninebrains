@@ -3,14 +3,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ok } from '@emdash/shared';
 import { peek } from '@emdash/wire/state';
-import { Brain, InMemoryBrainStore } from '@ninebrains/brain-core';
+import { Brain, InMemoryBrainStore, type JobLanding } from '@ninebrains/brain-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyUsage } from '@core/features/exec-runs/api/node/types';
 import type { LaneConfig } from '@core/features/lanes/api';
 import { UNPRICED } from '@core/features/routing/api/profile';
 import { factoryBudgetsSchema } from '../api/factory-budgets';
 import { DEFAULT_FACTORY_STATE } from '../contributions/settings';
-import { BrainService, type BrainLaneInfo, type BrainServiceDeps } from './brain-service';
+import {
+  BrainService,
+  USER_IDENTITY,
+  type BrainLaneInfo,
+  type BrainServiceDeps,
+} from './brain-service';
 import { FactoryBudgetGate } from './budgets';
 import { APP_IDENTITY } from './dispatcher';
 import { startBrainEndpoint } from './endpoint';
@@ -100,6 +105,27 @@ const laneConfig = (lane: BrainLaneInfo): LaneConfig => ({
   conversationReady: true,
 });
 
+const LANDING: JobLanding = {
+  state: 'ci_pending',
+  tier: 'standard',
+  repo: 'o/r',
+  branch: 'factory/j',
+  baseBranch: 'main',
+  prNumber: 1,
+  prHeadSha: 'a',
+  ci: 'green',
+  mergeable: null,
+  lastFactoryPushSha: 'a',
+  baseSyncSha: null,
+  mergedSha: null,
+  mergedHeadSha: null,
+  mergedTreeMatches: null,
+  mergedBy: null,
+  mergedAt: null,
+  reason: null,
+  updatedAt: 1,
+};
+
 describe('BrainService', () => {
   it('resumes a paused factory only after presence, and publishes the reasons', async () => {
     const brain = new Brain({ store: new InMemoryBrainStore() });
@@ -131,6 +157,37 @@ describe('BrainService', () => {
     expect(await service.resumeFactory()).toEqual({ success: true, data: undefined });
     expect(state.pause.paused).toBe(false);
     await vi.waitFor(() => expect(peek(service.views.dispatcher).factoryPause).toBeNull());
+  });
+
+  it('counts factory PRs opened and merged unchanged, whatever became of the job', async () => {
+    const { service, brain } = await setup();
+    const add = (n: number, over: Partial<JobLanding> | null) => {
+      const job = brain.createJob(USER_IDENTITY, {
+        projectId: 'p1',
+        title: `job ${n}`,
+        source: {
+          kind: 'github-issue',
+          externalId: `o/r#${n}`,
+          url: `https://github.com/o/r/issues/${n}`,
+          trusted: true,
+          trustedLabelAt: 1,
+          trustedContentHash: 'x',
+        },
+      });
+      if (over) brain.updateLanding(APP_IDENTITY, job.id, { ...LANDING, prNumber: n, ...over });
+      return job.id;
+    };
+    add(1, { state: 'landed', mergedTreeMatches: true });
+    add(2, { state: 'landed', mergedTreeMatches: true });
+    add(3, { state: 'landed', mergedTreeMatches: false });
+    add(4, { state: 'ready' });
+    add(5, { prNumber: null });
+    add(6, null);
+
+    expect(service.factoryStats()).toEqual({
+      success: true,
+      data: { opened: 4, mergedUnchanged: 2 },
+    });
   });
 
   it('counts a factory job’s run cost toward the day, priced by its profile', async () => {
@@ -312,7 +369,7 @@ describe('BrainService', () => {
         kind: 'manual',
         externalId: 'o/r#1',
         url: null,
-        trusted: false,
+        trusted: true,
         trustedLabelAt: null,
         trustedContentHash: null,
       },

@@ -35,6 +35,8 @@ export interface UnattendedDeps {
   budgets?: RunBudgets;
   /** The lane's model route; a profile's key is decrypted for this one run. */
   routing?(lane: DispatchLane): Promise<LaunchRouting>;
+  /** Told what every finished run cost. */
+  onResult?(jobId: string, profileId: string | undefined, result: ExecRunResult): Promise<void>;
   /** Default: `buildJobPrompt`. */
   prompt?(job: Job): string;
   /** A run that ended without reporting: true requeues it as `interrupted` instead of failing. */
@@ -119,6 +121,7 @@ export async function runJobUnattended(
       brain.failJob(APP_IDENTITY, job.id, failure ?? 'the run ended without complete_job');
     }
   }
+  if (result) await deps.onResult?.(job.id, lane.authProfileId, result);
   return result;
 }
 
@@ -213,8 +216,6 @@ export type FactoryRunnerDeps = Omit<UnattendedDeps, 'prompt' | 'interrupted' | 
   /** H-06's lease directory, whose `waiting/` entries pause a job's wall clock. */
   slotDir: string;
   onError?(context: string, error: unknown): void;
-  /** Ninebrains (I-B): each finished run, for the factory's dollar budget. */
-  onResult?(jobId: string, profileId: string | undefined, result: ExecRunResult): Promise<void>;
 };
 
 function factoryPrompt(job: Job): string {
@@ -326,7 +327,7 @@ export class FactoryRunner {
       const stopClock = clock.run(() => expiry.abort());
       const abort = AbortSignal.any([signal, expiry.signal]);
       try {
-        const result = await runJobUnattended(
+        await runJobUnattended(
           {
             ...this.deps,
             budgets: { ...DEFAULT_UNATTENDED_BUDGETS, wallClockMs: BACKSTOP_MS },
@@ -345,13 +346,6 @@ export class FactoryRunner {
           { ...lane, worktreePath },
           current
         );
-        if (result) {
-          await this.deps
-            .onResult?.(job.id, lane.authProfileId, result)
-            .catch((error: unknown) =>
-              this.deps.onError?.('factory: run spend not recorded', error)
-            );
-        }
       } finally {
         stopClock();
       }
