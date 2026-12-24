@@ -12,6 +12,7 @@ import { gatesContract, gatesDomain } from '@core/features/gates/api';
 import { githubContract, githubDomain } from '@core/features/github/api';
 import { integrationsContract, integrationsDomain } from '@core/features/integrations/api';
 import { issuesContract, issuesDomain } from '@core/features/issues/api';
+import { landingContract, landingDomain } from '@core/features/landing/api';
 import { lanesContract, lanesDomain } from '@core/features/lanes/api';
 import { legacyPortContract, legacyPortDomain } from '@core/features/legacy-port/api';
 import { promptLibraryContract, promptLibraryDomain } from '@core/features/library/api';
@@ -100,4 +101,5 @@ export const desktopDomainContracts = {
   [brainDomain]: brainContract,
   [plannerDomain]: plannerContract,
   [routingDomain]: routingContract,
+  [landingDomain]: landingContract,
 } as const;

@@ -125,7 +125,7 @@ The Solarized themes keep their colour: only the default light and dark themes a
 
 | File | What | Why |
 |---|---|---|
-| `packages/core/package.json`, `packages/core/tsdown.config.ts` | New export and build entry `./primitives/agent-env/api` (additive) | The `exec-runs` slice builds the allowlisted agent env (`buildAllowlistedAgentEnv`, `mergeAgentEnvLayers`) for `claude -p` / `codex exec` spawns (SEC-13). Upstream has no print path, so nothing outside core imported it before |
+| `packages/core/package.json`, `packages/core/tsdown.config.ts`, `pnpm-lock.yaml` | New export and build entry `./primitives/agent-env/api` (additive) | The `exec-runs` slice builds the allowlisted agent env (`buildAllowlistedAgentEnv`, `mergeAgentEnvLayers`) for `claude -p` / `codex exec` spawns (SEC-13). Upstream has no print path, so nothing outside core imported it before |
 
 ## 6. Lanes (W1 `lanes`, Phase 1)
 
@@ -1536,7 +1536,7 @@ Nothing changes for users yet: every new field is optional and the new procedure
 | `packages/core/src/workspace-server/index.ts`, `packages/core/src/workspace-server/wire/{contract,schemas,contract.test}.ts` | `catalog` mounted beside `portForwards`; health gains optional `connectedClients` | Server-only, so local desktop workers never carry the catalog |
 | `packages/core/src/runtimes/terminals/api/{contract,schemas,index,schemas.test}.ts`, `packages/core/src/runtimes/tui-agents/api/{contract,schemas}.ts` | Optional `viewer` and `controller`; new `takeControl` and `uploadImage`; `session-key.ts` and tests (new); `viewer` left out of persisted TUI intents | Two desktops on one session must agree on who owns its size and keyboard |
 | `packages/core/src/runtimes/{terminals,tui-agents}/node/api/controller.ts`, `packages/core/src/runtimes/tui-agents/node/runtime/runtime.ts` | Typed-error stubs for the two procedures; `viewer` dropped when an intent is stored | The host implementation is separate work |
-| `packages/core/package.json`, `packages/core/tsdown.config.ts` | Exports and build entries for the catalog and session control | The server and desktop import them |
+| `packages/core/package.json`, `packages/core/tsdown.config.ts`, `pnpm-lock.yaml` | Exports and build entries for the catalog and session control | The server and desktop import them |
 | `apps/workspace-server/src/gateway/{worker-manifest,worker-manifest.test,workspace-workers}.ts`, `apps/workspace-server/src/runtime/{paths,paths.test}.ts`, `apps/workspace-server/src/api/{controller,controller.test}.ts`, `apps/workspace-server/src/testing/controller.ts` | Catalog worker spawned, forwarded and given `catalog.db` in the state directory | Runs the host catalog |
 | `src/core/services/hosts/api/node/host-runtime.ts`, `src/core/services/hosts/node/{host-service,hosts.test}.ts`, `src/main/gateway/host-availability.test.ts` | `HostRuntimeAccess.agreedMinor()` | The desktop must know per host what the server supports |
 | `src/core/primitives/desktop-host/api/host-contract.ts`, `src/main/bootstrap/boot/wiring.ts` | `getViewerIdentity`, from `src/main/core/runtime/viewer-identity.ts` (new) | The renderer says who is viewing |
@@ -1843,3 +1843,17 @@ only the workspace server passes.
 | `apps/emdash-desktop/src/main/core/runtime/session-intent-stores.ts` | `tuiAgentsHookEndpoint` path in `userData` | Where the desktop keeps the endpoint |
 | `apps/emdash-desktop/src/main/gateway/desktop-workers.ts` | Passes that path to the TUI worker | Turns the persistence on for the desktop |
 | `apps/workspace-server/src/gateway/workspace-workers.ts` | Passes its existing endpoint file as `hookEndpointFilePath` | Follows the field's move; behaviour unchanged |
+
+## 127. Software factory C0-A: flags, job types, fleet, budgets, stub slices (`sf/c0-a`)
+
+Stage A contracts. Everything ships dark behind `MISSION_CONTROL_ENABLED` and `FACTORY_ENABLED`
+(both off). Only files inherited from Emdash are listed.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/package.json`, `packages/core/tsdown.config.ts`, `pnpm-lock.yaml` | `@ninebrains/brain-core` dependency; `./runtimes/factory/api` entry | `fleet.ts` reads job and landing states |
+| `packages/core/src/primitives/sqlite-store/node/brain-core-store.test.ts` | Moved here from brain-core | brain-core's `@emdash/core` devDependency would make the workspace graph circular |
+| `packages/core/src/runtimes/factory/api/` *(new)* | `deriveFleetGroup`, `fleetRowSchema`, escalation enums | Contracts §3.3 |
+| `src/core/primitives/app-identity/api/fork-flags.ts` | `MISSION_CONTROL_ENABLED`, `FACTORY_ENABLED` | Contracts §7; the Brain UI keeps `BRAIN_UI_ENABLED` |
+| `src/core/features/settings/contributions/{views.ts,settings-pages.ts}`, `browser/components/SettingsPage.tsx`, `browser/search/settings-search.ts`, `browser/factory/` | `factory` settings tab, registered only with `FACTORY_ENABLED` | Placeholder so V-04 needs no manifest edit |
+| `src/core/manifests/` (`browser-contributions`, `view-catalog`, `scope-catalog`, `command-catalog`, `settings-page-contributions`, `domain-contracts`, `controllers`) | Register the empty `intake`, `landing`, `mission-control`, `escalations` slices and the `landing` wire domain | Later lanes only edit their own slice |
