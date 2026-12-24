@@ -83,6 +83,7 @@ export function useMissionRows(): { rows: MissionRow[]; digest: DigestLine[] } {
       jobs,
       stalls: new Map(localSignals.stalls),
       escalations: new Map(localSignals.escalations),
+      loaded: jobViews.ready && board.ready,
     },
     memory,
     Date.now()

@@ -4,23 +4,15 @@ import { getTaskPrAssociationStore } from '@core/features/source-control/api/bro
 import { getTaskStore } from '@core/features/tasks/api/browser/task-state/task-selectors';
 import { TaskGitDiffStats } from '@core/features/tasks/contributions/browser/task-git-diff-stats';
 import { openExternal } from '@core/primitives/desktop-host/browser/host-client';
-import { getPrNumber, selectCurrentPr, type PullRequest } from '@core/services/pull-requests/api';
-import type { MissionRow } from './rows';
-
-const FAILED = new Set(['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED']);
-
-function ciOf(checks: PullRequest['checks']): 'red' | 'pending' | 'green' | null {
-  if (checks.length === 0) return null;
-  if (checks.some((check) => FAILED.has(check.conclusion ?? ''))) return 'red';
-  return checks.some((check) => check.conclusion === null) ? 'pending' : 'green';
-}
+import { getPrNumber, selectCurrentPr } from '@core/services/pull-requests/api';
+import { checksCi, type MissionRow } from './rows';
 
 /** The task's diff size and its PR with CI state. */
 export const RowChips = observer(function RowChips({ row }: { row: MissionRow }) {
   const task = row.taskId ? getTaskStore(row.projectId, row.taskId) : undefined;
   if (!task) return null;
   const pr = selectCurrentPr(getTaskPrAssociationStore(task).pullRequests);
-  const ci = pr ? ciOf(pr.checks) : null;
+  const ci = pr ? checksCi(pr.checks) : null;
   return (
     <>
       <TaskGitDiffStats task={task} />

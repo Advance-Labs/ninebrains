@@ -8,6 +8,7 @@ import {
   type FleetInput,
   type FleetSignals,
 } from '@emdash/core/runtimes/factory/api';
+import { computeCheckRunsSummary, type CheckRun } from '@core/features/github/api/browser/checks';
 import type { AgentStatus } from '@core/primitives/agents/api';
 
 export type MissionConversation = {
@@ -46,6 +47,8 @@ export type MissionInput = {
   stalls: ReadonlyMap<string, 'first' | 'second'>;
   /** Row id → pending ACP permissions (stages A and B). */
   escalations: ReadonlyMap<string, FleetInput['escalations']>;
+  /** False while jobs or lanes are still loading: `memory` is then neither read nor written. */
+  loaded: boolean;
 };
 
 export type MissionRow = {
@@ -155,15 +158,35 @@ function toRow(
   };
 }
 
+export function checksCi(checks: CheckRun[]): 'red' | 'pending' | 'green' | null {
+  if (checks.length === 0) return null;
+  const { failed, pending } = computeCheckRunsSummary(checks);
+  if (failed > 0) return 'red';
+  return pending > 0 ? 'pending' : 'green';
+}
+
+/** Lower wins a task's row: a blocker, then a ready PR, then an open job, then the rest. */
+function jobRank(job: MissionJob): number {
+  if (job.state === 'blocked' || job.state === 'failed') return 0;
+  if (job.landing?.state === 'needs_human') return 0;
+  if (job.landing?.state === 'ready') return 1;
+  return job.state === 'done' ? 3 : 2;
+}
+
 export function buildMissionRows(
   input: MissionInput,
   memory: RowMemory,
   now: number
 ): MissionRow[] {
+  // A row derived without its job would record the wrong group and reset its time in state.
+  const seen: RowMemory = input.loaded ? memory : new Map();
   const taskIds = new Set(input.tasks.map((task) => task.id));
   const jobsByTask = new Map<string, MissionJob>();
-  // Newest last, so it wins when a task holds more than one open job.
-  for (const job of [...input.jobs].sort((a, b) => a.updatedAt - b.updatedAt)) {
+  // Best last, so it wins when a task holds more than one job.
+  const byPriority = [...input.jobs].sort(
+    (a, b) => jobRank(b) - jobRank(a) || a.updatedAt - b.updatedAt
+  );
+  for (const job of byPriority) {
     if (job.taskId && !job.proposed) jobsByTask.set(job.taskId, job);
   }
 
@@ -173,22 +196,24 @@ export function buildMissionRows(
       task.conversations,
       jobsByTask.get(task.id),
       input,
-      memory,
+      seen,
       now
     )
   );
   for (const job of input.jobs) {
-    if (job.taskId && taskIds.has(job.taskId)) continue;
-    rows.push(
-      toRow(
-        { id: `job:${job.id}`, projectId: job.projectId, taskId: null, name: job.title },
-        [],
-        job,
-        input,
-        memory,
-        now
-      )
+    const onTask = job.taskId !== null && taskIds.has(job.taskId);
+    if (onTask && jobsByTask.get(job.taskId!) === job) continue;
+    const row = toRow(
+      { id: `job:${job.id}`, projectId: job.projectId, taskId: null, name: job.title },
+      [],
+      job,
+      input,
+      seen,
+      now
     );
+    // A task's other jobs get a row only while they still need someone.
+    if (onTask && row?.group !== 'needs_you' && row?.group !== 'ready_for_review') continue;
+    rows.push(row);
   }
   return rows.filter((row) => row !== null);
 }

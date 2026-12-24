@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { jobView } from '@core/features/brain/api/job-view';
 import {
   buildMissionRows,
+  checksCi,
   digestLines,
   groupRows,
   type MissionConversation,
@@ -45,7 +46,14 @@ const job = (over: Partial<MissionJob> = {}): MissionJob => ({
 
 const build = (input: Partial<MissionInput>, memory: RowMemory = new Map(), now = NOW) =>
   buildMissionRows(
-    { tasks: [], jobs: [], stalls: new Map(), escalations: new Map(), ...input },
+    {
+      tasks: [],
+      jobs: [],
+      stalls: new Map(),
+      escalations: new Map(),
+      loaded: true,
+      ...input,
+    },
     memory,
     now
   );
@@ -240,5 +248,57 @@ describe('mission control rows', () => {
       ['proposal', 'proposal', null],
       ['blocked', 'stuck', 'merge conflict'],
     ]);
+  });
+});
+
+describe('rows before the jobs have loaded', () => {
+  it('leaves time in state alone', () => {
+    const memory: RowMemory = new Map();
+    const tasks = [task('t1', conversation())];
+    const jobs = [job({ taskId: 't1', state: 'blocked' })];
+    const [first] = build({ tasks, jobs }, memory, NOW);
+    build({ tasks, loaded: false }, memory, NOW + 1);
+    const [again] = build({ tasks, jobs }, memory, NOW + 2);
+    expect(again!.since).toBe(first!.since);
+  });
+});
+
+describe('two jobs on one task', () => {
+  const tasks = [task('t1', conversation())];
+  const ready = job({
+    id: 'a',
+    taskId: 't1',
+    state: 'done',
+    updatedAt: 1,
+    landing: { state: 'ready', ci: 'green', tier: 'low', reason: null },
+  });
+  const running = job({ id: 'b', taskId: 't1', updatedAt: 2 });
+
+  it('keeps a ready PR on the task row after the lane claims the next job', () => {
+    const row = only({ tasks, jobs: [ready, running] });
+    expect([row.id, row.jobId, row.group]).toEqual(['t1', 'a', 'ready_for_review']);
+  });
+
+  it('gives a second job that needs attention its own row and digest line', () => {
+    const failed = job({ id: 'c', taskId: 't1', state: 'failed', reason: 'boom', updatedAt: 3 });
+    const jobs = [ready, failed, running];
+    const rows = build({ tasks, jobs });
+    expect(rows.map((row) => [row.id, row.group])).toEqual([
+      ['t1', 'needs_you'],
+      ['job:a', 'ready_for_review'],
+    ]);
+    expect(digestLines(rows, jobs).map((line) => line.id)).toEqual(['t1']);
+  });
+});
+
+describe('CI chip', () => {
+  const check = (conclusion: string | null, status = 'COMPLETED') =>
+    ({ name: 'ci', status, conclusion }) as Parameters<typeof checksCi>[0][number];
+
+  it('agrees with the pull request checks summary', () => {
+    expect(checksCi([])).toBeNull();
+    expect(checksCi([check('STARTUP_FAILURE')])).toBe('red');
+    expect(checksCi([check('CANCELLED')])).toBe('green');
+    expect(checksCi([check(null, 'IN_PROGRESS'), check('SUCCESS')])).toBe('pending');
   });
 });
