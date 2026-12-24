@@ -211,6 +211,10 @@ if ($DetachSeed) {
 }
 
 if ($Uninstall) {
+  # A snapshot still references the base disks after they are detached, so "--delete" would take them.
+  if ($null -ne $info -and @($info.Keys | Where-Object { $_ -like 'SnapshotName*' }).Count) {
+    throw "$vm has snapshots, and removing it would delete its disks. Delete the snapshots in VirtualBox (this merges them), then try again."
+  }
   $task = Get-StartTask
   if ($null -ne $task) {
     Invoke-Change "remove the task '$taskName'" { Unregister-ScheduledTask -InputObject $task -Confirm:$false }

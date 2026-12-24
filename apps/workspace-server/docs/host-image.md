@@ -15,7 +15,7 @@ powershell -ExecutionPolicy Bypass -File .\setup-vbox.ps1 -ImageDir C:\VMs\image
 |---|---|
 | `-MemoryMB`, `-CpuExecutionCap` | VM memory (default 10240) and CPU cap in percent (default 80) |
 | `-DetachSeed` | Run once the first boot has finished. Removes the VM's seed ISO |
-| `-Uninstall` | Removes the startup task and the VM. Keeps the disks and backups |
+| `-Uninstall` | Removes the startup task and the VM. Keeps the disks and backups. Refuses a VM that has snapshots: delete them in VirtualBox first |
 | `-DryRun` | Prints every change and makes none |
 
 - The VM gets one forward, `127.0.0.1:2228` to its SSH port. The installer stops if another VM

@@ -243,6 +243,14 @@ Describe 'setup-vbox.ps1' {
       )
       $script:Disk | Should -Exist
     }
+    It 'refuses a VM with snapshots before changing anything' {
+      # "--delete" would take the base disks a snapshot references.
+      $global:VBox.Machines['nb-host'] += 'SnapshotName="before upgrade"'
+      { Invoke-Setup @{ Uninstall = $true } } | Should -Throw '*snapshot*'
+      Get-Changes | Should -BeNullOrEmpty
+      Should -Invoke Unregister-ScheduledTask -Times 0
+      $script:Disk | Should -Exist
+    }
     It 'never powers a running VM off hard' {
       $global:VBox.Machines['nb-host'] = @('VMState="running"')
       { Invoke-Setup @{ Uninstall = $true; ShutdownTimeoutSec = 0 } } | Should -Throw '*still running*'
