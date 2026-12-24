@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
+import type { Brain, Job } from '@ninebrains/brain-core';
 import type {
   ExecRunResult,
   ExecRunSpec,
@@ -9,7 +10,6 @@ import type {
 import type { JobWorktreeProvisioner } from '@core/features/landing/api';
 import type { PackLaunch } from '@core/features/packs/api/launch';
 import type { LaunchRouting } from '@core/features/routing/api/node/launch-env';
-import type { Brain, Job } from '@ninebrains/brain-core';
 import { MAX_WALL_CLOCK_MINUTES_PER_JOB } from '../api/factory-budgets';
 import { watchSleep } from '../api/sleep-watch';
 import type { DispatchLane } from './dispatcher';
@@ -347,8 +347,9 @@ export class FactoryRunner {
       current = brain.getJob(APP_IDENTITY, job.id);
       // The gates send a failed attempt back to `running`; nothing else would pick it up.
     } while (current.state === 'running' && !signal.aborted);
-    // STOP between the gates and the next run: give the job back with its attempts.
-    if (current.state === 'running' && !this.quitting) {
+    // STOP while the gates run or before the next run: give the job back with its attempts.
+    // A gate verdict that lands later finds it no longer verifying and is dropped.
+    if ((current.state === 'running' || current.state === 'verifying') && !this.quitting) {
       brain.requeueFactoryJob(APP_IDENTITY, job.id, 'interrupted');
     }
   }

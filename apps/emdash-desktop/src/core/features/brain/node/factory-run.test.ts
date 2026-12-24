@@ -1,11 +1,11 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ExecRunResult, ExecRunSpec } from '@core/features/exec-runs/api/node/types';
-import type { JobWorktreeProvisioner } from '@core/features/landing/api';
 import { err, ok } from '@emdash/shared';
 import { Brain, InMemoryBrainStore } from '@ninebrains/brain-core';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ExecRunResult, ExecRunSpec } from '@core/features/exec-runs/api/node/types';
+import type { JobWorktreeProvisioner } from '@core/features/landing/api';
 import { APP_IDENTITY, Dispatcher, type DispatchLane } from './dispatcher';
 import { FactoryRunner } from './unattended';
 
@@ -205,6 +205,21 @@ describe('factory runs', () => {
     f.brain.recordGateResult(APP_IDENTITY, f.job.id, { pass: true });
     await done;
     expect(f.get().state).toBe('done');
+  });
+
+  it('gives a job back when STOP lands while the gates run, and ignores their verdict', async () => {
+    const f = setup();
+    const done = f.runner.run(lane, f.job);
+    await started(f);
+    const me = { role: 'lane', laneId: 'lane-A', projectId: 'p1' } as const;
+    f.brain.completeJob(me, f.job.id, { summary: 's' });
+    f.runs[0]!.end(result(true, 'completed'));
+    await vi.advanceTimersByTimeAsync(0);
+    f.runner.stop();
+    await done;
+    expect(f.get()).toMatchObject({ state: 'ready', requeueReason: 'interrupted', attempts: 0 });
+    expect(() => f.brain.recordGateResult(APP_IDENTITY, f.job.id, { pass: false })).toThrow();
+    expect(f.get()).toMatchObject({ state: 'ready', attempts: 0 });
   });
 
   it('reaps the worktree once the pull request has landed', () => {

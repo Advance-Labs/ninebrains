@@ -172,6 +172,34 @@ describe('workspace registry deleteWorktree', () => {
     await expect(fs.stat(path.join(root, 'planted-log'))).rejects.toThrow();
   });
 
+  it('never copies preserved files into a factory worktree', async () => {
+    const repoPath = await makeRepo(root, 'repo');
+    await fs.writeFile(path.join(repoPath, '.gitignore'), '.env\n');
+    git(repoPath, 'add', '.gitignore');
+    git(repoPath, 'commit', '-m', 'ignore env');
+    await fs.writeFile(path.join(repoPath, '.env'), 'SECRET=1\n');
+    await wire.client.createWorkspace({ workspaceId: 'ws-repo', path: repoPath });
+    await wire.client.patchPersonalProjectConfig({
+      workspaceId: 'ws-repo',
+      patch: { preservePatterns: ['.env'] },
+    });
+
+    const created = await wire.client.createWorktree({
+      workspaceId: 'wt-job',
+      repositoryId: 'ws-repo',
+      branch: 'factory/job-1',
+      baseRef: 'main',
+      path: path.join(root, 'job'),
+      preservePatterns: ['.env'],
+    });
+    if (!created.success) throw new Error(JSON.stringify(created.error));
+
+    // No copy step and no recorded patterns: nothing will copy the file later either.
+    const steps = created.data.runtime?.lifecycle ?? [];
+    expect(steps.map((step) => step.id)).not.toContain('copy-artifacts');
+    await expect(fs.stat(path.join(created.data.path, '.env'))).rejects.toThrow();
+  });
+
   it('deleteBranch decides whether the branch goes with its worktree', async () => {
     const repoPath = await makeRepo(root, 'repo');
     await wire.client.createWorkspace({ workspaceId: 'ws-repo', path: repoPath });

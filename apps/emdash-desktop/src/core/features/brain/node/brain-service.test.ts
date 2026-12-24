@@ -1,11 +1,11 @@
 import { existsSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { LaneConfig } from '@core/features/lanes/api';
 import { ok } from '@emdash/shared';
 import { peek } from '@emdash/wire/state';
 import { Brain, InMemoryBrainStore } from '@ninebrains/brain-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { LaneConfig } from '@core/features/lanes/api';
 import { BrainService, type BrainLaneInfo, type BrainServiceDeps } from './brain-service';
 import { APP_IDENTITY } from './dispatcher';
 import { startBrainEndpoint } from './endpoint';

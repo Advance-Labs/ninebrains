@@ -1,5 +1,3 @@
-import { realpath } from 'node:fs/promises';
-import { basename, isAbsolute, join, relative, sep } from 'node:path';
 /**
  * The gate runner (plan 4.1, SEAMS §3.11).
  *
@@ -17,8 +15,8 @@ import { basename, isAbsolute, join, relative, sep } from 'node:path';
  * - the Brain's `recordGateResult` takes the attempt as a compare-and-set, so a
  *   replayed or duplicate verdict can never count an attempt twice.
  */
-import { watchSleep } from '@core/features/brain/api/sleep-watch';
-import { createRedactor, type Redactor } from '@core/features/exec-runs/api/node/redact';
+import { realpath } from 'node:fs/promises';
+import { basename, isAbsolute, join, relative, sep } from 'node:path';
 import {
   rigorToGates,
   decideSelfHeal,
@@ -40,6 +38,8 @@ import {
   type Identity,
   type Job,
 } from '@ninebrains/brain-core';
+import { watchSleep } from '@core/features/brain/api/sleep-watch';
+import { createRedactor, type Redactor } from '@core/features/exec-runs/api/node/redact';
 import type { AttemptVerdict } from '../../api/verification';
 import {
   MANIFEST_FILE,

@@ -1223,7 +1223,11 @@ export class WorkspaceRegistryRuntime {
     // The legacy request field remains wire-compatible but is no longer a config layer.
     await this.bootConfigHydration;
     const sourceConfig = await this.resolveProjectConfigFor(input.repositoryId);
-    const preservePatterns = [...(sourceConfig?.resolved.preservePatterns.value ?? [])];
+    // Ninebrains: an unattended agent reads its factory worktree and its branch gets pushed, so no
+    // preserved file (`.env` and friends) is ever copied into one.
+    const preservePatterns = input.branch.startsWith('factory/')
+      ? []
+      : [...(sourceConfig?.resolved.preservePatterns.value ?? [])];
     const lifecycle = buildCreationLifecycle({ ...input, preservePatterns }, result, stages, now);
 
     if (result.status === 'failed') {

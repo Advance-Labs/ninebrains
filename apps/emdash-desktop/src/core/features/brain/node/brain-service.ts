@@ -1,13 +1,4 @@
 import { existsSync } from 'node:fs';
-import type {
-  ExecRunResult,
-  ExecRunSpec,
-  RunBudgets,
-} from '@core/features/exec-runs/api/node/types';
-import type { JobWorktreeProvisioner } from '@core/features/landing/api';
-import type { LaneConfig, LaneRunMode } from '@core/features/lanes/api';
-import type { PackLaunch } from '@core/features/packs/api/launch';
-import type { LaunchRouting } from '@core/features/routing/api/node/launch-env';
 import { err, ok, type Result } from '@emdash/shared';
 import {
   CycleError,
@@ -19,6 +10,15 @@ import {
   type GateKind,
   type Identity,
 } from '@ninebrains/brain-core';
+import type {
+  ExecRunResult,
+  ExecRunSpec,
+  RunBudgets,
+} from '@core/features/exec-runs/api/node/types';
+import type { JobWorktreeProvisioner } from '@core/features/landing/api';
+import type { LaneConfig, LaneRunMode } from '@core/features/lanes/api';
+import type { PackLaunch } from '@core/features/packs/api/launch';
+import type { LaunchRouting } from '@core/features/routing/api/node/launch-env';
 import type { BrainAddress, BrainDispatcherView, BrainError } from '../api';
 import { pastePrompt, type LaneAgentState } from './attended';
 import { BrainSessions, type BrainSessionPorts } from './brain-sessions';

@@ -1954,3 +1954,9 @@ through the existing lanes `LaneTasksPort`. Everything is dark without `FACTORY_
   the lifecycle scripts and `shellSetup` for worktrees created on a `factory/` branch, so a job's
   files are never run outside its sandbox.
   `node/api/delete-worktree.contract.test.ts` covers it.
+
+## 136. Software factory K-01: STOP during verification, preserved files (`sf/k-01`)
+
+- `packages/core/src/runtimes/workspace-registry/node/runtime.ts`: `finalizeWorktreeCreation` forces
+  `preservePatterns` to `[]` for `factory/` branches, so no `.env` or other preserved file is copied
+  into a factory worktree. `node/api/delete-worktree.contract.test.ts` covers it.
