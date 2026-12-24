@@ -5,6 +5,7 @@ import {
   ForbiddenError,
   IllegalTransitionError,
   InvalidInputError,
+  mergedUnchanged,
   NotFoundError,
   type Brain,
   type GateKind,
@@ -468,6 +469,16 @@ export class BrainService {
     }
     this.dispatcher.schedule();
     return ok(undefined);
+  }
+
+  /** Ninebrains: factory PRs opened, and how many were merged exactly as pushed (V-04). */
+  factoryStats() {
+    return attempt(this.deps.onError, () => {
+      const opened = this.brain
+        .listJobs(APP_IDENTITY, { includeArchived: true })
+        .flatMap((job) => (job.landing && job.landing.prNumber !== null ? [job.landing] : []));
+      return { opened: opened.length, mergedUnchanged: opened.filter(mergedUnchanged).length };
+    });
   }
 
   /** Persists the mode with the lane first, so a restart keeps it (the dispatcher mirrors it). */

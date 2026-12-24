@@ -46,6 +46,13 @@ export const brainAddressSchema = z.object({
 });
 export type BrainAddress = z.infer<typeof brainAddressSchema>;
 
+/** Ninebrains: factory PRs over all time, archived jobs included (V-04). */
+export const factoryStatsSchema = z.object({
+  opened: z.number().int(),
+  mergedUnchanged: z.number().int(),
+});
+export type FactoryStats = z.infer<typeof factoryStatsSchema>;
+
 export const brainJobViewSchema = z.object({
   id: z.string(),
   projectId: z.string(),

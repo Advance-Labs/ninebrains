@@ -6,6 +6,7 @@ import { FactoryPauseBanner } from './factory-pause-banner';
 import { MissionControlList } from './mission-control-list';
 import { PermissionList } from './permission-list';
 import type { MissionRow } from './rows';
+import { StatsPopover } from './stats-popover';
 import { UntrustedText } from './untrusted-text';
 
 const resolvePermission = vi.hoisted(() => vi.fn(async () => ({ success: true })));
@@ -68,6 +69,12 @@ describe('mission control', () => {
     ]);
     await act(async () => button('Resume')!.click());
     expect(onResume).toHaveBeenCalledOnce();
+  });
+
+  it('shows merged unchanged over opened in the Stats popover', async () => {
+    await render(<StatsPopover load={async () => ({ opened: 4, mergedUnchanged: 3 })} />);
+    await act(async () => button('Stats')!.click());
+    await vi.waitFor(() => expect(document.body.textContent).toContain('3 / 4'));
   });
 
   it('collapses Done to its count and shows a row per session', async () => {

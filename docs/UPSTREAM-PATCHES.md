@@ -2028,3 +2028,13 @@ All of it is off unless `FACTORY_ENABLED` is on; the `intake` wire domain then a
 | `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Builds intake; `resolveProjectRepositoryUrls` is lifted out of the pull-requests registration so both use it. |
 | `apps/emdash-desktop/src/main/bootstrap/boot/wiring.ts` | Passes `intake` to the controllers. |
 | `apps/emdash-desktop/src/core/manifests/node/controllers.ts`, `shared/domain-contracts.ts` | Registers the `intake` domain. |
+
+## 142. Software factory V-04: Settings → Factory and Stats (`sf/v-04`)
+
+Settings → Factory saves intake through J-03's presence-checked `intake` domain and the caps through
+the app settings; Mission Control gets a Stats popover. Both show only with `FACTORY_ENABLED`. New
+files and Ninebrains-only slices (brain, intake, mission-control) are not listed.
+
+| File (under `apps/emdash-desktop/`) | Change | Why |
+|---|---|---|
+| `src/core/features/settings/browser/search/settings-search.ts` | Better description and keywords on the Factory entry | Search finds repositories and maintainers |
