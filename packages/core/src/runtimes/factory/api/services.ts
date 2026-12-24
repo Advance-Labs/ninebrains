@@ -132,6 +132,7 @@ export interface DraftService {
 export interface HostConfig {
   stateDir: string;
   triageSocketPath?: string;
+  auditLogPath?: string;
   gatewayListen?: string;
   gatewayHost?: string;
   rpId?: string;

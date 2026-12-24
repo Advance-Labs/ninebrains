@@ -2094,3 +2094,9 @@ changed:
   one case for that flag.
 - `packages/core/package.json`, `packages/core/tsdown.config.ts`: the `runtimes/factory/node` and
   `runtimes/factory/testing` entry points.
+
+## 148. Software factory E-01: audit log path (`sf/e-01`)
+
+- `apps/workspace-server/src/config.ts`: `EMDASH_WS_AUDIT_LOG_PATH`, one more factory key. The host
+  image points it at its append-only file, so the factory cannot rewrite its own audit log.
+- `apps/workspace-server/src/config.test.ts`: the case for that key.
