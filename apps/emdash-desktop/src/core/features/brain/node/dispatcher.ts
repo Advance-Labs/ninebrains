@@ -36,6 +36,8 @@ export interface DispatcherPorts {
   paste(lane: DispatchLane, prompt: string): Promise<PasteOutcome>;
   /** Unattended: run the job with `claude -p`. Resolves when the run has ended. */
   runUnattended(lane: DispatchLane, job: Job): Promise<void>;
+  /** Factory jobs (K-01) run unattended in their own worktree; the lane is only their slot. */
+  isFactory?(job: Job): boolean;
   onError(context: string, error: unknown): void;
   onChange?(): void;
 }
@@ -201,7 +203,7 @@ export class Dispatcher {
   }
 
   private async apply(lane: DispatchLane, job: Job): Promise<DispatchRecord> {
-    const mode = this.modeOf(lane.laneId);
+    const mode = this.ports.isFactory?.(job) ? 'unattended' : this.modeOf(lane.laneId);
     const record = { jobId: job.id, laneId: lane.laneId, mode };
     this.inFlight.add(lane.laneId);
     if (mode === 'unattended') {

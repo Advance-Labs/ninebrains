@@ -234,3 +234,26 @@ describe('SEC-20 a tests-gate sandbox refusal is a non-retryable failure', () =>
     expect(f.job(job.id).reason).toContain('No test command is set');
   });
 });
+
+describe('factory jobs (K-01)', () => {
+  it('run at rigor 7/6 whatever the project says, so the reviewer gate runs', async () => {
+    const reviewer = scriptedGate('reviewer', [true]);
+    const tests = scriptedGate('tests', [true]);
+    const security = scriptedGate('security-review', [true]);
+    const f = await setup({ gates: [tests, reviewer, security] });
+    const job = f.createJob(null, 'from an issue', {
+      repo: 'o/r',
+      source: {
+        kind: 'manual',
+        externalId: 'o/r#1',
+        url: null,
+        trusted: false,
+        trustedLabelAt: null,
+        trustedContentHash: null,
+      },
+    });
+    await f.runner.verifyJob(job.id);
+    expect(reviewer.calls).toBe(1);
+    expect(security.calls).toBe(1);
+  });
+});

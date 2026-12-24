@@ -18,6 +18,7 @@
 import { realpath } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, sep } from 'node:path';
 import {
+  rigorToGates,
   decideSelfHeal,
   runGates,
   SCREENSHOT_PRECONDITION_METRIC,
@@ -136,6 +137,8 @@ async function assertOutsideWorktree(root: string, worktreePath: string): Promis
   }
 }
 
+const FACTORY_RIGOR = { testing: 7, security: 6 };
+
 export class GateRunnerService {
   private readonly inflight = new Map<string, Promise<GateRunOutcome>>();
   private readonly controllers = new Set<AbortController>();
@@ -232,7 +235,9 @@ export class GateRunnerService {
       job.hints.kind ?? 'work',
       job.gateSpec
     );
-    const gateIds = effectiveGateIds(floor, job.gateSpec);
+    // K-01: a factory job (one with a source) never verifies below testing 7 / security 6.
+    const factory = job.source ? rigorToGates(FACTORY_RIGOR, gateJob.kind) : [];
+    const gateIds = effectiveGateIds([...new Set([...floor, ...factory])], job.gateSpec);
     const options = { timeoutMs: this.deps.gateTimeoutMs, concurrency: this.deps.concurrency };
     let evidence: EvidenceStore | undefined;
     let report: GateRunReport;

@@ -1942,3 +1942,8 @@ inherited from Emdash is listed.
 | File | Change | Why |
 |---|---|---|
 | `CONTRIBUTING.md` | Gate slot paragraph rewritten; new "Gated commands" section | Documents the shared slots, the config file, the 90-minute cap and how to point the `~/.claude` hook at `gated.mjs` |
+
+## 134. Software factory K-01: job worktrees and unattended factory runs (`sf/k-01`)
+
+No file inherited from Emdash is edited. The job worktrees reach upstream's Task service only
+through the existing lanes `LaneTasksPort`. Everything is dark without `FACTORY_ENABLED`.
