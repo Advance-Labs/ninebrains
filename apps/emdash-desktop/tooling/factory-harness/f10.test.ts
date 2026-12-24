@@ -1,6 +1,11 @@
 /**
  * F10, stage A: attended Claude TUI sessions that block, fail, finish, flap, block while focused
  * and sleep. The stage C part (the answerless phone notice) belongs to I-C.
+ *
+ * F10 has NOT passed. Two gaps belong to other lanes:
+ * - An elicitation dialog is read as `idle_prompt` (provider plugin), pinned below as it is today.
+ * - The product renderer never fills Mission Control's `localSignals` from the escalations live
+ *   model, so stall rows here rest on the harness's own mapping (see `desktop.ts`).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startDesktop, type Desktop } from './desktop';
@@ -52,10 +57,9 @@ describe.skipIf(process.platform === 'win32')('F10 attended sessions', () => {
     expect(desktop.delivered.map((n) => n.sound)).toEqual(['needs_attention', 'needs_attention']);
   });
 
-  // Ninebrains: known failure, a follow-up for the provider owner. `parseClaudeNotification`
-  // ignores `notification_type` and reads an elicitation dialog as `idle_prompt`, so it lands in
-  // Ready for review as "your turn" and notifies nobody. Drop `.fails` with the fix.
-  it.fails('puts an elicitation dialog in Needs you with one notification', async () => {
+  // Ninebrains: known defect, a follow-up for the provider owner. `parseClaudeNotification`
+  // ignores `notification_type`. F10 wants `needs_you` and one notification: assert that with the fix.
+  it('KNOWN DEFECT: shows an elicitation dialog as "your turn" and notifies nobody', async () => {
     desktop = await startDesktop();
     const session = await desktop.startSession('elicitation');
     await session.prompt();
@@ -64,8 +68,11 @@ describe.skipIf(process.platform === 'win32')('F10 attended sessions', () => {
     await desktop.status(session, 'awaiting-input');
     await desktop.run(1);
 
-    expect(desktop.row('elicitation').group).toBe('needs_you');
-    expect(needsYou()).toHaveLength(1);
+    expect(desktop.row('elicitation')).toMatchObject({
+      group: 'ready_for_review',
+      activity: 'your turn',
+    });
+    expect(needsYou()).toEqual([]);
   });
 
   it.each([true, false])(

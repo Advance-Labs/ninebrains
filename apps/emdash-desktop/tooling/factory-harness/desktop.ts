@@ -3,6 +3,11 @@
  * to the Mission Control rows and the OS notification: the TUI agents runtime and its hook server,
  * the status bridge and service, the app database, the notification service and E-05's local
  * signals. The renderer is `buildMissionRows` over a mirror of the conversation events.
+ *
+ * Not real: `rows()` hands E-05's signals to `buildMissionRows` itself. The product has no
+ * subscription from `escalationsContract.localSignals` to the renderer's `localSignals` maps, so
+ * stall state in these rows does not show that the app's rows have it. Once V-01 or E-05 adds
+ * that function, drive it here over the wire contract and delete the mapping.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
