@@ -1951,3 +1951,17 @@ not listed.
 | `src/core/primitives/app-identity/api/app-identity.ts` | `profiling` variant | Own name and profile |
 | `src/core/features/gates/node/capabilities/tests-sandbox.ts`, `.test.ts` | Seatbelt denies signals outside the sandbox and the app's mach services | A tests command could signal the app |
 | `agents/workflows/flows.md` (repo root) | Profiling and fuse-smoke commands, and a note on the fused inspector | Maintainers need another way to profile main |
+
+## 134. Software factory J-03: GitHub issue intake (`sf/j-03`)
+
+All of it is off unless `FACTORY_ENABLED` is on; the `intake` wire domain then answers
+`unavailable`. New files (the plugin's `impl/github/intake.ts`, the intake slice,
+`factory-issue-reader.ts`, `create-intake.ts`) are not listed.
+
+| File | Change |
+|---|---|
+| `packages/plugins/src/issues/capabilities/issues.ts`, `types.ts`, `index.ts` | Optional reads: issues by label, one issue's label and edit history, a user's permission, repo admins. |
+| `packages/plugins/src/issues/impl/github/index.ts` | Registers those reads. |
+| `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Builds intake; `resolveProjectRepositoryUrls` is lifted out of the pull-requests registration so both use it. |
+| `apps/emdash-desktop/src/main/bootstrap/boot/wiring.ts` | Passes `intake` to the controllers. |
+| `apps/emdash-desktop/src/core/manifests/node/controllers.ts`, `shared/domain-contracts.ts` | Registers the `intake` domain. |
