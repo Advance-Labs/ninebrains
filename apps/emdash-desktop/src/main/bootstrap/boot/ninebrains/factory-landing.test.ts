@@ -196,7 +196,7 @@ async function setup(options: Options = {}) {
           kind: 'manual',
           externalId: 'o/r#1',
           url: 'https://github.com/o/r/issues/1',
-          trusted: false,
+          trusted: true,
           trustedLabelAt: null,
           trustedContentHash: null,
         },

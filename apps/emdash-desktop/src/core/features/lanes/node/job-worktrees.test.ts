@@ -76,7 +76,7 @@ function setup(options: { provider?: 'claude' | 'codex'; freeGb?: number; baseRe
         kind: 'manual',
         externalId,
         url: null,
-        trusted: false,
+        trusted: true,
         trustedLabelAt: null,
         trustedContentHash: null,
       },

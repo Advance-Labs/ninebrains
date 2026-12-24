@@ -50,7 +50,7 @@ function setup() {
       kind: 'manual',
       externalId: 'o/r#1',
       url: null,
-      trusted: false,
+      trusted: true,
       trustedLabelAt: null,
       trustedContentHash: null,
     },

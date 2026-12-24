@@ -36,11 +36,7 @@ export interface UnattendedDeps {
   /** The lane's model route; a profile's key is decrypted for this one run. */
   routing?(lane: DispatchLane): Promise<LaunchRouting>;
   /** Told what every finished run cost. */
-  onResult?(
-    jobId: string,
-    profileId: string | undefined,
-    result: ExecRunResult
-  ): Promise<void>;
+  onResult?(jobId: string, profileId: string | undefined, result: ExecRunResult): Promise<void>;
   /** Default: `buildJobPrompt`. */
   prompt?(job: Job): string;
   /** A run that ended without reporting: true requeues it as `interrupted` instead of failing. */

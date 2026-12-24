@@ -10,7 +10,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mergedUnchanged, type JobLanding } from '@ninebrains/brain-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BRAIN, createGateFixture, LANE } from '@core/features/gates/node/runner/test-fixtures';
+import {
+  BRAIN,
+  createGateFixture,
+  LANE,
+  LANE_ID,
+} from '@core/features/gates/node/runner/test-fixtures';
 import { createLandingSync, type PullRequestReads } from '@core/features/landing/node/landing-sync';
 import type { PullRequest, PullRequestCheck } from '@core/services/pull-requests/api';
 
@@ -69,7 +74,7 @@ async function setup() {
       kind: 'manual',
       externalId: 'o/r#1',
       url: null,
-      trusted: false,
+      trusted: true,
       trustedLabelAt: null,
       trustedContentHash: null,
     },
@@ -286,7 +291,7 @@ type Setup = Awaited<ReturnType<typeof setup>>;
 
 /** The gates' re-run after a requeue, ending in the same push. */
 function redo(f: Setup) {
-  f.fixture.brain.claimJob(LANE, f.job.id, { start: true });
+  assign(f);
   f.fixture.brain.completeJob(LANE, f.job.id, { summary: 'again' });
   f.pass();
 }
@@ -526,7 +531,14 @@ describe('K-03 landing state', () => {
 /** A done job whose gates could not verify it. */
 function redoUnverified(f: Setup) {
   f.fixture.brain.requeueFactoryJob(BRAIN, f.job.id, 'regate');
-  f.fixture.brain.claimJob(LANE, f.job.id, { start: true });
+  assign(f);
   f.fixture.brain.completeJob(LANE, f.job.id, { summary: 'again' });
   f.fixture.brain.recordGateResult(BRAIN, f.job.id, { pass: true, status: 'unverified' });
+}
+
+/** A factory job is never claimed: the app assigns it (J-02). */
+function assign(f: Setup) {
+  const { brain } = f.fixture;
+  brain.assignJob(BRAIN, f.job.id, LANE_ID);
+  brain.startRun(BRAIN, { jobId: f.job.id, laneId: LANE_ID, mode: 'unattended' });
 }
