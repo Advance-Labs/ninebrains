@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { handlePush, respond } from './handlers';
 
 function deps(deviceToken: string | null = 'token-1') {
@@ -60,6 +60,8 @@ describe('push', () => {
 });
 
 describe('app shell', () => {
+  afterEach(() => void vi.useRealTimers());
+
   const shell = new Response('shell');
   const cache = {
     match: async (key: Request | string) => (key === '/index.html' ? shell.clone() : undefined),
@@ -80,8 +82,37 @@ describe('app shell', () => {
     expect(await (await respond(request('cors'), cache, up)).text()).toBe('fresh');
   });
 
+  it('serves the cached shell after 3 s when the host never answers', async () => {
+    vi.useFakeTimers();
+    const silent = () => new Promise<Response>(() => {});
+    const settled = vi.fn((response: Response) => response.text());
+    const text = respond(request('navigate'), cache, silent).then(settled);
+    await vi.advanceTimersByTimeAsync(2_900);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(settled).toHaveBeenCalled();
+    expect(await text).toBe('shell');
+  });
+
+  it('keeps waiting for a slow host when nothing is cached', async () => {
+    vi.useFakeTimers();
+    const slow = () =>
+      new Promise<Response>((resolve) => setTimeout(() => resolve(new Response('late')), 10_000));
+    const text = respond(request('cors'), cache, slow).then((response) => response.text());
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await text).toBe('late');
+  });
+
+  it('serves a cached hashed asset without asking the network', async () => {
+    const fetch = vi.fn(async () => new Response('fresh'));
+    const assets = { match: async () => new Response('cached') };
+    const asset = request('cors', 'https://h.test/assets/app-1a2b.js');
+    expect(await (await respond(asset, assets, fetch)).text()).toBe('cached');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('serves a cached asset when the host answers with an error', async () => {
-    const asset = 'https://h.test/assets/app.js';
+    const asset = 'https://h.test/icons/icon-192.png';
     const assets = { match: async () => new Response('cached') };
     const bad = async () => new Response('', { status: 502 });
     expect(await (await respond(request('cors', asset), assets, bad)).text()).toBe('cached');

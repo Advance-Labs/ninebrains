@@ -35,24 +35,32 @@ export async function handlePush(payload: unknown, deps: PushDeps): Promise<void
   });
 }
 
+/** A dead host on a live tailnet never answers, and the browser waits about a minute for it. */
+const NETWORK_TIMEOUT_MS = 3000;
+
 /**
- * The network first, so a new build is picked up. When it fails or answers with an error (a 502
- * while the factory service is down), the cache: the shell for a navigation, so the offline banner
- * renders, and the hashed asset itself otherwise.
+ * The network first, so a new build is picked up. When it fails, answers with an error (a 502 while
+ * the factory service is down) or takes too long, the cache: the shell for a navigation, so the
+ * offline banner renders, and the file itself otherwise. A cached `/assets/*` file is named by its
+ * content hash, so it needs no network at all.
  */
 export async function respond(
   request: Request,
   cache: { match(key: Request | string): Promise<Response | undefined> },
   fetch: (request: Request) => Promise<Response>
 ): Promise<Response> {
-  const fallback = request.mode === 'navigate' ? '/index.html' : request;
-  try {
-    const response = await fetch(request);
-    if (response.ok) return response;
-    return (await cache.match(fallback)) ?? response;
-  } catch (error) {
-    const cached = await cache.match(fallback);
-    if (cached) return cached;
-    throw error;
-  }
+  const navigation = request.mode === 'navigate';
+  const cached = await cache.match(navigation ? '/index.html' : request);
+  if (!cached) return fetch(request);
+  if (!navigation && new URL(request.url).pathname.startsWith('/assets/')) return cached;
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<Response>((resolve) => {
+    timer = setTimeout(() => resolve(cached), NETWORK_TIMEOUT_MS);
+  });
+  const network = fetch(request).then(
+    (response) => (response.ok ? response : cached),
+    () => cached
+  );
+  return Promise.race([network, timeout]).finally(() => clearTimeout(timer));
 }
