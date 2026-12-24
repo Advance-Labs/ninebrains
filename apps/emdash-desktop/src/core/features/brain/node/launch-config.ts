@@ -2,6 +2,12 @@ import { join } from 'node:path';
 import { formatCommandLine } from '@emdash/core/primitives/exec/api';
 import { brainHandshakePath, type BrainGrant } from '@ninebrains/brain-core';
 import { assertSafeArgv } from '@core/features/exec-runs/api/node/argv-guard';
+import {
+  ATTENDED_EGRESS_ALLOWED,
+  ATTENDED_EGRESS_DENIED,
+  blankBroadGitHubTokens,
+  isNinebrainsRepo,
+} from '@core/features/exec-runs/api/node/factory-credentials';
 import { resolveLaneGitPaths } from '@core/features/exec-runs/api/node/lane-git-paths';
 import {
   assertSafeSettings,
@@ -16,6 +22,7 @@ import {
   type LaunchRouting,
 } from '@core/features/routing/api/node/launch-env';
 import { managedGatewaySettings } from '@core/features/routing/api/node/managed-settings';
+import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import type { BrainEndpoint } from './endpoint';
 import { buildLaneStatusHooks } from './hook-settings';
 import { launchDir, ninebrainsDataDir, writePrivateFileSync } from './lane-files';
@@ -186,6 +193,14 @@ export function buildLaneLaunch(
       siblingWorktrees: target.siblingWorktrees,
       claudeConfigDir: deps.claudeConfigDir,
       git: resolveLaneGitPaths(target.worktree),
+      // H-05: safeStorage blobs live in userData; no GitHub API from an attended lane.
+      ...(FACTORY_ENABLED
+        ? {
+            userDataDir: deps.userDataDir,
+            egressAllowedDomains: ATTENDED_EGRESS_ALLOWED,
+            egressDeniedDomains: ATTENDED_EGRESS_DENIED,
+          }
+        : {}),
     });
     assertSafeSettings(sandbox);
     // SEC-41: managed settings outrank our `--settings`, so a gateway there is refused.
@@ -199,7 +214,19 @@ export function buildLaneLaunch(
     // The route's `env` block outranks the user's own settings files (spike §13 Q2). No key.
     writePrivateFileSync(
       settingsPath,
-      JSON.stringify({ ...sandbox, hooks: buildLaneStatusHooks(), env: route.settingsEnv }, null, 2)
+      JSON.stringify(
+        {
+          ...sandbox,
+          hooks: buildLaneStatusHooks(),
+          env: route.settingsEnv,
+          // H-05: `--strict-mcp-config` alone does not stop claude.ai connectors (spike A9).
+          ...(FACTORY_ENABLED && isNinebrainsRepo(target.worktree)
+            ? { disableClaudeAiConnectors: true }
+            : {}),
+        },
+        null,
+        2
+      )
     );
     extraArgs = [
       `--mcp-config=${mcpConfigPath}`,
@@ -231,7 +258,15 @@ export function buildLaneLaunch(
     argv,
     envKind: 'layered',
   });
-  return { extraArgs, providerVars: route.env, mcpConfigPath, settingsPath };
+  const providerVars = FACTORY_ENABLED
+    ? {
+        ...route.env,
+        ...blankBroadGitHubTokens({ ...process.env, ...route.env }),
+        // The lane's ssh reads no key, so it gets no agent holding them either.
+        SSH_AUTH_SOCK: '',
+      }
+    : route.env;
+  return { extraArgs, providerVars, mcpConfigPath, settingsPath };
 }
 
 const toml = (value: string) => JSON.stringify(value);

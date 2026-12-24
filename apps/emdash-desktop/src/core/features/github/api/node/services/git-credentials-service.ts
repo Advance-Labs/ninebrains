@@ -6,6 +6,7 @@ import { isLocalHostRef, type HostRef } from '@emdash/core/primitives/host/api';
 import type { GitOperationCredentials } from '@emdash/core/runtimes/git/api';
 import type { Logger } from '@emdash/shared/logger';
 import type { ProjectGitHubAccountResolver } from '@core/features/github/api/node/services/project-github-account-resolver';
+import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import type { GitHubAccountSummary } from '@core/primitives/github/api';
 import {
   resolveAccountForHost,
@@ -55,6 +56,8 @@ export type GitCredentialsService = {
   resolveSessionSpec(params: {
     projectId: string;
     host: HostRef;
+    /** Ninebrains: an agent's session, which gets the project's account or nothing (H-05). */
+    agent?: boolean;
   }): Promise<GitCredentialsSessionSpec | undefined>;
   /** Operation-scoped credentials for emdash's own git ops in a project. */
   mintOperationCredentials(params: {
@@ -107,14 +110,17 @@ export function createGitCredentialsService(
   };
 
   return {
-    async resolveSessionSpec({ projectId, host }) {
+    async resolveSessionSpec({ projectId, host, agent }) {
       const setting = await deps.getAgentGitCredentialsSetting(projectId);
+      // Ninebrains: "system" or no account would hand an agent whatever the desktop user holds.
+      const strict = FACTORY_ENABLED && agent === true && isLocalHostRef(host);
+      if (strict && setting === 'system') return { mode: 'none' };
       if (setting === 'none') return { mode: 'none' };
       if (setting === 'system') return { mode: 'system' };
       if (!isLocalHostRef(host)) return undefined;
 
       const account = await resolveEffectiveAccount(projectId);
-      if (!account) return undefined;
+      if (!account) return strict ? { mode: 'none' } : undefined;
       const channel = await deps.channels.mintSession(
         { kind: 'project', projectId },
         { durable: true }

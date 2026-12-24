@@ -27,6 +27,8 @@ export interface SandboxSettingsInput {
   claudeConfigDir?: string;
   codexHome?: string;
   egressAllowedDomains?: readonly string[];
+  /** Blocked even when allowed or approved at a prompt. Needs `egressAllowedDomains`. */
+  egressDeniedDomains?: readonly string[];
   homeDir?: string;
   /** The worktree's git dirs (`resolveLaneGitPaths`): their control files are write-denied (T36). */
   git?: LaneGitPaths;
@@ -44,7 +46,7 @@ export interface ClaudeSandboxSettings {
       allowWrite: string[];
       denyWrite: string[];
     };
-    network?: { allowedDomains: string[] };
+    network?: { allowedDomains: string[]; deniedDomains?: string[] };
   };
   permissions: { deny: string[] };
 }
@@ -73,6 +75,24 @@ export const SECRET_HOME_PATHS = [
   '.codex',
   '.claude/.credentials.json',
   '.claude.json',
+  // H-05: CLI logins that can deploy, bill or publish, macOS and Linux locations.
+  'Library/Application Support/com.vercel.cli',
+  '.local/share/com.vercel.cli',
+  '.vercel',
+  'Library/Preferences/.wrangler',
+  '.config/.wrangler',
+  '.wrangler',
+  '.supabase',
+  '.config/stripe',
+  '.config/configstore',
+  '.config/op',
+  '.terraform.d',
+  '.config/hub',
+  '.yarnrc.yml',
+  '.config/gh-admin',
+  '.ninebrains/workspace-server/secrets',
+  // Inside `.codex` above; named so it stays denied if that entry is ever narrowed.
+  '.codex/config.toml',
 ] as const;
 
 /** Credential locations under `home`. */
@@ -154,7 +174,10 @@ export function buildClaudeSandboxSettings(input: SandboxSettingsInput): ClaudeS
     },
   };
   if (input.egressAllowedDomains) {
-    settings.sandbox.network = { allowedDomains: [...input.egressAllowedDomains] };
+    settings.sandbox.network = {
+      allowedDomains: [...input.egressAllowedDomains],
+      ...(input.egressDeniedDomains ? { deniedDomains: [...input.egressDeniedDomains] } : {}),
+    };
   }
   assertSafeSettings(settings);
   return settings;

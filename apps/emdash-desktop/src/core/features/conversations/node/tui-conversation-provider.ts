@@ -9,7 +9,12 @@ import type {
   EnsureConversationSessionResult,
 } from '@core/features/conversations/api/node/types';
 import { pluginSkipArgs } from '@core/features/conversations/api/plugin-skip';
+import {
+  blankBroadGitHubTokens,
+  isNinebrainsRepo,
+} from '@core/features/exec-runs/api/node/factory-credentials';
 import type { TaskSessionLaunchContextSource } from '@core/features/tasks/api/node/task-session-launch-context';
+import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import type { ProviderCustomConfig } from '@core/primitives/app-settings/api';
 import type { Conversation } from '@core/primitives/conversations/api';
 import { makePtySessionId } from '@core/primitives/pty/api';
@@ -51,6 +56,7 @@ export type TuiConversationProviderDependencies = {
   resolveSessionGitCredentials(params: {
     projectId: string;
     host: HostRef;
+    agent?: boolean;
   }): Promise<GitCredentialsSessionSpec | undefined>;
   /**
    * Ninebrains: per-lane launch overrides (extra CLI args and env), merged
@@ -152,6 +158,7 @@ export class TuiConversationProvider implements ConversationProvider {
         this.dependencies.resolveSessionGitCredentials({
           projectId: this.projectId,
           host: this.host,
+          ...(FACTORY_ENABLED ? { agent: true } : {}),
         }),
       ]);
     if (!launchContext.success) {
@@ -172,6 +179,13 @@ export class TuiConversationProvider implements ConversationProvider {
       ...launchContext.data.env,
       ...laneLaunch?.providerVars,
     };
+    // Ninebrains: H-05. A plain task in ninebrains loads no user, plugin or claude.ai MCP
+    // server. Lanes get the same from their launch config.
+    const noMcp =
+      FACTORY_ENABLED &&
+      !laneLaunch &&
+      conversation.providerId === 'claude' &&
+      isNinebrainsRepo(this.taskPath);
     const sessionId = makePtySessionId(this.projectId, this.taskId, conversation.id);
 
     return {
@@ -190,11 +204,16 @@ export class TuiConversationProvider implements ConversationProvider {
       extraArgs: [
         ...userExtraArgs,
         ...(laneLaunch?.extraArgs ?? []),
+        ...(noMcp ? ['--strict-mcp-config'] : []),
         ...(laneLaunch
           ? []
           : pluginSkipArgs(conversation.providerId, providerConfig?.skipPlugins, userExtraArgs)),
       ],
-      providerVars,
+      providerVars: {
+        ...providerVars,
+        ...(FACTORY_ENABLED ? blankBroadGitHubTokens({ ...process.env, ...providerVars }) : {}),
+        ...(noMcp ? { ENABLE_CLAUDEAI_MCP_SERVERS: 'false' } : {}),
+      },
       gitCredentials,
       cols: initialSize.cols,
       rows: initialSize.rows,

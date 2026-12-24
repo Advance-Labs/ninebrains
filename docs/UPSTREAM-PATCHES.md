@@ -1912,3 +1912,16 @@ docs map.
 | File | Change | Why |
 |---|---|---|
 | `agents/README.md` | Adds the `software-factory/` plan to the `plans/` list | The docs map must list every plan |
+
+## 132. Software factory H-05: agent credentials (`sf/h-05`)
+
+All of it is off unless `FACTORY_ENABLED` is on (SEC-49), except the longer secret deny list in
+`sandbox-settings.ts` (Ninebrains' own file). Paths are under `apps/emdash-desktop/src/`.
+
+- `core/features/github/node/services/git-credential-server.ts`: a PTY session's channel is served
+  only a fine-grained PAT. The app's own git operations are unchanged.
+- `core/features/github/api/node/services/git-credentials-service.ts`: `resolveSessionSpec` takes
+  `agent`; an agent session with no account, or on "system", gets credential helpers scrubbed.
+- `core/features/conversations/node/tui-conversation-provider.ts`: asks as an agent, blanks
+  non-fine-grained `GH_TOKEN`/`GITHUB_TOKEN`, and starts a plain Claude task in ninebrains with no
+  MCP servers or claude.ai connectors.
