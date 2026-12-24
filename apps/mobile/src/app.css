@@ -1,0 +1,21 @@
+body {
+  margin: 0;
+  background: var(--em-background);
+  color: var(--em-foreground);
+  font-family: system-ui, sans-serif;
+}
+
+main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: max(1.5rem, env(safe-area-inset-top)) 1.25rem;
+}
+
+.fingerprint {
+  margin: 0;
+  font-size: 3rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+}

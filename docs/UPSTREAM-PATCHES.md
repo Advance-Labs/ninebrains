@@ -2094,3 +2094,13 @@ changed:
   one case for that flag.
 - `packages/core/package.json`, `packages/core/tsdown.config.ts`: the `runtimes/factory/node` and
   `runtimes/factory/testing` entry points.
+
+## 148. Software factory M-01: phone PWA scaffold and pairing (`sf/m-01`)
+
+The phone app (`apps/mobile/`) is new fork code, picked up by the existing `apps/*` workspace glob.
+It ships dark: nothing serves it until the factory gateway exists. Files inherited from Emdash that
+changed:
+
+| File             | Change                                                                  | Why                     |
+| ---------------- | ----------------------------------------------------------------------- | ----------------------- |
+| `pnpm-lock.yaml` | New `apps/mobile` importer; every package is one the repo already uses | The app's dependencies |
