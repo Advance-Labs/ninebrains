@@ -67,3 +67,18 @@ docker run --rm -v "$PWD:/repo:ro" -v nb-work:/work nb-image \
 
 On an arm64 machine this emulates x86-64. It took 15 minutes on a 4-CPU colima VM, and the guest
 kernel panics now and then under multi-threaded emulation; run it again.
+
+### Last full run
+
+2026-12-24, at `2a420d978`, in the image above on an arm64 Mac (emulated, about 30 minutes): the
+schema check, first boot, reboot and the boot without the state disk all passed. Server artifact
+`0.1.6-o01.2` (`pnpm run package --target linux-x64`), SHA-256
+`c69ca5ce3cb50aad97babf85098a898b02c07dc88da35a46f40afb518205eca3`. What `build.sh` wrote, with
+throwaway keys (the hashes differ on every build):
+
+| File                              |         Bytes | SHA-256                                                            |
+| --------------------------------- | ------------: | ------------------------------------------------------------------ |
+| `nb-host-0.1.6-o01.2.vdi`         | 1,896,645,120 | `f424670c2269ad38c6d2e56918af748aa5fb668d2e1fcbde5aa354e7e3b68d67` |
+| `nb-host-state-0.1.6-o01.2.vdi`   |    13,648,384 | `d009d3e97bc446dddcd652b2f696611e44e2aeead5ca678755f9a6ab123d6e12` |
+| `seed.iso`                        |   547,647,488 | `adec2bfd77827da5777a2762eac7d592354e235e648df1ff30d8dd66dfb276aa` |
+| `SHA256SUMS`                      |           261 | `7c53ceec9c932ec995f60ab94f9efdf5f50037a58f1b8caf7314ab286747f129` |
