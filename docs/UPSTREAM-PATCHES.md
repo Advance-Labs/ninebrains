@@ -1843,3 +1843,13 @@ only the workspace server passes.
 | `apps/emdash-desktop/src/main/core/runtime/session-intent-stores.ts` | `tuiAgentsHookEndpoint` path in `userData` | Where the desktop keeps the endpoint |
 | `apps/emdash-desktop/src/main/gateway/desktop-workers.ts` | Passes that path to the TUI worker | Turns the persistence on for the desktop |
 | `apps/workspace-server/src/gateway/workspace-workers.ts` | Passes its existing endpoint file as `hookEndpointFilePath` | Follows the field's move; behaviour unchanged |
+
+## 127. The e2e suites switch the Brain UI back on (`fix/e2e-brain-ui`)
+
+Patch 124 hid the Brain, Planner and Lanes entry points, and the release e2e job (which PR CI skips)
+failed: three suites open Lanes from the command palette.
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/src/core/primitives/app-identity/api/fork-flags.ts` | `BRAIN_UI_ENABLED` is on when localStorage `ninebrains.brainUi` is `on` | A switch the harness can set at runtime; also lets a user bring the Brain back |
+| `apps/emdash-desktop/e2e/harness.mjs` | `launchApp` sets that key and reloads | Every suite launches through it |
