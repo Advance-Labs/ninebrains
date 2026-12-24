@@ -1922,8 +1922,6 @@ docs map.
 |---|---|---|
 | `agents/README.md` | Adds the `software-factory/` plan to the `plans/` list | The docs map must list every plan |
 
-<<<<<<< HEAD
-
 ## 133. Software factory H-05: agent credentials (`sf/h-05`)
 
 All of it is off unless `FACTORY_ENABLED` is on (SEC-49), except the longer secret deny list in
