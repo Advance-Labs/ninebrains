@@ -6,6 +6,11 @@ export * from './escalations';
 export * from './events';
 export * from './fakes/devices';
 export * from './fakes/escalations';
+export {
+  EPOCH_REPUBLISH_MS,
+  PRODUCER_GONE_AFTER_EXPIRY_MS,
+  type EscalationDeps,
+} from './lifecycle';
 export * from './fakes/ports';
 export * from './fakes/services';
 export * from './fleet';
