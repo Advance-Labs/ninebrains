@@ -1932,3 +1932,13 @@ All of it is off unless `FACTORY_ENABLED` is on (SEC-49), except the longer secr
 | `packages/core/src/services/pty/api/tmux.test.ts` | Forwarded-limits case. |
 | `src/core/features/conversations/node/wire-controller.ts` | `acp.attach` is refused. |
 | `src/core/primitives/agents/api/agent-payload.ts` | `agentSupportsAcp` is false, so the UI offers no Chat UI. |
+
+## 133. Software factory H-06: shared gate script and one host-wide lease set (`sf/h-06`)
+
+`tooling/scripts/gated.mjs` (new) and `gate-slots.mjs` now share one lease set with the app's tests
+gate (`gates/node/capabilities/command-slots.ts`). Those files are Ninebrains-only; only the file
+inherited from Emdash is listed.
+
+| File | Change | Why |
+|---|---|---|
+| `CONTRIBUTING.md` | Gate slot paragraph rewritten; new "Gated commands" section | Documents the shared slots, the config file, the 90-minute cap and how to point the `~/.claude` hook at `gated.mjs` |
