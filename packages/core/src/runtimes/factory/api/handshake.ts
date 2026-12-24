@@ -1,6 +1,7 @@
 /**
  * Server-first handshake (§3.6): challenge, then `auth.hello` as the first frame within 5 s, or the
- * connection closes. After that the wire is served with the session's controller.
+ * connection closes. After that the wire is served with the session's controller. An unpaired
+ * (`none`) connection gets one `devices.register` call and another 5 s, then closes.
  */
 import type { Unsubscribe } from '@emdash/shared';
 import type { TimerHandle } from '@emdash/shared/scheduling';
@@ -51,8 +52,8 @@ async function authenticate(
 export function acceptFactoryConnection(
   transport: WireTransport,
   runtime: FactoryRuntime,
-  /** The gateway's per-device rate limit: `false` closes the authenticated connection. */
-  admit?: (deviceId: string) => boolean
+  /** The gateway's rate limit, `null` for an unpaired connection: `false` closes it. */
+  admit?: (deviceId: string | null) => boolean
 ): Unsubscribe {
   const connNonce = randomToken();
   let closed = false;
@@ -60,6 +61,7 @@ export function acceptFactoryConnection(
   let stopServing: Unsubscribe | undefined;
   let stopWatching: Unsubscribe | undefined;
   let uvTimer: TimerHandle | undefined;
+  let registering = false;
 
   const close = () => {
     if (closed) return;
@@ -71,7 +73,24 @@ export function acceptFactoryConnection(
     stopWatching?.();
     transport.close?.();
   };
-  const timer = runtime.clock.schedule(AUTH_HELLO_TIMEOUT_MS, close);
+  let timer = runtime.clock.schedule(AUTH_HELLO_TIMEOUT_MS, close);
+
+  /** No credential, so no open end: the one register call, its result, then the close. */
+  const registerOnce: WireTransport = {
+    ...transport,
+    onMessage: (cb) =>
+      transport.onMessage((message) => {
+        if (registering || message.kind !== 'call' || message.path !== 'devices.register') {
+          return close();
+        }
+        registering = true;
+        cb(message);
+      }),
+    post(message) {
+      transport.post(message);
+      if (message.kind === 'result') queueMicrotask(close); // after the result is on its way
+    },
+  };
 
   const stopFirst = transport.onMessage((message) => {
     // Anything but one valid hello ends the connection, including a second frame before the reply.
@@ -79,30 +98,37 @@ export function acceptFactoryConnection(
     greeted = true;
     const hello = authHelloSchema.safeParse(message.input);
     if (!hello.success) return close();
-    void authenticate(runtime, hello.data, connNonce).then((session) => {
-      if (closed) return;
-      if (!session) return close();
-      if (session.deviceId && admit?.(session.deviceId) === false) return close();
-      timer.dispose();
-      stopFirst();
-      session.onUv = (until) => {
-        uvTimer?.dispose();
-        uvTimer = runtime.clock.schedule(until - runtime.clock.now(), close);
-      };
-      stopServing = serve(transport, createFactoryController(runtime, session));
-      const { deviceId, role } = session;
-      if (deviceId) {
-        stopWatching = runtime.devices.onChange(() => {
-          if (runtime.devices.get(deviceId)?.revokedAt !== null) close();
+    void authenticate(runtime, hello.data, connNonce)
+      .then((session) => {
+        if (closed) return;
+        if (!session) return close();
+        if (admit?.(session.deviceId) === false) return close();
+        const { deviceId, role } = session;
+        timer.dispose();
+        stopFirst();
+        if (role === 'none') timer = runtime.clock.schedule(AUTH_HELLO_TIMEOUT_MS, close);
+        session.onUv = (until) => {
+          uvTimer?.dispose();
+          uvTimer = runtime.clock.schedule(until - runtime.clock.now(), close);
+        };
+        stopServing = serve(
+          role === 'none' ? registerOnce : transport,
+          createFactoryController(runtime, session)
+        );
+        if (deviceId) {
+          stopWatching = runtime.devices.onChange(() => {
+            if (runtime.devices.get(deviceId)?.revokedAt !== null) close();
+          });
+        }
+        transport.post({
+          kind: 'result',
+          id: message.id,
+          ok: true,
+          value: { success: true, data: { role, deviceId } },
         });
-      }
-      transport.post({
-        kind: 'result',
-        id: message.id,
-        ok: true,
-        value: { success: true, data: { role, deviceId } },
-      });
-    });
+      })
+      // The socket may already be closing, and a device service may throw: never a crash.
+      .catch(close);
   });
 
   const challenge: ChallengeFrame = {

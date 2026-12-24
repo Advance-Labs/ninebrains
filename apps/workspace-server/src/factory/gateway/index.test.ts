@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
-import { connect as netConnect } from 'node:net';
+import { connect as netConnect, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -268,6 +268,63 @@ describe('gateway wire', () => {
     await connection.challenge();
     await clock.advanceBy(5_000);
     await connection.closed;
+  });
+
+  async function unpaired(headers: Record<string, string> = {}) {
+    const connection = dial(headers);
+    await connection.challenge();
+    connection.transport.post({
+      kind: 'call',
+      id: '0',
+      path: 'auth.hello',
+      input: { role: 'none' },
+    });
+    return connection;
+  }
+
+  it('closes an unpaired connection after 5 s, or after one register call', async () => {
+    await start();
+    const idle = await unpaired();
+    await vi.waitFor(() => expect(idle.frames).toHaveLength(1));
+    await clock.advanceBy(5_000);
+    await idle.closed;
+
+    const registering = await unpaired();
+    await vi.waitFor(() => expect(registering.frames).toHaveLength(1));
+    registering.transport.post({ kind: 'call', id: '1', path: 'devices.register', input: {} });
+    await registering.closed;
+    expect(registering.frames[1]).toMatchObject({ kind: 'result', id: '1' });
+  });
+
+  it('rate limits unpaired connections per IP', async () => {
+    await start();
+    let refused = 0;
+    for (let i = 0; i < 8; i++) {
+      const connection = await unpaired({ 'x-forwarded-for': '100.64.0.7' });
+      await vi.waitFor(() =>
+        expect(connection.frames.length > 0 || connection.socket.readyState === 3).toBe(true)
+      );
+      if (connection.frames.length === 0) refused++;
+    }
+    expect(refused).toBe(2);
+  });
+
+  it('survives a hello and a close frame in one write', async () => {
+    await start();
+    const connection = dial();
+    await connection.challenge();
+    const { _socket } = connection.socket as unknown as { _socket: Socket };
+    _socket.cork();
+    connection.transport.post({
+      kind: 'call',
+      id: '0',
+      path: 'auth.hello',
+      input: { role: 'none' },
+    });
+    connection.socket.close();
+    _socket.uncork();
+    await connection.closed;
+    await dial().challenge();
   });
 
   it('refuses forged headers without a token, and unactivated or revoked tokens', async () => {

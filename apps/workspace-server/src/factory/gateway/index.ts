@@ -20,7 +20,13 @@ export const GATEWAY_CSP =
   "frame-ancestors 'none'";
 
 /** Per minute. */
-const RATE = { requestsPerIp: 300, upgradesPerIp: 30, connectsPerDevice: 20, acksPerDevice: 6 };
+const RATE = {
+  requestsPerIp: 300,
+  upgradesPerIp: 30,
+  unpairedPerIp: 6,
+  connectsPerDevice: 20,
+  acksPerDevice: 6,
+};
 const PUSH_ACK_MAX_BYTES = 2048;
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -65,6 +71,7 @@ export async function startGateway(
   const upgradesPerIp = rateLimit(runtime.clock, RATE.upgradesPerIp);
   const connectsPerDevice = rateLimit(runtime.clock, RATE.connectsPerDevice);
   const acksPerDevice = rateLimit(runtime.clock, RATE.acksPerDevice);
+  const unpairedPerIp = rateLimit(runtime.clock, RATE.unpairedPerIp);
   const sockets = createGatewaySockets();
 
   // ponytail: exact Host only; if S0-b shows `tailscale serve` rewrites it, pin its forwarded header.
@@ -136,7 +143,10 @@ export async function startGateway(
       // goes as one text message, which `websocketTransport` ignores and a client reads first.
       const post: typeof wire.post = (message) =>
         'kind' in message ? wire.post(message) : ws.send(JSON.stringify(message));
-      const close = acceptFactoryConnection({ ...wire, post }, runtime, connectsPerDevice);
+      const ip = clientIp(request);
+      const close = acceptFactoryConnection({ ...wire, post }, runtime, (deviceId) =>
+        deviceId === null ? unpairedPerIp(ip) : connectsPerDevice(deviceId)
+      );
       ws.on('close', close); // releases the connection's timers and listeners
     });
   });
