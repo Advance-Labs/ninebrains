@@ -790,8 +790,7 @@ These tests fail if a future change wires a tmux `kill-session` into either path
 | `src/core/features/workbench/browser/sidebar/left-sidebar.tsx` | Sidebar entry renamed Arena → Activity (label and `aria-label`) | The view lists live state of every running agent; the name promised a competition. The view id stays `arena`, so telemetry's `FocusView` union and the view catalog are untouched |
 | `src/core/features/brain/node/brain-service.ts` (+ test) | `gatesConnected` is true when `verification: 'external'`, not only when a `gateRunner` is passed | The desktop composition root wires gates externally and passes no `gateRunner`, so every shipped build showed a "gates off" badge claiming finished work was unverified while verification ran fine |
 | `src/main/host/updates/feed.ts` (+ test) | New `isCanaryChannel()` replaces three `channel === 'canary'` comparisons (feed URL, list-vs-single parse, release filter); the no-digest warning logs the call's channel instead of the build constant | `UPDATE_CHANNEL` ships as `v1-canary`, which none of the three matched, so a canary build fetched `/releases/latest` (prereleases excluded), parsed that single release as a list, and would have offered itself a stable build. The tests passed because every case called the feed with the bare `canary` no build sends; the new one binds to `app-identity.canary.ts` |
-| `docs/UPSTREAM-PATCHES.md` | Removed a stray `<<<<<<< HEAD` line above section 43 | Committed to main in an earlier merge of this log; it has no matching `=======` or `>>>>>>>` |
-
+| `docs/UPSTREAM-PATCHES.md` | Removed a stray `
 ## 49. Tighten the detach-not-kill assertion to match the verb, not the argv (`ninebrains/auto-update-*`)
 
 Follow-up to patch 48. The guard asserted `not.toHaveBeenCalledWith('tmux', ['kill-session', '-t',
@@ -1913,6 +1912,7 @@ docs map.
 |---|---|---|
 | `agents/README.md` | Adds the `software-factory/` plan to the `plans/` list | The docs map must list every plan |
 
+<<<<<<< HEAD
 ## 132. Software factory H-05: agent credentials (`sf/h-05`)
 
 All of it is off unless `FACTORY_ENABLED` is on (SEC-49), except the longer secret deny list in
@@ -1932,3 +1932,22 @@ All of it is off unless `FACTORY_ENABLED` is on (SEC-49), except the longer secr
 | `packages/core/src/services/pty/api/tmux.test.ts` | Forwarded-limits case. |
 | `src/core/features/conversations/node/wire-controller.ts` | `acp.attach` is refused. |
 | `src/core/primitives/agents/api/agent-payload.ts` | `agentSupportsAcp` is false, so the UI offers no Chat UI. |
+
+## 133. Software factory H-10: Electron fuses, remote-debugging refusal, presence (`sf/h-10`)
+
+Release builds fuse off the Node inspector and `NODE_OPTIONS`, load only an integrity-checked asar,
+and refuse `--remote-debugging-port`/`-pipe`. `runAsNode` stays on: workers, the ACP adapters and
+brain-mcp need it, so C11 stays open (H-11). New files (presence helper, release guard, fuses, profiling config, smoke) are
+not listed.
+
+| File (under `apps/emdash-desktop/`) | Change | Why |
+|---|---|---|
+| `electron-builder.config.ts`, `electron-builder.canary.config.ts` | `electronFuses: RELEASE_FUSES` | One fuse set for both channels |
+| `package.json` | `package:profiling` script | The only build with the inspector on |
+| `src/entry/main.ts`, `main.test.ts` | Exit before bootstrap on a remote-debugging switch | Same-user code could drive the renderer |
+| `src/main/bootstrap/boot/phases/apply-identity.ts` | Dev builds are named `… Dev` | Own safeStorage item |
+| `src/main/host/secrets/encrypted-app-secrets-store.ts`, `apps/emdash-desktop/src/main/host/secrets/encrypted-app-secrets-store.db.test.ts` | Optional key prefix, `dev:` in dev and profiling builds | They never load release secrets. Dev builds must re-add saved tokens once |
+| `src/main/host/updates/update-service.ts` | Profiling build never updates | It must not become a daily install |
+| `src/core/primitives/app-identity/api/app-identity.ts` | `profiling` variant | Own name and profile |
+| `src/core/features/gates/node/capabilities/tests-sandbox.ts`, `.test.ts` | Seatbelt denies signals outside the sandbox and the app's mach services | A tests command could signal the app |
+| `agents/workflows/flows.md` (repo root) | Profiling and fuse-smoke commands, and a note on the fused inspector | Maintainers need another way to profile main |
