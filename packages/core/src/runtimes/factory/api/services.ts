@@ -81,6 +81,10 @@ export interface DeviceService extends Observable {
   revoke(id: string): FactoryResult<void>;
   setPushSubscription(id: string, sub: PushSubscription): FactoryResult<void>;
   authenticatePhone(token: string): Promise<Device | null>;
+  /** N-05 records the `ref` of the test push it just sent; only the latest one can be acked. */
+  noteTestPush?(id: string, ref: string): void;
+  /** `POST /push-ack` (§3.4): sets `lastTestPushAckAt` if `ref` is the latest, else nothing. */
+  ackTestPush?(id: string, ref: string): boolean;
   /** `authorize-desktop` only; never over Wire (§3.4). */
   authorizeDesktop(publicKey: string, label: string): Device;
 }
@@ -99,6 +103,8 @@ export interface FleetService extends Observable {
   digest(since: number): DigestItem[];
   /** Host time the desktop was last in use (`receivedAt - idleMs`), for E-02's presence rule. */
   desktopActiveAt(): number | null;
+  /** Host time of the last `fleet.publish`, for the "desktop is publishing" half of that rule. */
+  desktopPublishedAt(): number | null;
 }
 
 export interface HeartbeatService extends Observable {
