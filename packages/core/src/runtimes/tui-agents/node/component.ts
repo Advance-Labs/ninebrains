@@ -28,6 +28,8 @@ import { userShellEnvContract } from '#services/shell-env/api';
 
 export const tuiAgentsComponentConfigSchema = z.object({
   intentsFilePath: z.string().min(1).optional(),
+  /** Keeps the hook port and token across restarts, so agents that outlive the app in tmux keep reporting. */
+  hookEndpointFilePath: z.string().min(1).optional(),
   lifecycle: z
     .object({
       session: idlePolicyConfigSchema.optional(),
@@ -38,12 +40,11 @@ export const tuiAgentsComponentConfigSchema = z.object({
   shared: z
     .object({
       imagesDirectory: z.string().min(1),
-      hookEndpointPath: z.string().min(1),
     })
     .optional(),
 });
 
-/** What a shared host adds: session control, image uploads and a hook endpoint that persists. */
+/** What a shared host adds: session control and image uploads. */
 export type SharedHostTuiConfig = NonNullable<
   z.infer<typeof tuiAgentsComponentConfigSchema>['shared']
 >;
@@ -97,7 +98,9 @@ export function createTuiAgentsComponent(options: CreateTuiAgentsComponentOption
         ...(config.shared && {
           sessionControl: true,
           images: new SessionImageStore(config.shared.imagesDirectory),
-          hookEndpoints: new HookEndpointStore(config.shared.hookEndpointPath),
+        }),
+        ...(config.hookEndpointFilePath && {
+          hookEndpoints: new HookEndpointStore(config.hookEndpointFilePath),
         }),
         logger: runtimeLogger,
       });

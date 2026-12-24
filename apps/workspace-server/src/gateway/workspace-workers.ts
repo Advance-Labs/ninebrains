@@ -201,9 +201,9 @@ export async function createWorkspaceServerRuntimeHost(
           userEnv: userShellEnv,
         },
         intentsFilePath: paths.tuiAgentsIntentsFile,
+        hookEndpointFilePath: paths.tuiAgentsHookEndpointFile,
         shared: {
           imagesDirectory: paths.tuiAgentsImagesDirectory,
-          hookEndpointPath: paths.tuiAgentsHookEndpointFile,
         },
       })
     )

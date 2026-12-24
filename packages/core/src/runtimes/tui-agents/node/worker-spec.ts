@@ -23,6 +23,7 @@ export type TuiAgentsWorkerSpecInput = {
   logger?: Logger;
   dependencies: ProvidedWireComponentRequirements<TuiAgentsComponent['requirements']>;
   intentsFilePath: string;
+  hookEndpointFilePath?: string;
   /** Only the workspace server passes this. Without it sessions behave as on one desktop. */
   shared?: SharedHostTuiConfig;
 };
@@ -48,6 +49,7 @@ export function tuiAgentsWorkerSpec(
       dependencies: input.dependencies,
       config: {
         intentsFilePath: input.intentsFilePath,
+        ...(input.hookEndpointFilePath && { hookEndpointFilePath: input.hookEndpointFilePath }),
         lifecycle: {
           session: { kind: 'always' },
         },

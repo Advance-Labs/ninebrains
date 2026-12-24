@@ -409,6 +409,7 @@ function startDesktopWorkersWithHost(
             userEnv: userShellEnv,
           },
           intentsFilePath: sessionIntentFilePaths().tuiAgents,
+          hookEndpointFilePath: sessionIntentFilePaths().tuiAgentsHookEndpoint,
         })
       );
       return { client: await worker.ready(), worker };

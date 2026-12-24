@@ -1826,3 +1826,20 @@ terminal, or the Activity badge. All three are hidden, not deleted.
 | File | Change | Why |
 |---|---|---|
 | `apps/emdash-desktop/package.json` | `version` 0.3.1 → 0.3.2 | Written by `pnpm run release:prepare 0.3.2`; `release.yml` refuses a version that does not match |
+
+## 126. Agents that survive a desktop restart keep reporting status (`fix/status-after-restart`)
+
+A TUI agent gets its hook port and token (`EMDASH_HOOK_PORT` / `EMDASH_HOOK_NONCE`) when it starts.
+The desktop picked a new random port and token on every launch, so an agent that outlived the app in
+tmux sent every status hook to a dead port and the sidebar showed no status. Section 116's
+`HookEndpointStore` already reopens a saved endpoint, but it was wired only under `shared`, which
+only the workspace server passes.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/runtimes/tui-agents/node/component.ts` | `hookEndpointFilePath` is a top-level config field instead of `shared.hookEndpointPath` | Lets a single desktop keep its hook endpoint too |
+| `packages/core/src/runtimes/tui-agents/node/worker-spec.ts` | Passes `hookEndpointFilePath` through | Same |
+| `packages/core/src/runtimes/tui-agents/node/worker-spec.test.ts` | Test for the field without a shared host | Guards the above |
+| `apps/emdash-desktop/src/main/core/runtime/session-intent-stores.ts` | `tuiAgentsHookEndpoint` path in `userData` | Where the desktop keeps the endpoint |
+| `apps/emdash-desktop/src/main/gateway/desktop-workers.ts` | Passes that path to the TUI worker | Turns the persistence on for the desktop |
+| `apps/workspace-server/src/gateway/workspace-workers.ts` | Passes its existing endpoint file as `hookEndpointFilePath` | Follows the field's move; behaviour unchanged |
