@@ -18,6 +18,8 @@ export interface FactorySession {
   uvUntil: number;
   /** `auth.uv` is once per connection: its challenge is fixed, so a second one is a replay. */
   uvSpent?: boolean;
+  /** Phone paused with an assertion here: the transport must end when the factory resumes. */
+  pauseSpent?: boolean;
   /** A live read is only checked when it attaches: the transport must end with the UV session. */
   onUv?: (until: number) => void;
 }
@@ -117,11 +119,13 @@ export function createFactoryController(
     },
     factory: {
       pause: async ({ reason, assertion }) => {
-        if (
-          session.role === 'phone' &&
-          !(assertion && (await checkAssertion(assertion, await challengeFor('factory.pause'))))
-        ) {
-          return err({ type: 'bad_signature' as const });
+        if (session.role === 'phone') {
+          if (
+            !(assertion && (await checkAssertion(assertion, await challengeFor('factory.pause'))))
+          ) {
+            return err({ type: 'bad_signature' as const });
+          }
+          session.pauseSpent = true;
         }
         heartbeat.pause(deviceId(), reason);
         return ok();

@@ -220,4 +220,107 @@ describe('factory handshake', () => {
     await clock.advanceBy(1);
     expect(isClosed()).toBe(true);
   });
+
+  it('drops a peer that disconnects between auth.hello and the reply', async () => {
+    const { runtime } = setup();
+    let finish!: (device: null) => void;
+    vi.spyOn(runtime.devices, 'authenticatePhone').mockReturnValue(
+      new Promise((resolve) => (finish = resolve))
+    );
+    const close = vi.fn();
+    const pair = memoryTransportPair();
+    acceptFactoryConnection({ ...pair.right, close }, runtime);
+    pair.left.post({
+      kind: 'call',
+      id: '1',
+      path: 'auth.hello',
+      input: { role: 'phone', deviceToken: 't' },
+    });
+    await flush();
+    pair.disconnect();
+    expect(close).toHaveBeenCalled();
+    finish(null);
+    await flush();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('closes, without an unhandled rejection, when authentication throws', async () => {
+    const { runtime } = setup();
+    vi.spyOn(runtime.devices, 'authenticatePhone').mockRejectedValue(new Error('store down'));
+    const { pair, isClosed } = connectTo(runtime);
+    pair.left.post({
+      kind: 'call',
+      id: '1',
+      path: 'auth.hello',
+      input: { role: 'phone', deviceToken: 't' },
+    });
+    await vi.waitFor(() => expect(isClosed()).toBe(true));
+  });
+
+  it('releases the device listener and UV timer when the peer disconnects', async () => {
+    const { clock, runtime } = setup();
+    runtime.devices.createPairing(await sha256Hex('code'));
+    const registered = await runtime.devices.register(await registration());
+    if (!registered.success) throw new Error(registered.error.type);
+    runtime.devices.activate(registered.data.deviceId);
+    const stop = vi.fn();
+    vi.spyOn(runtime.devices, 'onChange').mockReturnValue(stop);
+    const close = vi.fn();
+    const pair = memoryTransportPair();
+    const frames: unknown[] = [];
+    pair.left.onMessage((message) => frames.push(message));
+    acceptFactoryConnection({ ...pair.right, close }, runtime);
+    await flush();
+    const { connNonce } = frames[0] as ChallengeFrame;
+    const wire = client(factoryContract, connect(pair.left));
+    await wire.auth.hello({ role: 'phone', deviceToken: registered.data.token });
+    const signature = toBase64Url(await sha256(canonicalJson({ op: 'uv', connNonce })));
+    await wire.auth.uv({ assertion: { authenticatorData: 'a', clientDataJSON: 'c', signature } });
+
+    pair.disconnect();
+    expect(stop).toHaveBeenCalledOnce();
+    await clock.advanceBy(15 * 60_000);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('closes a phone connection that paused once the factory resumes, so no replay', async () => {
+    const { runtime } = setup();
+    runtime.devices.createPairing(await sha256Hex('code'));
+    const registered = await runtime.devices.register(await registration());
+    if (!registered.success) throw new Error(registered.error.type);
+    runtime.devices.activate(registered.data.deviceId);
+    const pausingPhone = async () => {
+      const connection = connectTo(runtime);
+      await flush();
+      const { connNonce } = connection.frames[0] as ChallengeFrame;
+      const wire = client(factoryContract, connect(connection.pair.left));
+      await wire.auth.hello({ role: 'phone', deviceToken: registered.data.token });
+      const challenge = canonicalJson({ op: 'factory.pause', connNonce });
+      const signature = toBase64Url(await sha256(challenge));
+      const assertion = { authenticatorData: 'a', clientDataJSON: 'c', signature };
+      return { ...connection, pause: () => wire.factory.pause({ reason: 'stop', assertion }) };
+    };
+
+    const first = await pausingPhone();
+    const idle = connectTo(runtime);
+    idle.pair.left.post({
+      kind: 'call',
+      id: '1',
+      path: 'auth.hello',
+      input: { role: 'phone', deviceToken: registered.data.token },
+    });
+    await flush();
+    expect(await first.pause()).toMatchObject({ success: true });
+    expect(first.isClosed()).toBe(false);
+
+    runtime.heartbeat.resume('desktop');
+    expect(first.isClosed()).toBe(true);
+    expect(idle.isClosed()).toBe(false);
+    await expect(first.pause()).rejects.toThrow();
+    expect(runtime.heartbeat.current().paused).toBe(false);
+
+    const second = await pausingPhone();
+    expect(await second.pause()).toMatchObject({ success: true });
+    expect(runtime.heartbeat.current().paused).toBe(true);
+  });
 });

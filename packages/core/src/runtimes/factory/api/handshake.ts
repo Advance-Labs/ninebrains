@@ -60,6 +60,7 @@ export function acceptFactoryConnection(
   let greeted = false;
   let stopServing: Unsubscribe | undefined;
   let stopWatching: Unsubscribe | undefined;
+  let stopResume: Unsubscribe | undefined;
   let uvTimer: TimerHandle | undefined;
   let registering = false;
 
@@ -71,9 +72,12 @@ export function acceptFactoryConnection(
     stopFirst();
     stopServing?.();
     stopWatching?.();
+    stopResume?.();
+    stopDisconnect();
     transport.close?.();
   };
   let timer = runtime.clock.schedule(AUTH_HELLO_TIMEOUT_MS, close);
+  const stopDisconnect = transport.onDisconnect(close); // a peer may drop at any point
 
   /** No credential, so no open end: the one register call, its result, then the close. */
   const registerOnce: WireTransport = {
@@ -111,6 +115,11 @@ export function acceptFactoryConnection(
           uvTimer?.dispose();
           uvTimer = runtime.clock.schedule(until - runtime.clock.now(), close);
         };
+        // A pause assertion's challenge is fixed for the connection, so a resume ends the connection
+        // that used one (§3.6): the next pause needs a new nonce, and a replay has nowhere to go.
+        stopResume = runtime.heartbeat.onChange(() => {
+          if (session.pauseSpent && !runtime.heartbeat.current().paused) close();
+        });
         stopServing = serve(
           role === 'none' ? registerOnce : transport,
           createFactoryController(runtime, session)

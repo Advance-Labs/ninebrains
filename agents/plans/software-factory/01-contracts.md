@@ -842,7 +842,8 @@ export const authHelloSchema = z.discriminatedUnion("role", [
   one Face ID and each answer its own, because each answer signs its own payload. **Every phone read
   except `heartbeat` and `fleet.counts` needs a UV session** (decision R3-8). `factory.pause` from the
   phone carries an assertion over `sha256(canonicalJson({op:'factory.pause', connNonce}))`; a replay
-  can only pause again.
+  can only pause again, because a resume closes every phone connection that paused (the next pause
+  is signed over a new nonce).
 - Host producers (monitor, host checks) call the runtime in-process, not over Wire.
 
 | Procedure / model                                                 | Roles                                                          | Notes                                                                                             |
