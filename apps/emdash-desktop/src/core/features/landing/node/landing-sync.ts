@@ -6,7 +6,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { classify, landingTiers } from '@emdash/gates-core';
+import { classify, createFence, landingTiers } from '@emdash/gates-core';
 import type { Result } from '@emdash/shared';
 import {
   HELD_STATES,
@@ -63,13 +63,14 @@ function unwrap<T>(result: Result<T, { type: string }>): T {
 /** CI as `ready` needs it: nothing still running, and at least one check that really passed. */
 function ciOf(checks: PullRequestCheck[]): { ci: JobLanding['ci']; failed: PullRequestCheck[] } {
   if (checks.length === 0) return { ci: 'none', failed: [] };
-  // A cancelled or stale run says nothing either way.
-  const unfinished = checks.some(
-    (c) => c.status !== 'COMPLETED' || c.conclusion === 'CANCELLED' || c.conclusion === 'STALE'
-  );
-  if (unfinished) return { ci: 'pending', failed: [] };
+  if (checks.some((c) => c.status !== 'COMPLETED')) return { ci: 'pending', failed: [] };
   const failed = checks.filter((c) => FAILED.includes(c.conclusion ?? ''));
+  // Before the cancelled ones: a fail-fast matrix cancels the siblings of the leg that failed.
   if (failed.length) return { ci: 'red', failed };
+  // A cancelled or stale run says nothing either way.
+  if (checks.some((c) => c.conclusion === 'CANCELLED' || c.conclusion === 'STALE')) {
+    return { ci: 'pending', failed };
+  }
   return { ci: checks.some((c) => c.conclusion === 'SUCCESS') ? 'green' : 'none', failed };
 }
 
@@ -154,7 +155,10 @@ export function createLandingSync(deps: LandingSyncDeps) {
       : '';
     // eslint-disable-next-line no-control-regex
     const clean = tail.replace(/\u001b\[[0-9;]*m/g, '').trim();
-    return [`CI failed: ${names}`, clean].filter(Boolean).join('\n');
+    // SEC-53: check names and logs are anyone's text. Cut before wrapping, so the fence closes.
+    const fence = createFence();
+    const quoted = [names.slice(0, 500), clean].filter(Boolean).join('\n');
+    return ['CI failed.', fence.preamble, fence.wrap('CI-LOG', quoted)].join('\n');
   }
 
   function requeue(job: Job, reason: 'ci_red' | 'regate', feedback: string): void {
@@ -256,10 +260,19 @@ export function createLandingSync(deps: LandingSyncDeps) {
     if (pr.baseRefName !== (record.base ?? last.baseBranch)) {
       return hand('The PR base branch was changed outside the factory.');
     }
-    const handOverBase = async () =>
-      repo.handOver(await deps.workerObjects(jobId), repo.baseTip, verification?.baseSha);
+    /** False, with the landing handed to a human, when the redo cannot be given the base. */
+    const handOverBase = async (): Promise<boolean> => {
+      try {
+        await repo.handOver(await deps.workerObjects(jobId), repo.baseTip, verification?.baseSha);
+        return true;
+      } catch (error) {
+        deps.onError(`landing: base hand-over for ${jobId}`, error);
+        hand(`The new ${last.baseBranch} could not be copied into the job's repository.`);
+        return false;
+      }
+    };
     if (head === 'regate') {
-      await handOverBase();
+      if (!(await handOverBase())) return;
       requeue(
         job,
         'regate',
@@ -280,11 +293,11 @@ export function createLandingSync(deps: LandingSyncDeps) {
         mergeable === false
           ? `The PR conflicts with ${last.baseBranch} at ${repo.baseTip}. Merge it in and resolve.`
           : await ciFeedback(token, last.repo, failed);
-      if (mergeable === false) await handOverBase();
+      if (mergeable === false && !(await handOverBase())) return;
       write(jobId, facts);
       // A conflict counts as a failed attempt too, or an unresolved one would loop for ever.
       // At the limit the Brain hands the landing to a human instead.
-      return requeue(deps.brain.getJob(APP, jobId), 'ci_red', feedback.slice(0, LOG_TAIL + 500));
+      return requeue(deps.brain.getJob(APP, jobId), 'ci_red', feedback);
     }
     if (ci === 'green' && mergeable === true) {
       if (pr.isDraft) {
