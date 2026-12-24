@@ -33,6 +33,15 @@ blocked / failed --requeue--> ready | proposed
   but must never be shown as passed.
 - `resolveGateFloor(projectId, kind, requested)` also receives the requested
   spec, so the app can read a gate-level job kind (`gateSpec.kind`) from it.
+- **Factory jobs** carry `priority`, `source`, `repo`, `baseBranch` and, once
+  work is pushed, `landing`. A second `createJob` or plan node with the same
+  `(source.kind, source.externalId)` in a project returns the existing job.
+  Dispatch goes by priority (absent = 3), then age, then id. `updateLanding` is
+  the only writer of `landing`. `requeueFactoryJob(jobId, reason, feedback?)`
+  takes a `done` job with an open landing back to `ready` (`ci_red`, `regate`),
+  or a held one through `failed` (`interrupted`). It never resets `attempts`;
+  the `ci_red` that reaches the cap leaves the job `done` with
+  `landing.state: needs_human`. Both are Brain-only.
 - Every other transition throws `IllegalTransitionError`.
 - `compilePlan` upserts a planner graph keyed by `(planId, node id)`. It is
   idempotent, archives removed nodes rather than deleting them, and rejects a

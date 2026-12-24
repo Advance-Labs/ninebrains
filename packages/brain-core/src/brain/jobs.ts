@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { cycleIfAdded } from '../dag';
 import {
   CycleError,
@@ -8,7 +9,7 @@ import {
 } from '../errors';
 import { assertId } from '../ids';
 import { LIMITS } from '../limits';
-import { MAX_ATTEMPTS } from '../state-machine';
+import { HELD_STATES, MAX_ATTEMPTS, assertTransition } from '../state-machine';
 import type {
   JobEdge,
   GateSpec,
@@ -16,23 +17,65 @@ import type {
   LaneId,
   ProjectId,
   Job,
+  JobFactoryFields,
   JobHints,
   JobId,
+  JobLanding,
+  JobSource,
   JobVerification,
+  RequeueReason,
   VerificationStatus,
 } from '../types';
-import { VERIFICATION_STATUSES, addressOf, laneAddress } from '../types';
+import {
+  VERIFICATION_STATUSES,
+  addressOf,
+  jobFactoryFieldsSchema,
+  jobLandingSchema,
+  laneAddress,
+  requeueReasons,
+} from '../types';
 import { loadLiveJob, requireBrain, requireHolder, requireLane } from './authz';
 import {
   type BrainContext,
   type Tx,
   checkText,
   checkTitle,
+  touch,
   transition,
   withGateFloor,
 } from './context';
 
-export interface CreateJobInput {
+/** The factory fields a creator may set. `landing` and `requeueReason` have their own writers. */
+export type FactoryJobInput = Pick<JobFactoryFields, 'priority' | 'source' | 'repo' | 'baseBranch'>;
+
+const factoryInputSchema = jobFactoryFieldsSchema.pick({
+  priority: true,
+  source: true,
+  repo: true,
+  baseBranch: true,
+});
+
+/** Validates the factory fields of a create or plan input and drops everything else. */
+export function factoryFields(input: FactoryJobInput): FactoryJobInput {
+  const parsed = factoryInputSchema.safeParse(input);
+  if (!parsed.success) throw new InvalidInputError(z.prettifyError(parsed.error));
+  return Object.fromEntries(Object.entries(parsed.data).filter(([, v]) => v !== undefined));
+}
+
+/** The live job made from this source, if any. One per project (the store's unique index). */
+export function findJobBySource(
+  ctx: BrainContext,
+  projectId: ProjectId,
+  source: JobSource | undefined
+): Job | undefined {
+  if (!source) return undefined;
+  // ponytail: scans the project's live jobs; add a store query if intake volume makes it show.
+  return ctx.store
+    .listJobs({ projectId })
+    .find((j) => j.source?.kind === source.kind && j.source.externalId === source.externalId);
+}
+
+export interface CreateJobInput extends FactoryJobInput {
   projectId: ProjectId;
   title: string;
   body?: string;
@@ -69,6 +112,9 @@ export function createJob(
   assertId('projectId', input.projectId);
   checkTitle(input.title);
   checkText('body', input.body ?? '', LIMITS.bodyBytes, false);
+  const factory = factoryFields(input);
+  const duplicate = findJobBySource(ctx, input.projectId, factory.source);
+  if (duplicate) return duplicate;
   const now = ctx.now();
   const job: Job = {
     id: ctx.newId(),
@@ -93,6 +139,7 @@ export function createJob(
     archivedAt: null,
     createdAt: now,
     updatedAt: now,
+    ...factory,
   };
   ctx.store.insertJob(job);
   tx.raise({ type: 'jobChanged', payload: { job, previousState: null } });
@@ -175,7 +222,10 @@ export function claimJob(
       'only ready jobs can be claimed'
     );
   }
-  let claimed = transition(ctx, tx, job, 'claimed', { laneId: identity.laneId });
+  let claimed = transition(ctx, tx, job, 'claimed', {
+    laneId: identity.laneId,
+    requeueReason: null,
+  });
   setLaneJob(ctx, tx, identity.laneId, claimed.id);
   if (options.start) claimed = transition(ctx, tx, claimed, 'running');
   return claimed;
@@ -206,7 +256,7 @@ export function assignJob(
       'only ready jobs can be assigned'
     );
   }
-  const assigned = transition(ctx, tx, job, 'claimed', { laneId });
+  const assigned = transition(ctx, tx, job, 'claimed', { laneId, requeueReason: null });
   setLaneJob(ctx, tx, laneId, assigned.id);
   return assigned;
 }
@@ -258,6 +308,9 @@ export interface GateOutcomeInput {
   attempt?: number;
   /** Absolute path of the attempt's evidence manifest. */
   evidencePath?: string;
+  /** Commit the gates ran on, and the merge-base the reviewer diffed against. */
+  headSha?: string;
+  baseSha?: string;
 }
 
 function verificationOf(
@@ -288,6 +341,8 @@ function verificationOf(
     attempt: current,
     evidencePath: outcome.evidencePath ?? null,
     at: ctx.now(),
+    ...(outcome.headSha !== undefined && { headSha: outcome.headSha }),
+    ...(outcome.baseSha !== undefined && { baseSha: outcome.baseSha }),
   };
 }
 
@@ -331,7 +386,7 @@ export function recordGateResult(
       at: ctx.now(),
     });
     if (done.laneId) setLaneJob(ctx, tx, done.laneId, null);
-    promoteDependents(ctx, tx, done.id);
+    settleDependents(ctx, tx, done.id);
     return done;
   }
 
@@ -413,11 +468,83 @@ export function requeueJob(ctx: BrainContext, tx: Tx, identity: Identity, jobId:
   });
 }
 
-export function promoteDependents(ctx: BrainContext, tx: Tx, jobId: JobId): void {
+/** Re-derives the readiness of every job depending on `jobId` (held jobs are left alone). */
+export function settleDependents(ctx: BrainContext, tx: Tx, jobId: JobId): void {
   for (const edge of ctx.store.listEdges({ from: jobId })) {
     const dependent = ctx.store.getJob(edge.to);
-    if (dependent && dependent.state === 'proposed') settle(ctx, tx, dependent);
+    if (dependent) settle(ctx, tx, dependent);
   }
+}
+
+/** The only writer of `Job.landing`. Not a state change. */
+export function updateLanding(
+  ctx: BrainContext,
+  tx: Tx,
+  identity: Identity,
+  jobId: JobId,
+  landing: JobLanding
+): Job {
+  requireBrain(identity, 'update_landing');
+  const job = loadLiveJob(ctx.store, identity, jobId);
+  const parsed = jobLandingSchema.safeParse(landing);
+  if (!parsed.success)
+    throw new InvalidInputError(`invalid landing: ${z.prettifyError(parsed.error)}`);
+  return touch(ctx, tx, job, { landing: parsed.data });
+}
+
+/**
+ * The only factory requeue and the only writer of a non-null `requeueReason`.
+ * `ci_red` and `regate` take a done job with an open landing back to `ready`;
+ * `interrupted` takes a held job there through `failed`. `attempts` is never
+ * reset: `ci_red` adds one, and the last one hands the landing to a human.
+ * `feedback` quotes CI output, so it is untrusted text.
+ */
+export function requeueFactoryJob(
+  ctx: BrainContext,
+  tx: Tx,
+  identity: Identity,
+  jobId: JobId,
+  requeueReason: RequeueReason,
+  feedback?: string
+): Job {
+  requireBrain(identity, 'requeue_factory_job');
+  if (!requeueReasons.includes(requeueReason))
+    throw new InvalidInputError(`unknown requeue reason ${requeueReason}`);
+  const job = loadLiveJob(ctx.store, identity, jobId);
+  const interrupted = requeueReason === 'interrupted';
+  if (interrupted ? !HELD_STATES.includes(job.state) : job.state !== 'done') {
+    throw new IllegalTransitionError(
+      job.id,
+      job.state,
+      'ready',
+      `${requeueReason} needs a ${interrupted ? 'held' : 'done'} job`
+    );
+  }
+  const reason = feedback?.slice(0, LIMITS.reasonChars) || null;
+  const patch = { requeueReason, laneId: null, result: null, reason };
+
+  if (interrupted) {
+    if (job.laneId) setLaneJob(ctx, tx, job.laneId, null);
+    const failed = transition(ctx, tx, job, 'failed', patch);
+    return settle(ctx, tx, transition(ctx, tx, failed, 'ready'));
+  }
+
+  // A done job no longer holds its lane, which may be on another job by now: leave it alone.
+  const factory = { landingState: job.landing?.state, requeueReason };
+  const attempts = job.attempts + (requeueReason === 'ci_red' ? 1 : 0);
+  if (requeueReason === 'ci_red' && attempts >= MAX_ATTEMPTS) {
+    assertTransition(job.id, job.state, 'ready', factory);
+    const landing: JobLanding = {
+      ...job.landing!,
+      state: 'needs_human',
+      reason,
+      updatedAt: ctx.now(),
+    };
+    return touch(ctx, tx, job, { attempts, landing });
+  }
+  const ready = transition(ctx, tx, job, 'ready', { ...patch, attempts }, factory);
+  settleDependents(ctx, tx, ready.id);
+  return settle(ctx, tx, ready);
 }
 
 /** Keeps `lane.activeJobId` in step with claims, when the lane is registered. */
