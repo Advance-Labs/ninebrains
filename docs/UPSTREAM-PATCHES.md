@@ -1913,9 +1913,6 @@ docs map.
 |---|---|---|
 | `agents/README.md` | Adds the `software-factory/` plan to the `plans/` list | The docs map must list every plan |
 
-
-
-
 ## 132. Software factory H-05: agent credentials (`sf/h-05`)
 
 All of it is off unless `FACTORY_ENABLED` is on (SEC-49), except the longer secret deny list in
@@ -1936,8 +1933,6 @@ All of it is off unless `FACTORY_ENABLED` is on (SEC-49), except the longer secr
 | `src/core/features/conversations/node/wire-controller.ts` | `acp.attach` is refused. |
 | `src/core/primitives/agents/api/agent-payload.ts` | `agentSupportsAcp` is false, so the UI offers no Chat UI. |
 
-## 132. Software factory H-06: shared gate script and one host-wide lease set (`sf/h-06`)
-
 ## 133. Software factory H-06: shared gate script and one host-wide lease set (`sf/h-06`)
 
 `tooling/scripts/gated.mjs` (new) and `gate-slots.mjs` now share one lease set with the app's tests
@@ -1948,7 +1943,7 @@ inherited from Emdash is listed.
 |---|---|---|
 | `CONTRIBUTING.md` | Gate slot paragraph rewritten; new "Gated commands" section | Documents the shared slots, the config file, the 90-minute cap and how to point the `~/.claude` hook at `gated.mjs` |
 
-## 132. Software factory H-07: workflow hygiene (`sf/h-07`)
+## 134. Software factory H-07: workflow hygiene (`sf/h-07`)
 
 Workflow changes ship as `agents/plans/software-factory/patches/H-07-*.patch` for Lucas to apply
 (agents cannot push workflow files). `tooling/scripts/workflow-hygiene.test.mjs` (new) checks the
@@ -1962,9 +1957,7 @@ result.
 | `.github/workflows/workspace-server-package-check.yml` (patch) | Every action pinned to a SHA; `persist-credentials: false`; comment | G12, G8 |
 | `.github/workflows/release.yml` (patch) | `environment: release` on the `build` and `release` jobs, the two that read secrets | G10: a pushed branch's workflow cannot read release secrets once they live in the Environment |
 
-## 132. Software factory H-10: Electron fuses, remote-debugging refusal, presence (`sf/h-10`)
-
-## 133. Software factory H-10: Electron fuses, remote-debugging refusal, presence (`sf/h-10`)
+## 135. Software factory H-10: Electron fuses, remote-debugging refusal, presence (`sf/h-10`)
 
 Release builds fuse off the Node inspector and `NODE_OPTIONS`, load only an integrity-checked asar,
 and refuse `--remote-debugging-port`/`-pipe`. `runAsNode` stays on: workers, the ACP adapters and
@@ -1983,13 +1976,13 @@ not listed.
 | `src/core/features/gates/node/capabilities/tests-sandbox.ts`, `.test.ts` | Seatbelt denies signals outside the sandbox and the app's mach services | A tests command could signal the app |
 | `agents/workflows/flows.md` (repo root) | Profiling and fuse-smoke commands, and a note on the fused inspector | Maintainers need another way to profile main |
 
-## 133. Software factory E-08: gate leases in the stall watchdog (`sf/e-08`)
+## 136. Software factory E-08: gate leases in the stall watchdog (`sf/e-08`)
 
 A session whose process tree holds or waits for a gate slot is not stalled. The escalations slice,
 `create-local-signals.ts` and the new `stall-gate-lease.test.ts` are Ninebrains-only, so no file
 inherited from Emdash changes.
 
-## 133. Software factory J-02: dispatch budgets, Pause, Resume with presence (`sf/j-02`)
+## 137. Software factory J-02: dispatch budgets, Pause, Resume with presence (`sf/j-02`)
 
 Factory jobs (those with a `source`) pass the budgets before each dispatch; a tripped rule writes a
 persisted Pause that only a presence-checked Resume clears. Wired only with `FACTORY_ENABLED`. New
@@ -2000,7 +1993,7 @@ files and Ninebrains-only slices (brain, mission-control, brain-core) are not li
 | `src/core/manifests/shared/settings-contributions.ts` | Adds `ninebrains.factoryBudgets` and `ninebrains.factoryState` | Budgets, Pause record and day spend survive restarts |
 | `src/core/services/settings/node/wire-controller.ts`, `wire-controller.test.ts` | Refuses renderer writes to `ninebrains.factoryState` | A generic settings write would skip the presence check (R5-4) |
 
-## 134. Software factory J-03: GitHub issue intake (`sf/j-03`)
+## 138. Software factory J-03: GitHub issue intake (`sf/j-03`)
 
 All of it is off unless `FACTORY_ENABLED` is on; the `intake` wire domain then answers
 `unavailable`. New files (the plugin's `impl/github/intake.ts`, the intake slice,
@@ -2015,44 +2008,25 @@ All of it is off unless `FACTORY_ENABLED` is on; the `intake` wire domain then a
 | `apps/emdash-desktop/src/main/bootstrap/boot/wiring.ts` | Passes `intake` to the controllers. |
 | `apps/emdash-desktop/src/core/manifests/node/controllers.ts`, `shared/domain-contracts.ts` | Registers the `intake` domain. |
 
-## 134. Software factory K-01: job worktrees and unattended factory runs (`sf/k-01`)
+## 139. Software factory K-01: job worktrees and unattended factory runs (`sf/k-01`)
 
 No file inherited from Emdash is edited. The job worktrees reach upstream's Task service only
 through the existing lanes `LaneTasksPort`. Everything is dark without `FACTORY_ENABLED`.
 
-## 135. Software factory K-01 review fixes (`sf/k-01`)
+## 140. Software factory K-01 review fixes (`sf/k-01`)
 
 - `packages/core/src/runtimes/workspace-registry/node/runtime.ts`: `resolveProjectConfigFor` drops
   the lifecycle scripts and `shellSetup` for worktrees created on a `factory/` branch, so a job's
   files are never run outside its sandbox.
   `packages/core/src/runtimes/workspace-registry/node/api/delete-worktree.contract.test.ts` covers it.
 
-## 136. Software factory K-01: STOP during verification, preserved files (`sf/k-01`)
+## 141. Software factory K-01: STOP during verification, preserved files (`sf/k-01`)
 
 - `packages/core/src/runtimes/workspace-registry/node/runtime.ts`: `finalizeWorktreeCreation` forces
   `preservePatterns` to `[]` for `factory/` branches, so no `.env` or other preserved file is copied
   into a factory worktree. `packages/core/src/runtimes/workspace-registry/node/api/delete-worktree.contract.test.ts` covers it.
 
-## 137. Software factory H-10: Electron fuses, remote-debugging refusal, presence (`sf/h-10`)
-
-Release builds fuse off the Node inspector and `NODE_OPTIONS`, load only an integrity-checked asar,
-and refuse `--remote-debugging-port`/`-pipe`. `runAsNode` stays on: workers, the ACP adapters and
-brain-mcp need it, so C11 stays open (H-11). New files (presence helper, release guard, fuses, profiling config, smoke) are
-not listed.
-
-| File (under `apps/emdash-desktop/`) | Change | Why |
-|---|---|---|
-| `electron-builder.config.ts`, `electron-builder.canary.config.ts` | `electronFuses: RELEASE_FUSES` | One fuse set for both channels |
-| `package.json` | `package:profiling` script | The only build with the inspector on |
-| `src/entry/main.ts`, `main.test.ts` | Exit before bootstrap on a remote-debugging switch | Same-user code could drive the renderer |
-| `src/main/bootstrap/boot/phases/apply-identity.ts` | Dev builds are named `… Dev` | Own safeStorage item |
-| `src/main/host/secrets/encrypted-app-secrets-store.ts`, `apps/emdash-desktop/src/main/host/secrets/encrypted-app-secrets-store.db.test.ts` | Optional key prefix, `dev:` in dev and profiling builds | They never load release secrets. Dev builds must re-add saved tokens once |
-| `src/main/host/updates/update-service.ts` | Profiling build never updates | It must not become a daily install |
-| `src/core/primitives/app-identity/api/app-identity.ts` | `profiling` variant | Own name and profile |
-| `src/core/features/gates/node/capabilities/tests-sandbox.ts`, `.test.ts` | Seatbelt denies signals outside the sandbox and the app's mach services | A tests command could signal the app |
-| `agents/workflows/flows.md` (repo root) | Profiling and fuse-smoke commands, and a note on the fused inspector | Maintainers need another way to profile main |
-
-## 138. Software factory K-02: gates on headSha, squash commit, secret scan, draft PR (`sf/k-02`)
+## 142. Software factory K-02: gates on headSha, squash commit, secret scan, draft PR (`sf/k-02`)
 
 A factory job's gates now run on a clean checkout of the worker's HEAD; after they pass, main
 pushes one squash commit of its own with the builder PAT and opens a draft PR. All of it is dark
@@ -2065,7 +2039,7 @@ without `FACTORY_ENABLED`. New files (the landing slice's `node/`) are Ninebrain
 | `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Passes `builderToken` (the project's GitHub account token) | Main's push credential |
 | `apps/emdash-desktop/src/main/bootstrap/boot/wiring.ts` | Passes the landing service to the controllers | `landing.status` |
 
-## 139. Software factory K-03: landing state, requeues, merge detection (`sf/k-03`)
+## 143. Software factory K-03: landing state, requeues, merge detection (`sf/k-03`)
 
 Main polls each open factory PR, moves `Job.landing`, requeues on red CI or a conflict, takes a
 ready PR out of draft with the builder PAT and records merges made in the GitHub UI. All of it is
@@ -2075,33 +2049,7 @@ dark without `FACTORY_ENABLED`. New files (the landing slice's `node/`) are Nine
 |---|---|---|
 | `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Passes `clients.pullRequests` to the Ninebrains services | The landing poll reads synced PR data |
 
-## 140. Software factory J-02: dispatch budgets, Pause, Resume with presence (`sf/j-02`)
-
-Factory jobs (those with a `source`) pass the budgets before each dispatch; a tripped rule writes a
-persisted Pause that only a presence-checked Resume clears. Wired only with `FACTORY_ENABLED`. New
-files and Ninebrains-only slices (brain, mission-control, brain-core) are not listed.
-
-| File (under `apps/emdash-desktop/`) | Change | Why |
-|---|---|---|
-| `src/core/manifests/shared/settings-contributions.ts` | Adds `ninebrains.factoryBudgets` and `ninebrains.factoryState` | Budgets, Pause record and day spend survive restarts |
-| `src/core/services/settings/node/wire-controller.ts`, `wire-controller.test.ts` | Refuses renderer writes to `ninebrains.factoryState` | A generic settings write would skip the presence check (R5-4) |
-
-## 141. Software factory J-03: GitHub issue intake (`sf/j-03`)
-
-All of it is off unless `FACTORY_ENABLED` is on; the `intake` wire domain then answers
-`unavailable`. New files (the plugin's `impl/github/intake.ts`, the intake slice,
-`factory-issue-reader.ts`, `create-intake.ts`) are not listed.
-
-| File | Change |
-|---|---|
-| `packages/plugins/src/issues/capabilities/issues.ts`, `types.ts`, `index.ts` | Optional reads: issues by label, one issue's label and edit history, a user's permission, repo admins. |
-| `packages/plugins/src/issues/impl/github/index.ts` | Registers those reads. |
-| `packages/plugins/src/issues/impl/github/index.test.ts` | Tests which 403s read as `forbidden`. |
-| `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Builds intake; `resolveProjectRepositoryUrls` is lifted out of the pull-requests registration so both use it. |
-| `apps/emdash-desktop/src/main/bootstrap/boot/wiring.ts` | Passes `intake` to the controllers. |
-| `apps/emdash-desktop/src/core/manifests/node/controllers.ts`, `shared/domain-contracts.ts` | Registers the `intake` domain. |
-
-## 142. Software factory V-04: Settings → Factory and Stats (`sf/v-04`)
+## 144. Software factory V-04: Settings → Factory and Stats (`sf/v-04`)
 
 Settings → Factory saves intake through J-03's presence-checked `intake` domain and the caps through
 the app settings; Mission Control gets a Stats popover. Both show only with `FACTORY_ENABLED`. New
