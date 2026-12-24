@@ -1903,3 +1903,12 @@ F10 and F15's stage A part as end-to-end tests. The harness is new
 |---|---|---|
 | `vitest.config.ts` | `factory` project | Runs the scenarios in `pnpm run test`, so in CI too |
 | `package.json` | `test:factory` script | The one command that runs the harness |
+
+## 131. Software factory build plan (`ninebrains/next-steps-gv5ga`)
+
+Docs only. Adds the multi-lane plan under `agents/plans/software-factory/` and lists it in the agent
+docs map.
+
+| File | Change | Why |
+|---|---|---|
+| `agents/README.md` | Adds the `software-factory/` plan to the `plans/` list | The docs map must list every plan |
