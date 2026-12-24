@@ -2058,3 +2058,10 @@ files and Ninebrains-only slices (brain, intake, mission-control) are not listed
 | File (under `apps/emdash-desktop/`) | Change | Why |
 |---|---|---|
 | `src/core/features/settings/browser/search/settings-search.ts` | Better description and keywords on the Factory entry | Search finds repositories and maintainers |
+
+## 145. Software factory I-B: stage B scenarios (`sf/i-b`)
+
+| File                                             | Change                                                                  | Why                                                                      |
+| ------------------------------------------------ | ----------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `apps/emdash-desktop/vitest.config.ts`           | `browser` project includes `tooling/factory-harness/**/*.browser.test.tsx` | F20 renders the Mission Control surfaces in a real browser               |
+| `apps/emdash-desktop/tsconfig.{node,browser}.json` | That file moves from the Node program to the browser program          | It imports renderer components, which the Node program must not see      |
