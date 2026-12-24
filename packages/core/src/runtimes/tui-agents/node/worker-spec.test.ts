@@ -25,7 +25,7 @@ describe('tuiAgentsWorkerSpec', () => {
   });
 
   it('passes on what a shared host adds', () => {
-    const shared = { imagesDirectory: '/data/images', hookEndpointPath: '/data/hooks.json' };
+    const shared = { imagesDirectory: '/data/images' };
     const [component, options] = tuiAgentsWorkerSpec({
       pluginRegistry: createPluginRegistry<CLIAgentPluginProvider>(),
       executable: '/w/tui-agents.mjs',
@@ -35,5 +35,19 @@ describe('tuiAgentsWorkerSpec', () => {
       shared,
     });
     expect(component.configSchema.parse(options.config)).toMatchObject({ shared });
+  });
+
+  it('passes the hook endpoint file on without a shared host', () => {
+    const [component, options] = tuiAgentsWorkerSpec({
+      pluginRegistry: createPluginRegistry<CLIAgentPluginProvider>(),
+      executable: '/w/tui-agents.mjs',
+      env: {},
+      dependencies: {} as TuiAgentsWorkerSpecInput['dependencies'],
+      intentsFilePath: '/data/tui-intents.json',
+      hookEndpointFilePath: '/data/hooks.json',
+    });
+    const config = component.configSchema.parse(options.config);
+    expect(config).toMatchObject({ hookEndpointFilePath: '/data/hooks.json' });
+    expect(config.shared).toBeUndefined();
   });
 });

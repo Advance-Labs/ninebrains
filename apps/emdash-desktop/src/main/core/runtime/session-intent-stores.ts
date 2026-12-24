@@ -5,6 +5,7 @@ import { app } from 'electron';
 export type SessionIntentFilePaths = {
   acp: string;
   tuiAgents: string;
+  tuiAgentsHookEndpoint: string;
 };
 
 export function sessionIntentFilePaths(): SessionIntentFilePaths {
@@ -12,6 +13,7 @@ export function sessionIntentFilePaths(): SessionIntentFilePaths {
   return {
     acp: join(userData, 'acp-session-intents.json'),
     tuiAgents: join(userData, 'tui-session-intents.json'),
+    tuiAgentsHookEndpoint: join(userData, 'tui-agent-hook-endpoint.json'),
   };
 }
 
