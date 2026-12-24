@@ -1893,3 +1893,13 @@ inherited from Emdash are listed.
 | `src/core/services/notifications/node/producers/agent-status-producer.ts` | No `agent-attention` with Mission Control on | Replaced, never both; `agent-complete` unchanged |
 | `src/core/features/workbench/browser/window-scope.tsx` | Calls `useReportFocusedTask` | Main has no other view of the focused task |
 | `packages/core/src/runtimes/acp/node/session/permission-broker.test.ts` *(new)* | A pending permission never expires | The in-app band waits as before |
+
+## 130. Software factory I-A: harness and stage A scenarios (`sf/i-a`)
+
+F10 and F15's stage A part as end-to-end tests. The harness is new
+(`apps/emdash-desktop/tooling/factory-harness/`); only files inherited from Emdash are listed.
+
+| File (under `apps/emdash-desktop/`) | Change | Why |
+|---|---|---|
+| `vitest.config.ts` | `factory` project | Runs the scenarios in `pnpm run test`, so in CI too |
+| `package.json` | `test:factory` script | The one command that runs the harness |
