@@ -131,6 +131,49 @@ describe('BrainService', () => {
     await vi.waitFor(() => expect(peek(service.views.dispatcher).factoryPause).toBeNull());
   });
 
+  it('pauses the factory without presence, across a restart, holding only factory jobs', async () => {
+    const brain = new Brain({ store: new InMemoryBrainStore() });
+    let state = DEFAULT_FACTORY_STATE;
+    const newGate = () =>
+      new FactoryBudgetGate({
+        brain,
+        budgets: async () => factoryBudgetsSchema.parse({}),
+        state: { get: async () => state, set: async (next) => void (state = next) },
+        freeDiskGb: async () => 100,
+      });
+    const confirmPresence = vi.fn(async () => true);
+    const first = await setup({ brain, factory: { gate: newGate(), confirmPresence } });
+    expect(await first.service.pauseFactory('back on Monday')).toEqual({
+      success: true,
+      data: undefined,
+    });
+    expect(confirmPresence).not.toHaveBeenCalled();
+
+    const job = brain.createJob(APP_IDENTITY, {
+      projectId: 'p1',
+      title: 'factory',
+      source: {
+        kind: 'manual',
+        externalId: 'm1',
+        url: null,
+        trusted: true,
+        trustedLabelAt: 1,
+        trustedContentHash: 'x',
+      },
+    });
+    const own = brain.createJob(APP_IDENTITY, { projectId: 'p1', title: 'mine' });
+    const { service } = await setup({ brain, factory: { gate: newGate(), confirmPresence } });
+    service.start();
+    await vi.waitFor(() =>
+      expect(peek(service.views.dispatcher).factoryPause).toEqual({
+        reasons: ['back on Monday'],
+        source: 'user',
+      })
+    );
+    await vi.waitFor(() => expect(brain.getJob(APP_IDENTITY, own.id).laneId).toBe('lane-1'));
+    expect(brain.getJob(APP_IDENTITY, job.id).state).toBe('ready');
+  });
+
   it('counts a factory job’s run cost toward the day, priced by its profile', async () => {
     const brain = new Brain({ store: new InMemoryBrainStore() });
     let state = DEFAULT_FACTORY_STATE;

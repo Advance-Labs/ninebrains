@@ -5,7 +5,7 @@ import { Titlebar } from '@core/features/workbench/contributions/browser/Titleba
 import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import { useViewParams } from '@core/primitives/navigation/browser/navigation-hooks';
 import { defineViewRuntime } from '@core/primitives/views/react';
-import { FactoryPauseBanner } from './factory-pause-banner';
+import { FactoryPauseBanner, FactoryPauseButton } from './factory-pause-banner';
 import { MissionControlList } from './mission-control-list';
 import { PeekDrawer } from './peek-drawer';
 import { RowChips } from './row-chips';
@@ -16,8 +16,18 @@ function MissionControlViewWrapper({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+function FactoryPauseAction() {
+  const { paused, pause } = useFactoryPause();
+  return <FactoryPauseButton paused={paused} onPause={pause} />;
+}
+
 function MissionControlTitlebar() {
-  return <Titlebar leftSlot={<span className="text-sm font-medium">Mission Control</span>} />;
+  return (
+    <Titlebar
+      leftSlot={<span className="text-sm font-medium">Mission Control</span>}
+      rightSlot={FACTORY_ENABLED && <FactoryPauseAction />}
+    />
+  );
 }
 
 function FactoryPause() {

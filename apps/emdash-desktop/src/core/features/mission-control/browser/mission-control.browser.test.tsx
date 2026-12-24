@@ -2,7 +2,7 @@ import '@emdash/ui/style.css';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FactoryPauseBanner } from './factory-pause-banner';
+import { FactoryPauseBanner, FactoryPauseButton } from './factory-pause-banner';
 import { MissionControlList } from './mission-control-list';
 import { PermissionList } from './permission-list';
 import type { MissionRow } from './rows';
@@ -68,6 +68,17 @@ describe('mission control', () => {
     ]);
     await act(async () => button('Resume')!.click());
     expect(onResume).toHaveBeenCalledOnce();
+  });
+
+  it('offers Pause only while the factory is known to be running', async () => {
+    const onPause = vi.fn();
+    await render(<FactoryPauseButton paused={undefined} onPause={onPause} />);
+    expect(button('Pause factory')).toBeUndefined();
+    await render(<FactoryPauseButton paused onPause={onPause} />);
+    expect(button('Pause factory')).toBeUndefined();
+    await render(<FactoryPauseButton paused={false} onPause={onPause} />);
+    await act(async () => button('Pause factory')!.click());
+    expect(onPause).toHaveBeenCalledOnce();
   });
 
   it('collapses Done to its count and shows a row per session', async () => {

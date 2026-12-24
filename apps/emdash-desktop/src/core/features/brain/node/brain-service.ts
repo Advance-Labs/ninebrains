@@ -451,6 +451,20 @@ export class BrainService {
     return ok(undefined);
   }
 
+  /** Holds new factory jobs until Resume. Stopping needs no presence; only starting does. */
+  async pauseFactory(reason: string): Promise<Result<void, BrainError>> {
+    const { factory } = this.deps;
+    if (!factory) return err({ type: 'unavailable', message: 'The factory is off.' });
+    try {
+      await factory.gate.pause('user', reason);
+    } catch (error) {
+      this.deps.onError('brain: factory pause failed', error);
+      return err({ type: 'internal', message: 'The Brain could not do that.' });
+    }
+    this.dispatcher.schedule();
+    return ok(undefined);
+  }
+
   /** Persists the mode with the lane first, so a restart keeps it (the dispatcher mirrors it). */
   async setLaneMode(laneId: string, mode: LaneRunMode): Promise<Result<void, BrainError>> {
     try {
