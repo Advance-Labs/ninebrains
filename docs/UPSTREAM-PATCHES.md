@@ -1912,3 +1912,17 @@ docs map.
 | File | Change | Why |
 |---|---|---|
 | `agents/README.md` | Adds the `software-factory/` plan to the `plans/` list | The docs map must list every plan |
+
+## 132. Software factory H-07: workflow hygiene (`sf/h-07`)
+
+Workflow changes ship as `agents/plans/software-factory/patches/H-07-*.patch` for Lucas to apply
+(agents cannot push workflow files). `tooling/scripts/workflow-hygiene.test.mjs` (new) checks the
+result.
+
+| File | Change | Why |
+|---|---|---|
+| `CONTRIBUTING.md` | "CI and merging" no longer says the repository is private on the free plan | It is public, so a ruleset can require `ci-ok` |
+| `.github/workflows/build-matrix.yml` (patch) | `actions/checkout` pinned to a SHA with `persist-credentials: false`; comment | Threat-model G12, G8 |
+| `.github/workflows/code-consistency-check.yml` (patch) | Every action pinned to a SHA; `persist-credentials: false`; comment | G12, G8 |
+| `.github/workflows/workspace-server-package-check.yml` (patch) | Every action pinned to a SHA; `persist-credentials: false`; comment | G12, G8 |
+| `.github/workflows/release.yml` (patch) | `environment: release` on the `build` and `release` jobs, the two that read secrets | G10: a pushed branch's workflow cannot read release secrets once they live in the Environment |
