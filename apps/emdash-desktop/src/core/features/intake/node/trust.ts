@@ -17,8 +17,9 @@ export const contentHash = (content: { title: string; body: string }): string =>
 /** The job's title and body: the issue's title, its body in a code fence, and the link. */
 export function jobContent(issue: { title: string; body: string; url: string }) {
   const title = issue.title.slice(0, LIMITS.titleChars).trim() || issue.url;
-  // Room for the fences, the title and the link.
-  const body = Buffer.from(issue.body)
+  // Each fence outgrows the longest run in the body, so runs are capped to keep them small.
+  // The rest of the 4096 is room for the fences, the title and the link.
+  const body = Buffer.from(issue.body.replace(/`{17,}/g, '`'.repeat(16)))
     .subarray(0, LIMITS.bodyBytes - 4096)
     .toString();
   const longest = Math.max(2, ...(body.match(/`+/g) ?? []).map((run) => run.length));

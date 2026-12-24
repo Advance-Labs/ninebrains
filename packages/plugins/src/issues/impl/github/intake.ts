@@ -97,6 +97,23 @@ type HistoryResponse = {
 
 const user = (actor: Actor) => (actor?.__typename === 'User' ? actor.login : null);
 
+/**
+ * A 403 about the token's permissions. Secondary rate limits and abuse blocks are 403 too, so
+ * anything else, or anything with `retry-after`, is transient.
+ */
+function isMissingPermission(error: unknown): boolean {
+  const { status, message, response } = error as {
+    status?: number;
+    message?: string;
+    response?: { headers?: Record<string, unknown> };
+  };
+  return (
+    status === 403 &&
+    !response?.headers?.['retry-after'] &&
+    /Resource not accessible by|Must have push access/i.test(message ?? '')
+  );
+}
+
 export async function getIssueHistory(
   host: ConnectedIntegrationHostContext,
   opts: IssueGetOpts
@@ -167,7 +184,7 @@ export async function getCollaboratorPermission(
     const mapped = toGitHubIntegrationError(error, 'Unable to read the GitHub permission.');
     // Anything transient stays an error, so it never reads as "not a maintainer".
     if (mapped.type === 'not_found_or_no_access') return ok('none');
-    if ((error as { status?: number }).status === 403 && mapped.type === 'auth_failed') {
+    if (mapped.type === 'auth_failed' && isMissingPermission(error)) {
       return ok('forbidden');
     }
     return err(mapped);

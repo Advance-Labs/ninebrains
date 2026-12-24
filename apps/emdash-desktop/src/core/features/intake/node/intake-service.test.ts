@@ -1,4 +1,4 @@
-import { Brain, InMemoryBrainStore, type Identity, type Job } from '@ninebrains/brain-core';
+import { Brain, InMemoryBrainStore, LIMITS, type Identity, type Job } from '@ninebrains/brain-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FactoryIntakeSettings } from '@core/features/brain/api/factory-budgets';
 import { createFactoryIssueReader } from '@core/features/issues/api/node/factory-issue-reader';
@@ -31,10 +31,12 @@ function fakeGitHub() {
   let clock = 1_000;
   let permissionStatus = 200;
   const requests: string[] = [];
-  const reply = (status: number, body: unknown) =>
+  let permissionHeaders: Record<string, string> = {};
+  let permissionMessage = 'no';
+  const reply = (status: number, body: unknown, headers: Record<string, string> = {}) =>
     new Response(JSON.stringify(body), {
       status,
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...headers },
     });
 
   const fetchMock = vi.fn(async (input: string, init?: { body?: string }) => {
@@ -61,7 +63,9 @@ function fakeGitHub() {
     }
     const permission = /collaborators\/([^/]+)\/permission$/.exec(url.pathname);
     if (permission) {
-      if (permissionStatus !== 200) return reply(permissionStatus, { message: 'no' });
+      if (permissionStatus !== 200) {
+        return reply(permissionStatus, { message: permissionMessage }, permissionHeaders);
+      }
       return reply(200, { permission: permissions[permission[1]!] ?? 'none' });
     }
     if (url.pathname.endsWith('/collaborators')) {
@@ -90,7 +94,15 @@ function fakeGitHub() {
     fetchMock,
     requests,
     permissions,
-    forbidPermissionReads: () => (permissionStatus = 403),
+    forbidPermissionReads: () => {
+      permissionStatus = 403;
+      permissionMessage = 'Resource not accessible by personal access token';
+    },
+    limitPermissionReads: () => {
+      permissionStatus = 403;
+      permissionMessage = 'You have exceeded a secondary rate limit.';
+      permissionHeaders = { 'retry-after': '60', 'x-ratelimit-remaining': '4999' };
+    },
     failPermissionReads: () => (permissionStatus = 500),
     open(number: number, body = 'Do the thing.') {
       issues.set(number, {
@@ -312,6 +324,46 @@ describe('GitHub intake trust rule', () => {
     github.failPermissionReads();
     expect(await only()).toEqual(job);
     expect(warn).toHaveBeenCalled();
+  });
+
+  it('leaves a trusted job as it is on a secondary rate limit', async () => {
+    const { github, only, warn } = setup();
+    github.open(1);
+    github.label(1, 'lucas');
+    const job = await only();
+    github.limitPermissionReads();
+    expect(await only()).toEqual(job);
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['one long backtick run', `${'x'.repeat(20_000)}${'`'.repeat(5_000)}`],
+    ['only backticks', '`'.repeat(40_000)],
+  ])('imports a body with %s within the size limit', async (_name, body) => {
+    const { github, only } = setup();
+    github.open(1, body);
+    github.label(1, 'lucas');
+    const job = await only();
+    expect(job.state).toBe('ready');
+    expect(Buffer.byteLength(job.body)).toBeLessThanOrEqual(LIMITS.bodyBytes);
+  });
+
+  it('keeps going, and does not archive, when one issue cannot be written', async () => {
+    const { github, service, brain, jobs, warn } = setup();
+    github.open(1);
+    github.label(1, 'lucas');
+    await service.sync();
+    github.close(1);
+    github.open(2);
+    github.label(2, 'lucas');
+    github.open(3);
+    github.label(3, 'lucas');
+    vi.spyOn(brain, 'createJob').mockImplementationOnce(() => {
+      throw new Error('bad issue');
+    });
+    await service.sync();
+    expect(jobs().map((job) => job.source!.externalId)).toEqual(['acme/widgets#3']);
+    expect(warn).toHaveBeenCalledWith('factory intake: issue failed', expect.anything());
   });
 
   it.each([{ enabled: false }, { paused: true }])('does not sync with %o', async (options) => {

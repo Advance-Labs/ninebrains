@@ -177,9 +177,18 @@ export class IntakeService {
         }
       }
       // No awaits from here to the write, so the job cannot move underneath it.
-      this.apply(projectId, repo, `${repo}${identifier}`, issue, (login) =>
-        trustedLogins.has(login?.toLowerCase() ?? '')
-      );
+      // One issue the Brain refuses must not stop the demotions and the archive pass after it.
+      try {
+        this.apply(projectId, repo, `${repo}${identifier}`, issue, (login) =>
+          trustedLogins.has(login?.toLowerCase() ?? '')
+        );
+      } catch (error) {
+        this.deps.log.warn('factory intake: issue failed', {
+          repo,
+          identifier,
+          error: String(error),
+        });
+      }
     }
 
     for (const job of brain.listJobs(identity, { projectId })) {
