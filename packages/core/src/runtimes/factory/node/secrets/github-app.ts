@@ -50,8 +50,11 @@ export function createGitHubAppTokenMinter({
       signal: AbortSignal.timeout(10_000),
     });
     if (response.ok) return ok((await response.json()) as Record<string, unknown>);
+    // A secondary rate limit answers 403 with `retry-after` while requests remain.
     const throttled =
-      response.status === 429 || response.headers.get('x-ratelimit-remaining') === '0';
+      response.status === 429 ||
+      response.headers.has('retry-after') ||
+      response.headers.get('x-ratelimit-remaining') === '0';
     return err(throttled || response.status >= 500 ? ('network' as const) : ('auth' as const));
   }
 

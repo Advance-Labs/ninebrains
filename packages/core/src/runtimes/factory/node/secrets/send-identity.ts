@@ -1,7 +1,8 @@
 /**
  * The send-identity check (SEC-54, R3-5): Slack and Linear may send only as a bot. A token of the
- * wrong kind turns that source's sending off and raises one `host` escalation. An identity that
- * cannot be read also turns sending off; the source itself reports why. GitHub needs no check: the
+ * wrong kind turns that source's sending off and raises one `host` escalation, retracted once a
+ * check reads a bot again. An identity that cannot be read also turns sending off and leaves the
+ * escalation as it is; the source itself reports why. GitHub needs no check: the
  * only GitHub credential on the host mints installation tokens.
  */
 import type { EscalationInput } from '../../api/escalations';
@@ -9,11 +10,13 @@ import type { MonitorConfig } from '../../api/monitor';
 import type { SecretStore } from '../../api/ports';
 
 export type SendSource = 'slack' | 'linear';
-type Identity = 'bot' | 'mismatch' | 'unverified';
+export type Identity = 'bot' | 'mismatch' | 'unverified';
 
 export interface SendIdentityDeps {
   secrets: SecretStore;
   publish(input: EscalationInput): Promise<unknown>;
+  /** Retracts the live escalation with this dedupe key, if there is one. */
+  retract(dedupeKey: string, reason: 'resolved'): Promise<unknown>;
   fetch?: typeof fetch;
 }
 
@@ -78,26 +81,29 @@ async function linearIdentity(
 /** Run at start and on every config change. Returns the config that may be used. */
 export async function checkSendIdentities(
   config: MonitorConfig,
-  { secrets, publish, fetch: request = fetch }: SendIdentityDeps
-): Promise<{ config: MonitorConfig; mismatched: SendSource[] }> {
-  const mismatched: SendSource[] = [];
+  { secrets, publish, retract, fetch: request = fetch }: SendIdentityDeps
+): Promise<{ config: MonitorConfig; identities: Partial<Record<SendSource, Identity>> }> {
+  /** Configured sources only. */
+  const identities: Partial<Record<SendSource, Identity>> = {};
 
   async function verify(source: SendSource): Promise<boolean> {
     if (!config[source]) return false;
     const secret = await secrets.get(source === 'slack' ? 'slack-bot-token' : 'linear-api-key');
-    if (!secret.success) return false;
-    let identity: Identity;
+    let identity: Identity = 'unverified';
     try {
-      identity =
-        source === 'slack'
-          ? await slackIdentity(request, secret.data)
-          : await linearIdentity(request, secret.data, config.github?.user ?? null);
+      if (secret.success) {
+        identity =
+          source === 'slack'
+            ? await slackIdentity(request, secret.data)
+            : await linearIdentity(request, secret.data, config.github?.user ?? null);
+      }
     } catch {
-      identity = 'unverified';
+      // stays unverified
     }
+    identities[source] = identity;
+    const key = `send-identity:${source}`;
+    if (identity === 'bot') await retract(`host:${key}`, 'resolved');
     if (identity === 'mismatch') {
-      mismatched.push(source);
-      const key = `send-identity:${source}`;
       await publish({
         kind: 'host',
         title: `Sending is off for ${source === 'slack' ? 'Slack' : 'Linear'}`,
@@ -119,12 +125,7 @@ export async function checkSendIdentities(
   const gate = <T extends { sendAllowed: boolean }>(value: T | null, verified: boolean) =>
     value && { ...value, sendAllowed: value.sendAllowed && verified };
 
-  return {
-    config: {
-      github: config.github,
-      linear: gate(config.linear, await verify('linear')),
-      slack: gate(config.slack, await verify('slack')),
-    },
-    mismatched,
-  };
+  const linear = gate(config.linear, await verify('linear'));
+  const slack = gate(config.slack, await verify('slack'));
+  return { config: { github: config.github, linear, slack }, identities };
 }

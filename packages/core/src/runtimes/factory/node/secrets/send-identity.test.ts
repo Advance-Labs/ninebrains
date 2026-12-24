@@ -46,17 +46,30 @@ async function run(options: {
       secrets,
       fetch,
       publish: (input) => escalations.publish({ role: 'host', deviceId: null }, input),
+      retract: async (dedupeKey, reason) => {
+        for (const e of escalations.list()) {
+          if (e.dedupeKey === dedupeKey) escalations.retract(null, e.id, reason);
+        }
+      },
     });
   const result = await check();
   await check(); // a config change checks again and raises nothing new
-  return { result, escalations: escalations.list(), fetch };
+  return {
+    result,
+    escalations: escalations.list(),
+    fetch,
+    check,
+    secrets,
+    options,
+    list: () => escalations.list(),
+  };
 }
 
 describe('send identity check', () => {
   it('keeps sending on for a Slack bot and a Linear app actor with exactly two scopes', async () => {
     const { result, escalations } = await run({});
     expect(result.config).toEqual(config);
-    expect(result.mismatched).toEqual([]);
+    expect(result.identities).toEqual({ slack: 'bot', linear: 'bot' });
     expect(escalations).toEqual([]);
   });
 
@@ -72,7 +85,7 @@ describe('send identity check', () => {
     const [source, , options] = args;
     const { result, escalations } = await run(options);
     expect(result.config[source]?.sendAllowed).toBe(false);
-    expect(result.mismatched).toEqual([source]);
+    expect(result.identities[source]).toBe('mismatch');
     expect(escalations).toHaveLength(1);
     expect(escalations[0]).toMatchObject({
       kind: 'host',
@@ -90,7 +103,22 @@ describe('send identity check', () => {
     const { result, escalations } = await run({ offline: true });
     expect(result.config.slack?.sendAllowed).toBe(false);
     expect(result.config.linear?.sendAllowed).toBe(false);
-    expect(result.mismatched).toEqual([]);
+    expect(result.identities).toEqual({ slack: 'unverified', linear: 'unverified' });
     expect(escalations).toEqual([]);
+  });
+
+  it('retracts the escalation as resolved once a good token is in place', async () => {
+    const { check, secrets, list } = await run({ slack: userToken });
+    await secrets.set('slack-bot-token', botToken);
+    expect((await check()).identities.slack).toBe('bot');
+    expect(list()).toMatchObject([{ state: 'retracted', retractReason: 'resolved' }]);
+  });
+
+  it('keeps the escalation open while the recheck is offline', async () => {
+    const { check, secrets, options, list } = await run({ slack: userToken });
+    await secrets.set('slack-bot-token', botToken);
+    options.offline = true;
+    expect((await check()).identities.slack).toBe('unverified');
+    expect(list()).toMatchObject([{ state: 'open' }]);
   });
 });

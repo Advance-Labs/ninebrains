@@ -12,13 +12,17 @@ const { privateKey, publicKey } = generateKeyPairSync('rsa', {
 
 const HOUR = 3_600_000;
 
-async function setup(options: { status?: number; appId?: string } = {}) {
+async function setup(
+  options: { status?: number; headers?: Record<string, string>; appId?: string } = {}
+) {
   let now = 1_800_000_000_000;
   let minted = 0;
   const secrets = createFakeSecretStore();
   await secrets.set('github-sentinel-app.pem', privateKey);
   const fetch = vi.fn(async (url: string | URL | Request, _init?: RequestInit) => {
-    if (options.status) return new Response('{}', { status: options.status });
+    if (options.status) {
+      return new Response('{}', { status: options.status, headers: options.headers });
+    }
     if (String(url).endsWith('/installation')) return Response.json({ id: 42 });
     return Response.json(
       { token: `fixture-${++minted}`, expires_at: new Date(now + HOUR).toISOString() },
@@ -105,6 +109,15 @@ describe('GitHub App token minter', () => {
     [502, 'network'],
   ] as const)('maps HTTP %i to %s', async (status, expected) => {
     const { minter } = await setup({ status });
+    expect(await minter.mint('acme/widgets', { issues: 'read' })).toEqual(err(expected));
+  });
+
+  it.each([
+    ['a plain 403', {}, 'auth'],
+    ['a secondary rate limit', { 'retry-after': '60', 'x-ratelimit-remaining': '12' }, 'network'],
+    ['a spent primary limit', { 'x-ratelimit-remaining': '0' }, 'network'],
+  ] as const)('maps HTTP 403 with %s', async (_label, headers, expected) => {
+    const { minter } = await setup({ status: 403, headers });
     expect(await minter.mint('acme/widgets', { issues: 'read' })).toEqual(err(expected));
   });
 
