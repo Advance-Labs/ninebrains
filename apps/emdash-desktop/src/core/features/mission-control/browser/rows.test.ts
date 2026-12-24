@@ -1,4 +1,6 @@
+import { Brain, InMemoryBrainStore, type Job } from '@ninebrains/brain-core';
 import { describe, expect, it } from 'vitest';
+import { jobView } from '@core/features/brain/api/job-view';
 import {
   buildMissionRows,
   digestLines,
@@ -36,6 +38,8 @@ const job = (over: Partial<MissionJob> = {}): MissionJob => ({
   reason: null,
   updatedAt: 100,
   taskId: null,
+  proposed: false,
+  landing: null,
   ...over,
 });
 
@@ -144,7 +148,9 @@ describe('mission control rows', () => {
   });
 
   it('keeps a ready PR in Ready for review and never in the Digest', () => {
-    const jobs = [job({ state: 'done', landing: { state: 'ready', ci: 'green' } })];
+    const jobs = [
+      job({ state: 'done', landing: { state: 'ready', ci: 'green', tier: 'low', reason: null } }),
+    ];
     const rows = build({ jobs, stalls: new Map([['job:j1', 'first']]) });
     expect(rows[0]?.group).toBe('ready_for_review');
     expect(digestLines(rows, jobs)).toEqual([]);
@@ -157,7 +163,13 @@ describe('mission control rows', () => {
         task('old', conversation({ status: 'error', lastInteractedAt: 10 })),
         task('turn', conversation({ status: 'completed', seen: false, lastInteractedAt: 1 })),
       ],
-      jobs: [job({ state: 'done', landing: { state: 'ready', ci: 'green' }, updatedAt: 800 })],
+      jobs: [
+        job({
+          state: 'done',
+          landing: { state: 'ready', ci: 'green', tier: 'low', reason: null },
+          updatedAt: 800,
+        }),
+      ],
     });
     const groups = groupRows(rows);
     expect(groups.needs_you.map((r) => r.id)).toEqual(['old', 'new']);
@@ -170,5 +182,63 @@ describe('mission control rows', () => {
     expect(build({ tasks: tasks('working') }, memory)[0]?.since).toBe(500);
     expect(build({ tasks: tasks('working') }, memory, NOW + 5)[0]?.since).toBe(500);
     expect(build({ tasks: tasks('error') }, memory, NOW + 9)[0]?.since).toBe(NOW + 9);
+  });
+
+  it('does not restart time in state when conversations load after the first derivation', () => {
+    const memory: RowMemory = new Map();
+    expect(build({ tasks: [task('t1')] }, memory)[0]?.signal).toBe('no_signal');
+    const tasks = [task('t1', conversation({ status: 'error' }))];
+    expect(build({ tasks }, memory, NOW + 5)[0]).toMatchObject({ group: 'needs_you', since: 500 });
+  });
+
+  it('gets proposals, ready PRs and stuck landings from real Brain jobs', () => {
+    const brain = new Brain({ store: new InMemoryBrainStore() });
+    const real = (title: string, over: Partial<Job>) => ({
+      ...brain.createJob({ role: 'brain', brainId: 'b' }, { projectId: 'p1', title }),
+      ...over,
+    });
+    const landing = (state: 'ready' | 'needs_human'): Job['landing'] => ({
+      state,
+      tier: 'low',
+      repo: 'o/r',
+      branch: 'factory/j',
+      baseBranch: 'main',
+      prNumber: 1,
+      prHeadSha: null,
+      ci: 'green',
+      mergeable: true,
+      lastFactoryPushSha: null,
+      baseSyncSha: null,
+      mergedSha: null,
+      mergedHeadSha: null,
+      mergedTreeMatches: null,
+      mergedBy: null,
+      mergedAt: null,
+      reason: state === 'needs_human' ? 'merge conflict' : null,
+      updatedAt: 1,
+    });
+    const source = {
+      kind: 'monitor',
+      externalId: 'e1',
+      url: null,
+      trusted: false,
+      trustedLabelAt: null,
+      trustedContentHash: null,
+    } as const;
+    const jobs = [
+      real('proposal', { state: 'proposed', source }),
+      real('pr', { state: 'done', landing: landing('ready') }),
+      real('stuck', { state: 'done', landing: landing('needs_human') }),
+    ].map((j) => ({ ...jobView(j), taskId: null }));
+    const rows = build({ jobs });
+
+    expect(rows.map((r) => [r.name, r.group, r.activity, r.tier, r.ci])).toEqual([
+      ['pr', 'ready_for_review', 'PR ready for review', 'low', 'green'],
+      ['stuck', 'needs_you', 'merge conflict', 'low', 'green'],
+    ]);
+    expect(digestLines(rows, jobs).map((l) => [l.kind, l.title, l.detail])).toEqual([
+      ['proposal', 'proposal', null],
+      ['blocked', 'stuck', 'merge conflict'],
+    ]);
   });
 });

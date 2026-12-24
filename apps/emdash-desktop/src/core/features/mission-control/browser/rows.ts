@@ -35,8 +35,8 @@ export type MissionJob = {
   updatedAt: number;
   /** Null for a job that no lane (and so no task) holds. */
   taskId: string | null;
-  proposed?: boolean;
-  landing?: (NonNullable<FleetSignals['landing']> & { tier?: string }) | null;
+  proposed: boolean;
+  landing: (NonNullable<FleetSignals['landing']> & { tier: string; reason: string | null }) | null;
 };
 
 export type MissionInput = {
@@ -93,7 +93,7 @@ function activityFor(
       return 'waiting for input';
     }
     if (stall === 'second') return 'stalled';
-    return job?.reason ?? 'needs you';
+    return job?.reason ?? job?.landing?.reason ?? 'needs you';
   }
   if (group === 'ready_for_review') {
     return job?.landing?.state === 'ready' ? 'PR ready for review' : 'your turn';
@@ -116,7 +116,7 @@ function toRow(
   const stall = input.stalls.get(base.id) ?? null;
   const previous = memory.get(base.id);
   const derived = deriveFleetGroup({
-    job: job ? { state: job.state, proposed: job.proposed ?? false } : null,
+    job: job ? { state: job.state, proposed: job.proposed } : null,
     agent: conversation
       ? {
           status: conversation.status,
@@ -139,7 +139,8 @@ function toRow(
       : previous
         ? now
         : (conversation?.lastInteractedAt ?? job?.updatedAt ?? now);
-  memory.set(base.id, { group: derived.group, since });
+  // A row with nothing loaded yet (conversations arrive late) has not entered a group.
+  if (conversation || job || previous) memory.set(base.id, { group: derived.group, since });
 
   return {
     ...base,
@@ -229,8 +230,10 @@ export function digestLines(
   for (const row of rows) {
     const job = row.jobId ? jobsById.get(row.jobId) : undefined;
     if (job?.landing?.state === 'ready') continue;
-    if (job?.state === 'blocked' || job?.state === 'failed') {
-      lines.set(row.id, { id: row.id, kind: 'blocked', title: row.name, detail: job.reason });
+    const needsHuman = job?.landing?.state === 'needs_human';
+    if (job?.state === 'blocked' || job?.state === 'failed' || needsHuman) {
+      const detail = job?.reason ?? job?.landing?.reason ?? null;
+      lines.set(row.id, { id: row.id, kind: 'blocked', title: row.name, detail });
     } else if (row.stall === 'first') {
       lines.set(row.id, { id: row.id, kind: 'stall', title: row.name, detail: null });
     }
