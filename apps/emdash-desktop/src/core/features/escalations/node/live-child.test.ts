@@ -22,6 +22,12 @@ describe('createLiveChildProbe', () => {
     expect(await createLiveChildProbe(probe({ 10: [old, fresh] }))(session, since)).toBe(true);
   });
 
+  it('counts a session with no known process root, such as ACP, as busy', async () => {
+    // An ACP session has no pid and no tmux pane, yet may be running a long quiet command.
+    const has = createLiveChildProbe(probe({ 10: [fresh] }));
+    expect(await has({ conversationId: 'acp' }, since)).toBe(true);
+  });
+
   it("looks under the conversation's tmux pane", async () => {
     const name = makeTmuxSessionName(tmuxSessionIdentity('conversation', 'c1'), 'repo');
     const has = createLiveChildProbe(probe({ 77: [fresh] }, `other-0000000000 5\n${name} 77\n`));

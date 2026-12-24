@@ -101,17 +101,26 @@ describe('LocalSignalsService', () => {
   it('holds a pending ACP permission in Needs you until it is answered', async () => {
     const { state, service, publish } = setup();
     await service.tick();
-    state.rows = [row('working')];
-    state.permissions = ['c1'];
-    state.now = MIN;
-    await service.tick();
-    await service.tick();
-    expect(group(service, 'working')).toBe('needs_you');
+    // The ACP status bridge holds the row at `awaiting-input` while a permission is pending, and
+    // moves it back to `working` once it is answered mid-turn (agent-status-transition.ts).
+    const ask = async () => {
+      state.rows = [row('awaiting-input')];
+      state.permissions = ['c1'];
+      state.now += MIN;
+      await service.tick();
+      await service.tick();
+      expect(group(service, 'awaiting-input')).toBe('needs_you');
+    };
+    await ask();
     expect(publish).toHaveBeenCalledTimes(1);
 
+    state.rows = [row('working')];
     state.permissions = [];
     await service.tick();
     expect(peek(service.tasks)).toEqual({});
+
+    await ask();
+    expect(publish).toHaveBeenCalledTimes(2);
   });
 
   it('notifies once per entry and again after the row has left', async () => {

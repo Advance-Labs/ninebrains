@@ -1867,6 +1867,7 @@ inherited from Emdash are listed.
 | File | Change | Why |
 |---|---|---|
 | `src/main/core/acp/agent-status-bridge.ts`, `src/main/core/agent-status/tui-agent-status-bridge.ts` | `localSessions()` accessor | The watchdog reads last output, pid and pending permission counts |
+| `src/main/core/acp/agent-status-transition.{ts,test.ts}` | `start` when the last pending permission is answered mid-turn (not flag-gated) | The conversation stayed `awaiting-input` until the turn ended |
 | `src/main/bootstrap/boot/ninebrains/create-local-signals.ts` *(new)* | Wires the service to the DB, bridges, window focus and `powerMonitor` | Main-process adapter |
 | `src/main/bootstrap/boot/{phases/services,wiring}.ts` | Creates the service with Mission Control on | Boot wiring |
 | `src/core/manifests/{shared/domain-contracts,node/controllers}.ts` | `escalations` wire domain | Live model of local signals, focused-task report |

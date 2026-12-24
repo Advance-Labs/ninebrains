@@ -32,6 +32,10 @@ const systemProbe: ProcessProbe = {
 /**
  * True when the session has a descendant that started after `startedAfter`. Older descendants are
  * the agent CLI and its MCP servers, which live as long as the session and say nothing about work.
+ * A session with no root to look under is unknown, and unknown is busy.
+ * ponytail: ACP summaries carry no pid, so ACP sessions never stall. One agent process serves
+ * several conversations and agent terminals hang off the ACP worker, so watching them needs a
+ * has-live-child query from the ACP runtime.
  * ponytail: a command started before the last output and silent ever since is not seen; track
  * tool calls from hooks if that produces false stalls.
  */
@@ -49,6 +53,7 @@ export function createLiveChildProbe(probe: ProcessProbe = systemProbe): HasLive
       .filter(([name]) => name?.endsWith(hash))
       .map(([, pid]) => Number(pid));
     const roots = [session.pid, ...panePids].filter((pid): pid is number => !!pid);
+    if (roots.length === 0) return true;
     for (const root of roots) {
       const children = await probe.descendants(root);
       // An unreadable start time counts as new: better a missed stall than a false one.
