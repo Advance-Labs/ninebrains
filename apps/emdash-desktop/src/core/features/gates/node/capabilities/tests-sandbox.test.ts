@@ -123,6 +123,11 @@ describe('M1 macOS seatbelt profile', () => {
       allowNetwork,
     });
 
+  it("hides the gate leases: the app already holds this command's slot", () => {
+    // A gated.mjs inside would otherwise read them and wait on the app's own lease.
+    expect(profile()).toMatch(/\(deny file-read\* file-write\*.*ninebrains-gate-/);
+  });
+
   it('denies all network except loopback by default', () => {
     const p = profile();
     expect(p).toContain('(deny network*)');

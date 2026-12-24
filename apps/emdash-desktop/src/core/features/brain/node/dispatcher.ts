@@ -39,6 +39,8 @@ export interface DispatcherPorts {
   runUnattended(lane: DispatchLane, job: Job): Promise<void>;
   /** Ninebrains: factory budgets and Pause. Holds factory jobs only; absent: nothing is held. */
   factory?: Pick<FactoryBudgetGate, 'paused' | 'allow'>;
+  /** Factory jobs (K-01) run unattended in their own worktree; the lane is only their slot. */
+  isFactory?(job: Job): boolean;
   onError(context: string, error: unknown): void;
   onChange?(): void;
 }
@@ -222,7 +224,7 @@ export class Dispatcher {
   }
 
   private async apply(lane: DispatchLane, job: Job): Promise<DispatchRecord> {
-    const mode = this.modeOf(lane.laneId);
+    const mode = this.ports.isFactory?.(job) ? 'unattended' : this.modeOf(lane.laneId);
     const record = { jobId: job.id, laneId: lane.laneId, mode };
     this.inFlight.add(lane.laneId);
     if (mode === 'unattended') {

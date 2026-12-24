@@ -40,9 +40,27 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
 - Whether GitHub's Update branch dismisses an approval under the `main` ruleset (S0-a, A6).
 - F10 and F15 stage A in CI (the harness was run locally only).
 - F15's "waiting for the desktop" text, pushes and `desktop_offline` digest line (I-C).
+- H-05 F1, ran offline against fakes (`src/main/f1-credentials.test.ts`): Brain attended (Claude
+  and Codex), plain task (Claude and Codex), factory-dispatched, unattended and reviewer
+  (`git credential fill`, `gh auth token`, MCP servers, secret paths and `~/.ssh` in the lane
+  settings); ACP (refused). The lane settings were asserted, not run in Claude Code's sandbox.
+- H-05, git over the `dev` key inside the live lane sandbox (with Claude Code's network proxy).
+- H-05, live PAT scopes: a push touching `.github/workflows/` and a tag push are refused (U-1, I-B).
+- H-05, `ssh -o BatchMode=yes` to zephyr and host `admin` from every lane type (Lucas, U-1 step 10).
+- H-05, a throwaway keychain item, `nb-bot` web sessions and classic or `workflow`-scoped tokens in
+  browser profiles and the keychain (R5-2; I-B after U-1).
+- H-05, no non-ninebrains or Codex lane can approve a ninebrains PR (R4-4; I-B after U-1 step 5).
+- H-05, host lane types in the two-user container (I-B with O).
+- H-05, nothing sets `LaunchTarget.factoryDispatched` yet. The job that adds factory dispatch (J) must
+  set it; a PTY lane only blanks tokens, so the full SEC-13 env allowlist needs that job to run
+  dispatched work through `buildUnattendedEnv`.
 
 ## Known limits
 
+- H-05, automations are off while the factory is on. A deployment already stored on a remote host
+  before the flag flip keeps its schedule there until it is saved again.
+- H-05, a tmux agent session gets the `gh` limits through `new-session -e`, so a configured PAT shows
+  briefly in the tmux client's argv. It needs tmux 3.2 or later; older tmux fails to start the session.
 - **C11 is open; H-10 is not done.** Release builds keep the `runAsNode` fuse on, so any same-user
   process, an unsandboxed agent lane included, can run `ELECTRON_RUN_AS_NODE=1 <app binary> -e <js>`
   under the app's code identity. It can likely read the safeStorage Keychain item and decrypt
@@ -87,3 +105,9 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
 - F10: a stall or a pending ACP permission from E-05 reaches no Mission Control row. Nothing
   subscribes to `escalationsContract.localSignals` or writes the renderer's `localSignals` maps.
   Follow-up job for V-01 or E-05. R-A must not treat I-A as done until both are fixed.
+- With `FACTORY_ENABLED` on, Chat UI (ACP) sessions are refused in every project, existing ones too:
+  no credential, token or MCP limit reaches that runtime.
+- With `FACTORY_ENABLED` on, agent sessions see `gh` as logged out unless their env already holds a
+  fine-grained PAT. A lane can still read the keychain directly where nothing sandboxes it (U-1).
+- Sandboxed lanes read one SSH key, `~/.ssh/ninebrains_dev` (or `NINEBRAINS_DEV_SSH_KEY`). Without
+  that file, git over SSH fails in attended lanes (Lucas, U-1 step 10).

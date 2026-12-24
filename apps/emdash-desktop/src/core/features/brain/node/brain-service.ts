@@ -15,6 +15,7 @@ import type {
   ExecRunSpec,
   RunBudgets,
 } from '@core/features/exec-runs/api/node/types';
+import type { JobWorktreeProvisioner } from '@core/features/landing/api';
 import type { LaneConfig, LaneRunMode } from '@core/features/lanes/api';
 import type { PackLaunch } from '@core/features/packs/api/launch';
 import type { LaunchRouting } from '@core/features/routing/api/node/launch-env';
@@ -36,7 +37,12 @@ import {
   type UpstreamLaunchArgs,
 } from './launch-config';
 import { stopEverything } from './stop';
-import { DEFAULT_UNATTENDED_BUDGETS, runJobUnattended } from './unattended';
+import {
+  DEFAULT_UNATTENDED_BUDGETS,
+  FactoryRunner,
+  runJobUnattended,
+  type UnattendedDeps,
+} from './unattended';
 import { startVerification, type GateRunnerPort, type VerificationHandler } from './verification';
 
 /** The user acting in the UI. Lane replies to a user message land in `brain:user`. */
@@ -117,6 +123,8 @@ export interface BrainServiceDeps {
   sleep?(ms: number): Promise<void>;
   dispatch?: { intervalMs?: number; debounceMs?: number; submitDelayMs?: number };
   unattendedBudgets?: RunBudgets;
+  /** Software factory (K-01): wired only with `FACTORY_ENABLED`. */
+  jobWorktrees?: JobWorktreeProvisioner & { roots(): string[]; slotDir: string };
 }
 
 const brainLaunchId = (brainId: string) => `brain-${brainId}`.slice(0, 64);
@@ -161,6 +169,7 @@ export class BrainService {
   /** Profile routes prepared for the next launch of a lane, taken once (or why they failed). */
   private readonly preparedRoutes = new Map<string, LaunchRouting | Error>();
   private readonly offs: Array<() => void> = [];
+  private readonly factory: FactoryRunner | undefined;
 
   constructor(private readonly deps: BrainServiceDeps) {
     this.brain = deps.brain;
@@ -168,6 +177,26 @@ export class BrainService {
     this.sessions = new BrainSessions(deps.sessions, (brainId) =>
       this.release(brainLaunchKey(brainId), brainLaunchId(brainId))
     );
+    const unattended: UnattendedDeps = {
+      brain: deps.brain,
+      supervisor: deps.supervisor,
+      endpoint: deps.endpoint,
+      brainMcp: deps.brainMcp,
+      pack: (projectId, roleId) => this.pack(projectId, roleId),
+      siblingWorktrees: (laneId) => this.siblingWorktrees(laneId),
+      budgets: deps.unattendedBudgets,
+      routing: (lane) => this.routeFor(lane),
+      // J-02: every run's cost, factory worktree runs included, counts toward the dollar budget.
+      onResult: (jobId, profileId, result) => this.recordRunSpend(jobId, profileId, result),
+    };
+    if (deps.jobWorktrees) {
+      this.factory = new FactoryRunner({
+        ...unattended,
+        worktrees: deps.jobWorktrees,
+        slotDir: deps.jobWorktrees.slotDir,
+        onError: deps.onError,
+      });
+    }
     // The dispatcher first: the views read its state as soon as they are built.
     this.dispatcher = new Dispatcher(
       {
@@ -187,23 +216,11 @@ export class BrainService {
           );
         },
         runUnattended: async (lane, job) => {
-          const result = await runJobUnattended(
-            {
-              brain: deps.brain,
-              supervisor: deps.supervisor,
-              endpoint: deps.endpoint,
-              brainMcp: deps.brainMcp,
-              pack: (projectId, roleId) => this.pack(projectId, roleId),
-              siblingWorktrees: (laneId) => this.siblingWorktrees(laneId),
-              budgets: deps.unattendedBudgets,
-              routing: (lane) => this.routeFor(lane),
-            },
-            lane,
-            job
-          );
-          if (result) await this.recordRunSpend(job.id, lane.authProfileId, result);
+          if (job.source && this.factory) await this.factory.run(lane, job);
+          else await runJobUnattended(unattended, lane, job);
         },
         factory: deps.factory?.gate,
+        isFactory: (job) => this.factory !== undefined && job.source !== undefined,
         onError: deps.onError,
         onChange: () => this.views.schedule(),
       },
@@ -259,12 +276,14 @@ export class BrainService {
       .then(() => this.views.schedule())
       .catch((error: unknown) => this.deps.onError('brain: factory pause not read', error));
     void this.sessions.initialize();
+    this.factory?.start();
     this.dispatcher.start();
     this.views.refresh();
   }
 
   async dispose(): Promise<void> {
     this.dispatcher.dispose();
+    await this.factory?.dispose();
     this.verification.dispose();
     this.views.dispose();
     for (const off of this.offs.splice(0)) off();
@@ -511,20 +530,25 @@ export class BrainService {
     const { supervisor, lanes, onError } = this.deps;
     const result = await stopEverything({
       latch: () => this.dispatcher.latch(),
-      killAllRuns: () => supervisor.killAll(),
+      killAllRuns: () => {
+        const killed = supervisor.killAll();
+        this.factory?.stop();
+        return killed;
+      },
       activeRunCount: () => supervisor.activeRunIds.length,
       dispatchedAttendedLanes: () =>
         lanes
           .list()
           .filter((lane) => this.dispatcher.modeOf(lane.laneId) === 'attended')
-          .filter(
-            (lane) =>
-              this.brain.listJobs(APP_IDENTITY, {
-                laneId: lane.laneId,
-                states: ['claimed', 'running'],
-                limit: 1,
-              }).length > 0
-          )
+          .filter((lane) => {
+            const [held] = this.brain.listJobs(APP_IDENTITY, {
+              laneId: lane.laneId,
+              states: ['claimed', 'running'],
+              limit: 1,
+            });
+            // A factory job runs unattended in its own worktree: the lane's session never had it.
+            return held !== undefined && !(held.source && this.factory);
+          })
           .map((lane) => lane.laneId),
       stopLane: async (laneId) => {
         // Requeue first and synchronously: the docs promise the held job goes back to
@@ -693,7 +717,8 @@ export class BrainService {
     const sessions = this.sessions
       .ids()
       .flatMap((brainId) => this.sessions.worktreeOf(brainId) ?? []);
-    return [...lanes, ...sessions];
+    // A factory run filters its own path out of these.
+    return [...lanes, ...sessions, ...(this.deps.jobWorktrees?.roots() ?? [])];
   }
 
   private inboxes(): BrainAddress[] {
