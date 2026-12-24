@@ -50,7 +50,9 @@ async function authenticate(
 
 export function acceptFactoryConnection(
   transport: WireTransport,
-  runtime: FactoryRuntime
+  runtime: FactoryRuntime,
+  /** The gateway's per-device rate limit: `false` closes the authenticated connection. */
+  admit?: (deviceId: string) => boolean
 ): Unsubscribe {
   const connNonce = randomToken();
   let closed = false;
@@ -80,6 +82,7 @@ export function acceptFactoryConnection(
     void authenticate(runtime, hello.data, connNonce).then((session) => {
       if (closed) return;
       if (!session) return close();
+      if (session.deviceId && admit?.(session.deviceId) === false) return close();
       timer.dispose();
       stopFirst();
       session.onUv = (until) => {
