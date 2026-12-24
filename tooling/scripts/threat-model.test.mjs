@@ -42,3 +42,26 @@ describe('threat model: merge, landing and operator credentials', () => {
     assert.deepEqual(numbers, range('', numbers.at(-1)).map(Number));
   });
 });
+
+describe('threat model: phone gateway, pairing and push', () => {
+  const phone = doc.split('## 10. Phone gateway, pairing and push')[1] ?? '';
+
+  it('has requirements SEC-50, SEC-51 and SEC-52', () => {
+    for (const id of [50, 51, 52]) assert.match(phone, new RegExp(`^- \\*\\*SEC-${id} `, 'm'));
+  });
+
+  it('gives every P row a requirement and the test that will prove it', () => {
+    for (const id of range('P', 16)) {
+      const rows = phone.split('\n').filter((line) => line.startsWith(`| ${id} |`));
+      assert.equal(rows.length, 1, `${id}: ${rows.length} rows`);
+      const [requirement, proof] = rows[0].split('|').slice(-3, -1);
+      assert.match(requirement, /SEC-5[012]/, `${id}: ${requirement}`);
+      assert.match(proof.trim(), /^(Open|Test|Partial|Accepted)\b.*"[^"]+"/, `${id}: ${proof}`);
+    }
+  });
+
+  it('records both SEC-51 residual risks', () => {
+    assert.match(phone, /SEC-51, residual risk 1\./);
+    assert.match(phone, /SEC-51, residual risk 2\..*Pairing assumes the host is not compromised/s);
+  });
+});

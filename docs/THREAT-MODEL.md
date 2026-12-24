@@ -38,6 +38,9 @@ new place an existing one is displayed.
 Updated 2026-12-24 (lane H-01): §9 adds merge, landing and operator credentials for the software
 factory (SEC-48, SEC-49, SEC-55; SEC-50 to SEC-54 reserved). None of it has a passing SEC test yet.
 
+Updated 2026-12-24 (lane N-01): §10 adds the phone gateway, pairing and push (SEC-50 to SEC-52,
+threats P1 to P16), written before their code. All three requirements are Open.
+
 Inputs: plan `2026-09-10-oss-agent-workbench.md` (D5, D6, Phase 6), `docs/SEAMS.md` (§3.6–3.8,
 §3.12–3.14, §3.16–3.17), `brain-remediation-spec.md` (a real RCE in our earlier voice orchestrator),
 the `gates-core` and `citations` READMEs, the brain-core/brain-mcp checkpoint (`06f5d8284`), and the
@@ -616,6 +619,7 @@ the agents or slices expected to close the gap.
 | SEC-46 | N/A in wave 1 | No gateway exists |
 | SEC-47 | Done | The user role (M5). `user-role.test.ts`, `handshake.test.ts`, `brain-cli/test/cli.test.ts`. brain-mcp fails closed on a user token (`session.ts`), and typing `tools.ts`'s descriptions as `Record<Exclude<BrainOp, 'whoami' \| BrainHostOp>, …>` makes "agents never see host ops" a compile error rather than a convention. The Brain UI is gone, so the app's STOP surfaces are now the app menu and tray (main process, `Mod+Shift+Backspace`, still working when the window has hung) and `brain stop`; see SEC-30 |
 | SEC-48, SEC-49, SEC-55 | Open | Software factory landing, agent credentials and host custody. Jobs and scenarios are in §9 |
+| SEC-50, SEC-51, SEC-52 | Open | Phone gateway, pairing, verdicts and push. Jobs and tests are in §10 |
 
 ## 6. Where the current design already breaks a requirement
 
@@ -742,7 +746,7 @@ All three are **Open**: the jobs named under each one write the tests. `F<n>` is
   - No flag flips and no unattended factory worker runs before U-1.
 
   Proof: Open. F1 and F22 (H-05, U-1), F24 (K-02), H-10's packaged-build smoke test.
-- **SEC-50 to SEC-52** are reserved for the phone gateway, pairing and push (lane N, job N-01).
+- **SEC-50 to SEC-52** cover the phone gateway, pairing and push. They are in §10.
 - **SEC-53 and SEC-54** are reserved for external text, monitor identities and outbound actions
   (lane P, job P-01).
 - **SEC-55 Host custody.** The factory runtime, gateway, secrets, `factory.db` and socket belong to
@@ -758,14 +762,8 @@ All three are **Open**: the jobs named under each one write the tests. `F<n>` is
   the CI runner VMs, so that host's admin holds every host secret.
   Proof: Open. F1 host rows, F16, F21, F23, F25 (O-01, O-06, C0-C).
 
-### Limits recorded ahead of the SEC-50 to SEC-54 entries
+### Limits recorded ahead of the SEC-53 and SEC-54 entries
 
-- **SEC-51, residual risk 1.** `nbfactory` serves the phone app's code. A compromised host can show
-  one payload and ask the phone to sign another request that the desktop really published. The
-  desktop check bounds the damage to requests it published.
-- **SEC-51, residual risk 2.** Pairing assumes the host is not compromised at pair time. A
-  compromised host can read the pairing code from the page it serves, register its own key and show
-  that key's fingerprint, so Lucas pins an approval key the host holds.
 - **SEC-54, Sentinel Issues write.** The Sentinel GitHub App can edit, label or close issues on every
   repo selected for it. A compromised host could do that. A bot edit only demotes a trusted job, so
   it is a denial of service and not a grant of trust.
@@ -815,3 +813,97 @@ job or checklist step still has to, and `Accepted` that no more is planned.
 | C19 | Anyone who can write the backup share can plant a backup set | Removed: trust state is never backed up or restored | Open (O-01 builds no `factory.db` backup) |
 | C20 | "No push before U-1" was a line any session could write, and a pre-push check binds only cooperative agents | U-1 plus the ruleset gate every flag flip and unattended worker | Accepted for supervised build sessions (R6-sec-B1); Open (U-1) |
 | C21 | `nb-bot`'s web login on the agent user would let a lane mint a stronger token or bypass push protection | The login lives only on another macOS user or device | Open (U-1; H-05, F1) |
+
+## 10. Phone gateway, pairing and push
+
+Added for the [software factory plan](../agents/plans/software-factory/00-design.md#security) (lane
+N, job N-01), before any of the code. A phone, and the desktop, talk to the factory on the host over
+the tailnet. The phone can approve tool calls and sends, so the gateway, the pairing flow and every
+approval are part of the threat model. The shapes are in
+[contracts §3.4 and §3.6](../agents/plans/software-factory/01-contracts.md#34-devices-pairing-and-push-c0-c).
+
+### Requirements
+
+All three are **Open**. Jobs N-02 to N-05, E-01 and M write the tests named in the table below.
+
+- **SEC-50 Phone gateway.**
+  - Off by default: without config there is no listener.
+  - It listens on an `nbfactory`-owned Unix socket (mode 0600 in a 0700 directory) if spike S0-b
+    confirms that `tailscale serve` can proxy to one, and otherwise on `127.0.0.1:844`, a privileged
+    port that `dev` cannot bind. Only `tailscale serve` publishes it. `dev` is no Tailscale operator
+    and cannot run `tailscale cert`, `serve` or `set`. `tag:nb-host` has no outbound tailnet access.
+    Only root reaches the factory status socket.
+  - Every request and upgrade has the exact `Host` and the exact `Origin`. This is the documented
+    exception to SEC-05's "no browser Origin" rule. The Brain endpoint does not change. These checks
+    stop browsers only. The device token or desktop key is the control against other clients.
+  - The server speaks first with a connection nonce. The first client frame is `auth.hello` within
+    5 s. No token goes in a URL or a header. Device tokens are compared as hashes in constant time.
+    Requests are rate limited per device and per IP. Revocation closes open sockets.
+  - Each role reaches only its rows of `factoryContract`. Nothing else is reachable except the static
+    PWA files and `POST /push-ack`. No files, git, scripts, terminals, catalog or transcripts.
+  - The host name serves only the approval UI, with `default-src 'none'; script-src 'self';
+    style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self';
+    base-uri 'none'; form-action 'none'; frame-ancestors 'none'` and `nosniff`. The service worker is
+    pinned by content hash.
+- **SEC-51 Pairing and verdicts.**
+  - Pairing is anchored on the desktop. It makes a single-use code (10 minutes), sends the host only
+    its hash and puts the code in a URL fragment. The phone registers a WebAuthn credential (UV
+    required) over a challenge derived from the code, and sends the code hash and an HMAC of its key
+    under the code. A second registration voids the code. The desktop checks challenge, origin and
+    MAC, Lucas confirms the key fingerprint with presence, and only then does the desktop pin the key
+    and activate the device.
+  - Device tokens are stored as hashes. Desktop keys arrive only through `host.env` or
+    `authorize-desktop` run by an admin. A desktop authenticates with an Ed25519 hello over the
+    gateway, never through a `dev` process. Admin actions need presence checked in desktop main.
+  - Every phone read beyond the heartbeat and counts needs a UV session bound to the connection.
+    Every phone answer is a WebAuthn assertion with UV over the hash of the fully shown payload. The
+    phone recomputes that hash. The host and the desktop both verify the assertion (rpIdHash, origin,
+    type, UV, revision), with a single-use nonce and the counter rule of WebAuthn §6.1.1. The desktop
+    verifies against its pinned key and keeps its own persisted replay record.
+  - Kinds are bound to their producer, choices and their roles come from the kind table, and every
+    verdict, pairing and revocation is written to the audit log.
+  - Synced passkeys mean that any of Lucas's Apple devices can approve.
+- **SEC-52 Push.** The payload is `{v, kind, count, ref}` only, encrypted (RFC 8291), with no repo,
+  task, person or message text. Lock screen text is one of fixed strings and the only action is
+  "Open". The VAPID key exists only on the host. Subscriptions are `https:` endpoints on an allowlist
+  of push service hosts. Test pushes are visible and acknowledged, and a channel that stays broken
+  raises a liveness alert.
+
+### Threats
+
+A test is named in quotes, after the job that writes it and its scenario in
+[02-execution.md](../agents/plans/software-factory/02-execution.md).
+
+| ID | Threat | Requirement | Proof |
+|---|---|---|---|
+| P1 | An attacker on the tailnet connects to the gateway and calls factory or workspace procedures | SEC-50: tailnet ACL, first-frame auth, per-role allowlist, rate limits | Open (N-03, F12): "refuses no first frame, a revoked token and a non-allowlisted procedure" |
+| P2 | An agent on the host (uid `dev`) reaches the gateway or status socket, or forges `Host` and `Origin` on loopback | SEC-50: `nbfactory`-owned socket where possible, token or desktop key on every connection | Open (N-03, F12): "a dev-uid client with forged Host and Origin is refused" |
+| P3 | A `dev` process sniffs loopback between `tailscale serve` and the gateway, where TLS has ended | SEC-50: no capture capability for `dev`, a Unix socket where possible, no factory traffic through a `dev` process | Open (O-01, F12): "tcpdump -i lo as dev fails with EPERM" |
+| P4 | A `dev` process binds the gateway port while the factory is down and collects device tokens | SEC-50: privileged port or `nbfactory`-owned socket directory | Open (O-01, F12): "dev cannot bind port 844 while the factory is stopped" |
+| P5 | A stolen phone, locked | SEC-51 and SEC-52: device lock, UV on every answer, content-free notifications, revoke from the desktop | Open (N-05 and M-02, F11): "every push payload and notification string is content-free" |
+| P6 | A stolen phone, unlocked | SEC-51: UV session for reads (15 minutes), UV for every answer, no "always allow" or merge, 10 destructive answers an hour, revoke | Open (N-04, F12): "refuses a read without a UV session, a verdict without UV and an eleventh destructive answer" |
+| P7 | A stolen device token is replayed from another client | SEC-51: the token alone reads only heartbeat and counts, and cannot answer or pause without the passkey | Open (N-04, F12): "a token without an assertion cannot read beyond counts, answer or pause" |
+| P8 | A recorded verdict is replayed, to the host or by the host to the desktop | SEC-51: single-use nonce bound to device and request, expiry, counter rule, the desktop's own replay record | Open (N-04 and E-03, F12): "refuses a reused, foreign or expired nonce and a verdict the desktop already acted on" |
+| P9 | The payload is swapped under a title that the user trusts | SEC-51: the phone renders the bound payload in full, recomputes `bindingHash` and signs it; the desktop verifies with the pinned key | Open (M-02 and E-03, F20): "a payload whose hash does not match is never signed or applied" |
+| P10 | A malicious web page in the phone's browser uses CSRF or DNS rebinding | SEC-50: exact `Origin` and `Host`, no cookie or ambient credential, `frame-ancestors 'none'` | Open (N-03, F12): "refuses a wrong Origin and a wrong Host on requests and upgrades" |
+| P11 | A malicious service worker stays on the origin | SEC-50: hash-named worker, the page unregisters any other, an unknown `sw*.js` gets 404 with `Clear-Site-Data: "storage"` | Open (N-03 and M-01, F12): "an unknown service worker path clears storage and the page unregisters it" |
+| P12 | Escalation, draft or digest text runs script or imitates app text (XSS) | SEC-50 and SEC-51: CSP, no raw HTML or images, inert links, untrusted text in its own field and container | Open (M-02 and V-01, F20): "hostile text renders as plain text and requests nothing" |
+| P13 | A push subscription makes the host send requests to an internal address (SSRF) | SEC-52: `https:` only, endpoint host allowlist | Open (N-03, F12): "refuses a push subscription to http://127.0.0.1 and to a host off the allowlist" |
+| P14 | A push service is compromised: it reads, forges, drops or delays messages | SEC-52: RFC 8291 encryption, VAPID, content-free payloads, weekly visible test push with ack. Traffic timing stays visible to it | Open (N-05, F11): "a payload with an extra key is refused and an unacked test push marks push broken" |
+| P15 | A passkey synced to another of Lucas's Apple devices approves a request | SEC-51: accepted for synced devices. UV still applies, the device token is separate, BE and BS are recorded, the nonce is the replay control | Open (N-04, F12): "records backupEligible and backupState and accepts signCount 0 on both sides only once per nonce" |
+| P16 | Someone else reads the pairing QR, or a relay that does not serve the PWA tries to register its own key | SEC-51: code never sent, MAC under the code, fingerprint confirmed with presence, a second registration voids the code | Open (N-04, F12): "a second registration voids the pairing and a relay with only the code hash is never pinned" |
+
+### Residual risks
+
+- **SEC-51, residual risk 1.** `nbfactory` serves the phone app's code. A compromised host can show
+  one payload and ask the phone to sign another request that the desktop really published. The
+  desktop check bounds the damage to requests it published.
+- **SEC-51, residual risk 2.** Pairing assumes the host is not compromised at pair time. A
+  compromised host can read the pairing code from the page it serves, register its own key with a
+  valid MAC and show that key's fingerprint, so Lucas pins a long-lived approval key the host holds.
+  The MAC and fingerprint stop only attackers that do not serve the PWA.
+- **Unlocked phone and known passcode.** UV falls back to the device passcode. Someone who holds the
+  phone and knows the passcode can approve until the device is revoked.
+- **Stolen token and push.** `devices.setPushSubscription` needs the phone role but no UV session, so
+  a token thief inside the tailnet could move the device's pushes to another allowlisted endpoint and
+  acknowledge test pushes. The pushes carry no content. Revoking the device ends it.
