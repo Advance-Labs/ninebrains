@@ -695,9 +695,9 @@ the merge gate. Threats C1–C21 are about credentials.
 web UI. `merge-pr.mjs`, the `security-reviewed` label and the pre-push hook enforce nothing on that
 path. H-02, H-04 and H-09 close G2, G3 and G4 only for the stage-D path (`merge-pr.mjs` and
 `canLand()`, which nothing runs until K-04). Until K-04 uses them, G2 and G4 are closed by the
-ruleset: 1 approval, Code Owners review and dismissal of stale approvals. The ruleset is a GitHub
-setting that only Lucas changes (checklist step U-1). **Until U-1 is recorded it does not exist**,
-and the exposure is what a supervised session carries today.
+ruleset: 1 approval, Code Owners review (catch-all `*`) and dismissal of stale approvals. The
+ruleset is a GitHub setting that only Lucas changes (checklist step U-1). **Until U-1 is recorded it
+does not exist**, and the exposure is what a supervised session carries today.
 
 **The pre-push check is advisory.** A session runs it on itself, so it catches honest mistakes only.
 The runtime control is U-1 (no credential above the builder PAT on the macOS user that runs agents,
@@ -777,10 +777,10 @@ job or checklist step still has to, and `Accepted` that no more is planned.
 
 | ID | Gap | Control | Proof or owner |
 |---|---|---|---|
-| G1 | `merge-pr.mjs` is optional, `main` has no required checks and admins are exempt | Ruleset with 1 approval, Code Owners review, dismiss stale, empty bypass; Lucas merges in the UI | Open (U-1; F22) |
+| G1 | `merge-pr.mjs` is optional, `main` has no required checks and admins are exempt | Ruleset with 1 approval, Code Owners review (catch-all `*`), dismiss stale, empty bypass; Lucas merges in the UI | Open (U-1; F22) |
 | G2 | The `security-reviewed` label is self-service and not tied to a SHA | v1: ruleset. Stage D: review bound to the head SHA | Open (U-1; H-04, F4) |
 | G3 | CODEOWNERS and the merge script are read from the local checkout | v1: Lucas never runs a PR branch's `merge-pr.mjs`. Stage D: read at the base SHA | Open (procedure in v1; H-09) |
-| G4 | A PR can forge `ci-ok` by editing the CI files or adding a workflow with a `ci-ok` job | v1: Code Owners review of every path, a PAT without `workflow`, `ci-ok` required from GitHub Actions. Stage D: provenance check | Open (U-1; H-03 adds the `*` owner that review of every path needs; H-02, F2) |
+| G4 | A PR can forge `ci-ok` by editing the CI files or adding a workflow with a `ci-ok` job | v1: Code Owners review of every path, a PAT without `workflow`, `ci-ok` required from GitHub Actions. Stage D: provenance check | Open (U-1, including the `* @zordhalo` CODEOWNERS catch-all; H-02, F2) |
 | G5 | The protected list misses configs, lockfile, tests, migrations, package scripts, agent instructions and security paths | `low` is an allowlist; `human_only` covers every security path | Open (H-03, F3) |
 | G6 | The behind check races the merge | Ruleset "up to date" and `merge_group` | Partial: `tooling/scripts/merge-pr.test.mjs` refuses a behind branch on the script path only. Open (U-1; H-07) |
 | G7 | Landing could accept `pass` for `verified` | v1: `ready` needs `verified` at head. Stage D: `canLand()` | Open (K-03, F8; H-08) |
