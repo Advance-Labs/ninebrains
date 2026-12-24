@@ -317,6 +317,75 @@ describe('liveness checks', () => {
     expect([...new Set(h.sent)]).toEqual([URL_]);
   });
 
+  /** The slot is Tuesday 11:00 Toronto = 2026-12-22 16:00 UTC. */
+  const pauses: Array<[string, Array<[number, 'pause' | 'resume']>]> = [
+    [
+      'a repeated pause',
+      [
+        [0, 'pause'],
+        [3, 'pause'],
+      ],
+    ],
+    [
+      'a later second pause',
+      [
+        [0, 'pause'],
+        [2, 'resume'],
+        [3, 'pause'],
+      ],
+    ],
+    [
+      'a stray resume before a later pause',
+      [
+        [0, 'pause'],
+        [2, 'resume'],
+        [3, 'resume'],
+        [3, 'pause'],
+      ],
+    ],
+  ];
+  it.each(pauses)('still expects no test push after %s', async (_name, steps) => {
+    const h = harness();
+    h.world.phones = [phone({ lastTestPushAckAt: START - 5 * DAY })];
+    for (const [day, step] of steps) {
+      await h.advance(START + day * DAY - h.clock.now());
+      if (step === 'pause') h.heartbeat.pause('d1', 'away');
+      else h.heartbeat.resume('d1');
+    }
+    await h.advance(START + 5 * DAY - h.clock.now());
+    expect([...new Set(h.sent)]).toEqual([URL_]);
+  });
+
+  it('keeps every covered slot a check can still ask about', async () => {
+    const h = harness();
+    h.world.phones = [phone({ lastTestPushAckAt: START - 5 * DAY })];
+    h.heartbeat.pause('d1', 'away');
+    // Resumed just after the second slot: checks still look at the first for a day.
+    await h.advance(START + 8 * DAY + 6 * HOUR - h.clock.now());
+    h.heartbeat.resume('d1');
+    await h.periods(3);
+    expect([...new Set(h.sent)]).toEqual([URL_]);
+  });
+
+  it('leaves a foreign host escalation alone', async () => {
+    const h = harness();
+    await h.runtime.escalations.publish(
+      { role: 'host', deviceId: null },
+      {
+        kind: 'host',
+        title: 'Send identity',
+        body: 'Mismatch.',
+        untrustedText: null,
+        subject: { projectId: null, taskId: null, jobId: null, conversationId: null, url: null },
+        bound: { type: 'subject', key: 'host:send_identity:slack' },
+        recommended: null,
+        dedupeKey: 'host:send_identity:slack',
+      }
+    );
+    await h.periods(2);
+    expect(h.hostAlarms().map((e) => e.dedupeKey)).toEqual(['host:send_identity:slack']);
+  });
+
   it('leaves a paused source out', async () => {
     const h = harness();
     h.world.status = (s) => (s.github = source({ paused: true, lastOkAt: START - DAY }));

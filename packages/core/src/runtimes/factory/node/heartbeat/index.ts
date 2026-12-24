@@ -57,7 +57,8 @@ const sourceSecrets = {
 interface State {
   paused: boolean;
   pausedAt: number | null;
-  resumedAt: number | null;
+  /** Weekly test slots an ended Pause covered. */
+  skippedSlots: number[];
   streaks: Record<string, { fails: number; passes: number; alarmed: boolean }>;
   /** Secrets the minter or the push sender last saw refused. */
   rejected: SecretName[];
@@ -70,7 +71,7 @@ interface State {
 const EMPTY: State = {
   paused: false,
   pausedAt: null,
-  resumedAt: null,
+  skippedSlots: [],
   streaks: {},
   rejected: [],
   since: {},
@@ -166,6 +167,8 @@ export function createHeartbeat(
     return since !== null && clock.now() - since > ms;
   };
 
+  const pauseCovers = (slot: number) => state.pausedAt !== null && state.pausedAt <= slot + HOUR;
+
   const pushBroken = (): boolean => {
     const now = clock.now();
     const phones = devices
@@ -183,10 +186,7 @@ export function createHeartbeat(
 
     const slot = lastTestSlot(now - DAY);
     // A Pause over the slot means no test push was sent.
-    const skipped =
-      state.pausedAt !== null &&
-      state.pausedAt <= slot + HOUR &&
-      (state.paused || (state.resumedAt ?? 0) > slot);
+    const skipped = state.skippedSlots.includes(slot) || (state.paused && pauseCovers(slot));
     const expected = subscribed.filter((d) => d.activatedAt < slot);
     const unacked =
       !skipped && expected.length > 0 && expected.every((d) => (d.lastTestPushAckAt ?? 0) < slot);
@@ -283,13 +283,19 @@ export function createHeartbeat(
     state.degraded = current;
   };
 
+  /** `host` is a shared kind: other producers' keys are not ours to retract. */
+  const owns = (dedupeKey: string) => {
+    const [kind, check = ''] = dedupeKey.split(':');
+    return kind === 'host' && (check === TRIAGE_DOWN || Object.hasOwn(HOST_CHECKS, check));
+  };
+
   /** One in-app `host` escalation per alarmed key, retracted when it recovers. Never pushed. */
   const reconcile = async (alarmed: string[]) => {
     const live = escalations
       .list()
       .filter((e) => e.kind === 'host' && (e.state === 'open' || e.state === 'answered'));
     for (const e of live) {
-      if (!alarmed.some((key) => e.dedupeKey === `host:${key}`)) {
+      if (owns(e.dedupeKey) && !alarmed.some((key) => e.dedupeKey === `host:${key}`)) {
         escalations.retract(null, e.id, 'resolved');
       }
     }
@@ -379,10 +385,20 @@ export function createHeartbeat(
   schedule(FIRST_CHECK_MS);
 
   const setPaused = (paused: boolean, deviceId: string, detail: string) => {
-    state.paused = paused;
-    if (paused) state.pausedAt = clock.now();
-    else state.resumedAt = clock.now();
-    save();
+    // Only real transitions: a second Pause from another device must not move the start.
+    if (paused !== state.paused) {
+      const now = clock.now();
+      if (paused) state.pausedAt = now;
+      else {
+        // Checks only ever ask about slots from the newest one at least a day old onwards.
+        const oldest = lastTestSlot(now - DAY);
+        const covered = [oldest, lastTestSlot(now)].filter((s) => s < now && pauseCovers(s));
+        const kept = state.skippedSlots.filter((s) => s >= oldest);
+        state.skippedSlots = [...new Set([...kept, ...covered])];
+      }
+      state.paused = paused;
+      save();
+    }
     audit.append({
       at: clock.now(),
       type: paused ? 'pause' : 'resume',
