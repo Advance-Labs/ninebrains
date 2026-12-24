@@ -54,7 +54,8 @@ image/boot-test.sh emdash-workspace-server-<version>-linux-x64.tar.gz /tmp/nb-bo
 It builds with throwaway keys, boots in qemu (KVM when `/dev/kvm` is usable, otherwise TCG), runs
 `boot-checks.sh`, reboots and checks again, then boots with the state disk detached. It forwards SSH
 on `127.0.0.1:2228` (`NB_BOOT_SSH_PORT`). The server artifact must include the `factory` command.
-The `cloud-init schema --config-file <out>/seed/user-data` check runs in the same container.
+Right after the build it runs `cloud-init schema --config-file` on the rendered user-data and stops
+if that fails, so it needs `cloud-init` too.
 
 Elsewhere, run it in the image built above. Keep the work directory in a volume (it holds a Unix
 socket):

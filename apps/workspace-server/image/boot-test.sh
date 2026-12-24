@@ -50,6 +50,8 @@ ENV
 # The heredoc keeps the quotes; the key is assembled here so no scanner sees one in the repository.
 sed -i 's/^TS_AUTHKEY=tskey-""auth/TS_AUTHKEY=tskey-auth/' "$work/host.env"
 "$here/build.sh" --host-env "$work/host.env" --out "$work/out" --server "$server"
+cloud-init schema --config-file "$work/out/seed/user-data" ||
+  fail "the rendered user-data does not match the cloud-init schema"
 cp "$work/out/nb-host-$version.vdi" "$work/system.vdi"
 cp "$work/out/nb-host-state-$version.vdi" "$work/state.vdi"
 

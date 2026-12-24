@@ -151,6 +151,14 @@ describe('image custody', () => {
     );
   });
 
+  it('checks the rendered user-data against the cloud-init schema before booting it', async () => {
+    const bootTest = await read('boot-test.sh');
+
+    expect(bootTest).toMatch(
+      /\/build\.sh"[^\n]*\ncloud-init schema --config-file "\$work\/out\/seed\/user-data" \|\|/
+    );
+  });
+
   it('keeps the audit log readable by the factory and rotated history immutable', async () => {
     const rotate = await read('rootfs/usr/local/lib/ninebrains/audit-rotate.sh');
 
