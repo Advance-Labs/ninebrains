@@ -1,20 +1,25 @@
-import { Button, Heading, Spinner, Text } from '@emdash/ui/react/primitives';
+import { Button, Field, Heading, Input, Spinner, Text } from '@emdash/ui/react/primitives';
 import { useEffect, useState } from 'react';
 import { hello, type OpenHost } from './lib/host';
 import { ensurePush } from './lib/push';
 import { loadDevice, saveDevice, type StoredDevice } from './lib/store';
-import { createRegistration } from './pairing/pairing';
+import { createRegistration, parsePairingCode } from './pairing/pairing';
 
 export interface AppDeps {
   /** From the URL fragment, already cleared from the address bar. */
   code: string | null;
   openHost: OpenHost;
-  /** `null` until the host offers one. */
-  applicationServerKey: () => Promise<string | null>;
   pollMs?: number;
 }
 
 const UNREACHABLE = "Can't reach nb-host: is Tailscale on?";
+
+/**
+ * iOS gives a home-screen app its own storage and allows push only there, so a phone paired in a
+ * browser tab would never notify. `standalone` exists on iOS only, in every browser.
+ */
+const inIosBrowserTab = () =>
+  (navigator as Navigator & { standalone?: boolean }).standalone === false;
 
 type PhoneWire = Extract<Awaited<ReturnType<typeof hello>>, { refused: false }>['wire'];
 type Link = 'connecting' | 'online' | 'refused' | 'unreachable';
@@ -28,12 +33,15 @@ export function App({ deps }: { deps: AppDeps }) {
   }, []);
 
   if (device === undefined) return <Spinner />;
+  if ((code || !device) && inIosBrowserTab()) return <InstallFirst code={code} />;
   // A fresh code replaces whatever this phone had.
   if (code) {
     return (
       <Pair
+        key={code}
         code={code}
         deps={deps}
+        onCode={setCode}
         onRegistered={(next) => {
           setDevice(next);
           setCode(null);
@@ -45,10 +53,11 @@ export function App({ deps }: { deps: AppDeps }) {
     return (
       <Screen title="Pair this phone">
         <Text>Scan the pairing code shown on the Mac, in Settings, Machines.</Text>
+        <CodeForm onCode={setCode} />
       </Screen>
     );
   }
-  return <Paired device={device} deps={deps} onActive={setDevice} />;
+  return <Paired device={device} deps={deps} onActive={setDevice} onCode={setCode} />;
 }
 
 function Screen({ title, children }: { title: string; children: React.ReactNode }) {
@@ -60,13 +69,90 @@ function Screen({ title, children }: { title: string; children: React.ReactNode 
   );
 }
 
+function InstallFirst({ code }: { code: string | null }) {
+  const [copied, setCopied] = useState<boolean>();
+  const copy = (text: string) =>
+    navigator.clipboard.writeText(text).then(
+      () => setCopied(true),
+      () => setCopied(false)
+    );
+  return (
+    <Screen title="Install the app first">
+      <Text>An iPhone only gets notifications in the installed app, so pair from inside it.</Text>
+      <ol>
+        <li>
+          {code ? (
+            <Button onClick={() => void copy(code)}>Copy pairing code</Button>
+          ) : (
+            <Text>To copy the pairing code, scan it on the Mac again.</Text>
+          )}
+          {copied && (
+            <p role="status">
+              <Text>Copied</Text>
+            </p>
+          )}
+          {copied === false && (
+            <p role="alert">
+              <Text>Could not copy. Select the code instead:</Text> <code>{code}</code>
+            </p>
+          )}
+        </li>
+        <li>
+          <Text>
+            Tap Share, then <strong>Add to Home Screen</strong>.
+          </Text>
+        </li>
+        <li>
+          <Text>Open Ninebrains from the Home Screen and paste the code.</Text>
+        </li>
+      </ol>
+    </Screen>
+  );
+}
+
+/** The way in for a code when the URL carries none, as in the installed app. */
+function CodeForm({ onCode }: { onCode: (code: string) => void }) {
+  const [invalid, setInvalid] = useState(false);
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        const code = parsePairingCode(String(new FormData(event.currentTarget).get('code')));
+        setInvalid(!code);
+        if (code) onCode(code);
+      }}
+    >
+      <Field.Root invalid={invalid}>
+        <Field.Label>Pairing link or code</Field.Label>
+        <Input
+          name="code"
+          className="code-input"
+          autoCapitalize="none"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+        />
+        <Field.Description>
+          If scanning opened the browser, copy the code there and paste it here.
+        </Field.Description>
+        {invalid && <Field.Error match>That is not a pairing code.</Field.Error>}
+      </Field.Root>
+      <Button type="submit" variant="primary">
+        Use this code
+      </Button>
+    </form>
+  );
+}
+
 function Pair({
   code,
   deps,
+  onCode,
   onRegistered,
 }: {
   code: string;
   deps: AppDeps;
+  onCode: (code: string) => void;
   onRegistered: (device: StoredDevice) => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -105,9 +191,12 @@ function Pair({
         Set up with Face ID
       </Button>
       {error && (
-        <p role="alert">
-          <Text>{error}</Text>
-        </p>
+        <>
+          <p role="alert">
+            <Text>{error}</Text>
+          </p>
+          <CodeForm onCode={onCode} />
+        </>
       )}
     </Screen>
   );
@@ -117,10 +206,12 @@ function Paired({
   device,
   deps,
   onActive,
+  onCode,
 }: {
   device: StoredDevice;
   deps: AppDeps;
   onActive: (device: StoredDevice) => void;
+  onCode: (code: string) => void;
 }) {
   const [link, setLink] = useState<Link>('connecting');
   const [notify, setNotify] = useState<() => Promise<void>>();
@@ -142,7 +233,9 @@ function Paired({
     // A push failure is not a lost link: nothing here touches `link` or retries.
     async function setUpPush(wire: PhoneWire) {
       try {
-        const key = await deps.applicationServerKey();
+        const answer = await wire.devices.pushKey();
+        if (!answer.success) throw new Error(answer.error.type);
+        const key = answer.data.applicationServerKey;
         if (!key || !('PushManager' in window)) return;
         const subscribe = async () => {
           try {
@@ -219,6 +312,7 @@ function Paired({
         <Text>Check the Mac shows the same number</Text>
         <p className="fingerprint">{device.fingerprint}</p>
         <Spinner />
+        <CodeForm onCode={onCode} />
       </Screen>
     );
   }
@@ -226,9 +320,12 @@ function Paired({
     <Screen title="Ninebrains">
       {banner}
       {link === 'refused' && (
-        <p role="alert">
-          <Text>This phone is no longer paired. Scan a new code on the Mac.</Text>
-        </p>
+        <>
+          <p role="alert">
+            <Text>This phone is no longer paired. Scan a new code on the Mac.</Text>
+          </p>
+          <CodeForm onCode={onCode} />
+        </>
       )}
       {link === 'connecting' && <Spinner />}
       {link === 'online' && <Text>This phone is paired</Text>}

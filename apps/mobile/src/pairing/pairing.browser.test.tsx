@@ -39,6 +39,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   root.unmount();
+  Reflect.deleteProperty(navigator, 'standalone');
   element.remove();
   vi.restoreAllMocks();
 });
@@ -59,22 +60,30 @@ function host(runtime = createInMemoryFactoryRuntime()) {
 }
 
 /** A host that accepts any token: these cases are about what happens after `hello`. */
-function accepting() {
+function accepting(applicationServerKey: () => Promise<string | null>) {
   const runtime = createInMemoryFactoryRuntime();
-  vi.spyOn(runtime.devices, 'authenticatePhone').mockResolvedValue({
-    id: 'd',
-    revokedAt: null,
-  } as never);
+  vi.spyOn(runtime.push, 'applicationServerKey').mockImplementation(applicationServerKey);
+  const device = { id: 'd', revokedAt: null } as never;
+  vi.spyOn(runtime.devices, 'authenticatePhone').mockResolvedValue(device);
+  vi.spyOn(runtime.devices, 'get').mockReturnValue(device);
   return host(runtime);
 }
 
 const deps = (over: Partial<AppDeps>): AppDeps => ({
   code: null,
   openHost: host().openHost,
-  applicationServerKey: async () => null,
   pollMs: 50,
   ...over,
 });
+
+/** iOS only: `true` in the home-screen app, `false` in a browser tab. */
+const setStandalone = (value: boolean) =>
+  Object.defineProperty(navigator, 'standalone', { value, configurable: true });
+
+async function enterCode(text: string) {
+  await userEvent.fill(page.getByLabelText('Pairing link or code'), text);
+  await userEvent.click(page.getByRole('button', { name: 'Use this code' }));
+}
 
 describe('pairing screen', () => {
   it('registers the hash and a MAC, never the code, then waits for the desktop', async () => {
@@ -118,6 +127,66 @@ describe('pairing screen', () => {
     expect(await loadDevice()).toMatchObject({ deviceId: pending!.deviceId, active: true });
   });
 
+  it('pairs from a pasted link, with nothing in the URL', async () => {
+    setStandalone(true);
+    const code = randomToken();
+    const { runtime, openHost } = host();
+    runtime.devices.createPairing(await sha256Hex(code));
+    root.render(<App deps={deps({ openHost })} />);
+
+    await enterCode('https://nb-host.test/pair');
+    await expect.element(page.getByText('That is not a pairing code.')).toBeVisible();
+    await enterCode(`https://nb-host.test/pair#${code}`);
+    await userEvent.click(page.getByRole('button', { name: 'Set up with Face ID' }));
+    await expect.element(page.getByText('Check the Mac shows the same number')).toBeVisible();
+
+    runtime.devices.activate(runtime.devices.pending()[0]!.deviceId);
+    await expect.element(page.getByText('This phone is paired')).toBeVisible();
+  });
+
+  it('takes another code after the host refused one', async () => {
+    const code = randomToken();
+    const { runtime, openHost } = host();
+    runtime.devices.createPairing(await sha256Hex(code));
+    root.render(<App deps={deps({ code: randomToken(), openHost })} />);
+    await userEvent.click(page.getByRole('button', { name: 'Set up with Face ID' }));
+    await expect.element(page.getByRole('alert')).toHaveTextContent('Scan a new code');
+    await enterCode(code);
+    await userEvent.click(page.getByRole('button', { name: 'Set up with Face ID' }));
+    await expect.element(page.getByText('Check the Mac shows the same number')).toBeVisible();
+  });
+
+  it.each([true, false])('lets a revoked phone pair again (active: %s)', async (active) => {
+    await saveDevice({ deviceId: 'd', token: 'revoked', fingerprint: '123 456', active });
+    root.render(<App deps={deps({})} />);
+    await enterCode(randomToken());
+    await expect.element(page.getByRole('button', { name: 'Set up with Face ID' })).toBeVisible();
+  });
+
+  it('sends an iPhone browser tab to the installed app, with the code to paste', async () => {
+    setStandalone(false);
+    const code = randomToken();
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    root.render(<App deps={deps({ code })} />);
+    await expect.element(page.getByText('Add to Home Screen')).toBeVisible();
+    await expect
+      .element(page.getByRole('button', { name: 'Set up with Face ID' }))
+      .not.toBeInTheDocument();
+    await userEvent.click(page.getByRole('button', { name: 'Copy pairing code' }));
+    expect(writeText).toHaveBeenCalledWith(code);
+    await expect.element(page.getByText('Copied')).toBeVisible();
+    await page.screenshot({ path: '../../screenshots/install-first.png' });
+  });
+
+  it('shows the code itself when it cannot be copied', async () => {
+    setStandalone(false);
+    const code = randomToken();
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
+    root.render(<App deps={deps({ code })} />);
+    await userEvent.click(page.getByRole('button', { name: 'Copy pairing code' }));
+    await expect.element(page.getByText(code)).toBeVisible();
+  });
+
   it('asks for the QR code without one', async () => {
     root.render(<App deps={deps({})} />);
     await expect.element(page.getByText('Scan the pairing code shown on the Mac')).toBeVisible();
@@ -150,10 +219,9 @@ describe('pairing screen', () => {
 
   it('stays connected on one socket when push setup fails', async () => {
     await saveDevice({ deviceId: 'd', token: 't', fingerprint: '123 456', active: true });
-    const { openHost } = accepting();
+    const { openHost } = accepting(() => Promise.reject(new Error('no key')));
     const opened = vi.fn(openHost);
-    const applicationServerKey = () => Promise.reject(new Error('no key'));
-    root.render(<App deps={deps({ openHost: opened, applicationServerKey })} />);
+    root.render(<App deps={deps({ openHost: opened })} />);
 
     await expect.element(page.getByRole('alert')).toHaveTextContent('notifications');
     await new Promise((resolve) => setTimeout(resolve, 200));
@@ -167,16 +235,19 @@ describe('pairing screen', () => {
     const subscription = {
       toJSON: () => ({ endpoint: 'https://not-a-push-service.test/x', keys: {} }),
     };
+    const subscribe = vi.fn(async (_options: PushSubscriptionOptionsInit) => subscription);
     vi.spyOn(navigator.serviceWorker, 'ready', 'get').mockReturnValue(
       Promise.resolve({
-        pushManager: { getSubscription: async () => null, subscribe: async () => subscription },
+        pushManager: { getSubscription: async () => null, subscribe },
       } as unknown as ServiceWorkerRegistration)
     );
-    const applicationServerKey = async () => 'AAAA';
-    root.render(<App deps={deps({ openHost: accepting().openHost, applicationServerKey })} />);
+    const { openHost } = accepting(async () => 'BAAA');
+    root.render(<App deps={deps({ openHost })} />);
 
     const button = page.getByRole('button', { name: 'Turn on notifications' });
     await expect.element(button).toBeVisible();
+    // The key is the one the host gives a paired phone.
+    expect(subscribe.mock.calls[0]![0].applicationServerKey).toEqual(new Uint8Array([4, 0, 0]));
     await userEvent.click(button);
     await expect.element(page.getByRole('alert')).toHaveTextContent('notifications');
     await expect.element(button).toBeVisible();

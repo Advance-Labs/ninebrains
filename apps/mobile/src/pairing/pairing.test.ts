@@ -1,6 +1,6 @@
 import { goldenVectors, keyFingerprint, toBase64Url } from '@emdash/core/runtimes/factory/api';
 import { describe, expect, it, vi } from 'vitest';
-import { credentialFrom, pairingMac, takePairingCode } from './pairing';
+import { credentialFrom, pairingMac, parsePairingCode, takePairingCode } from './pairing';
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 
@@ -23,6 +23,18 @@ describe('pairing code', () => {
     const bad = { hash: '#<script>', pathname: '/', search: '' };
     expect(takePairingCode(bad, { replaceState })).toBeNull();
   });
+});
+
+describe('pasted pairing code', () => {
+  it.each(['abc-_1', ' abc-_1\n', 'code=abc-_1', '#abc-_1', 'https://h.test/pair#abc-_1'])(
+    'reads %j',
+    (text) => expect(parsePairingCode(text)).toBe('abc-_1')
+  );
+
+  it.each(['', 'https://h.test/pair', 'https://h.test/pair#', 'two words', '#<script>', '#a#b'])(
+    'refuses %j',
+    (text) => expect(parsePairingCode(text)).toBeNull()
+  );
 });
 
 /** rpIdHash(32) flags counter(4) aaguid(16) length(2) credentialId coseKey [extensions]. */

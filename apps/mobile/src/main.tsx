@@ -9,8 +9,6 @@ const deps: AppDeps = {
   code: takePairingCode(window.location, window.history),
   // N-02's `websocketTransport` is not merged yet: until it is, the app shows the offline banner.
   openHost: () => Promise.reject(new Error('no transport')),
-  // The contract has no procedure that returns the host's VAPID key yet.
-  applicationServerKey: async () => null,
 };
 
 const dark = window.matchMedia('(prefers-color-scheme: dark)');

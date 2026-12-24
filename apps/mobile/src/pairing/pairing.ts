@@ -10,6 +10,11 @@ import {
   type PhoneRegistration,
 } from '@emdash/core/runtimes/factory/api';
 
+/** The code in a pairing link, in its fragment, or on its own. */
+export function parsePairingCode(text: string): string | null {
+  return /^(?:[^#]*#)?(?:code=)?([A-Za-z0-9_-]+)$/.exec(text.trim())?.[1] ?? null;
+}
+
 /** Reads the code and clears it from the address bar and history. Call once, at startup. */
 export function takePairingCode(
   location: Pick<Location, 'hash' | 'pathname' | 'search'>,
@@ -19,7 +24,7 @@ export function takePairingCode(
   const { hash, pathname, search } = location;
   if (!hash) return null;
   history.replaceState(null, '', pathname + search);
-  return /^#(?:code=)?([A-Za-z0-9_-]+)$/.exec(hash)?.[1] ?? null;
+  return parsePairingCode(hash);
 }
 
 /** Length of one CBOR item (RFC 8949); definite lengths only, which is all CTAP2 allows. */
