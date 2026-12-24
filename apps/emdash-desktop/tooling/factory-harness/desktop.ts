@@ -4,10 +4,9 @@
  * the status bridge and service, the app database, the notification service and E-05's local
  * signals. The renderer is `buildMissionRows` over a mirror of the conversation events.
  *
- * Not real: `rows()` hands E-05's signals to `buildMissionRows` itself. The product has no
- * subscription from `escalationsContract.localSignals` to the renderer's `localSignals` maps, so
- * stall state in these rows does not show that the app's rows have it. Once V-01 or E-05 adds
- * that function, drive it here over the wire contract and delete the mapping.
+ * `rows()` reads the renderer's own `localSignals` maps, as the app does. Nothing in the product
+ * fills them from `escalationsContract.localSignals` yet, so E-05's signals reach `localTasks()`
+ * but no row. Once V-01 or E-05 adds that subscription, drive it here over the wire contract.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -32,7 +31,7 @@ import Database from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { vi } from 'vitest';
-import { localFleetInput } from '@core/features/escalations/api/schemas';
+import { localSignals } from '@core/features/mission-control/browser/local-signals';
 import {
   buildMissionRows,
   groupRows,
@@ -206,12 +205,8 @@ export async function startDesktop(options: { missionControl?: boolean } = {}) {
   const jobs: MissionJob[] = [];
   const memory: RowMemory = new Map();
 
-  const rows = (): MissionRow[] => {
-    const local = signals ? peekSignals() : {};
-    const inputs = Object.entries(local).map(
-      ([taskId, signal]) => [taskId, localFleetInput(signal)] as const
-    );
-    return buildMissionRows(
+  const rows = (): MissionRow[] =>
+    buildMissionRows(
       {
         tasks: [...conversations.values()].map(({ taskId, data }) => ({
           id: taskId,
@@ -220,15 +215,13 @@ export async function startDesktop(options: { missionControl?: boolean } = {}) {
           conversations: [data],
         })),
         jobs,
-        stalls: new Map(inputs.flatMap(([id, i]) => (i.stall ? [[id, i.stall] as const] : []))),
-        escalations: new Map(inputs.map(([id, i]) => [id, i.escalations])),
+        stalls: new Map(localSignals.stalls),
+        escalations: new Map(localSignals.escalations),
         loaded: true,
       },
       memory,
       Date.now()
     );
-  };
-  const peekSignals = () => peek(signals!.tasks);
 
   return {
     db,
@@ -236,7 +229,8 @@ export async function startDesktop(options: { missionControl?: boolean } = {}) {
     delivered,
     conversations,
     rows,
-    signals,
+    /** E-05's live model in the main process, keyed by task id. */
+    localTasks: () => (signals ? peek(signals.tasks) : {}),
     /** Every notification raised, before routing. */
     published: () => publish.mock.calls.map(([n]) => n),
     row(taskId: string): MissionRow {

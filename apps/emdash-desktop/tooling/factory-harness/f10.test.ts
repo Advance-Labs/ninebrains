@@ -2,10 +2,11 @@
  * F10, stage A: attended Claude TUI sessions that block, fail, finish, flap, block while focused
  * and sleep. The stage C part (the answerless phone notice) belongs to I-C.
  *
- * F10 has NOT passed. Two gaps belong to other lanes:
- * - An elicitation dialog is read as `idle_prompt` (provider plugin), pinned below as it is today.
+ * F10 has NOT passed. Two gaps belong to other lanes, each written below as `it.fails` with the
+ * required assertions. Drop `.fails` with the fix.
+ * - An elicitation dialog is read as `idle_prompt` (provider plugin).
  * - The product renderer never fills Mission Control's `localSignals` from the escalations live
- *   model, so stall rows here rest on the harness's own mapping (see `desktop.ts`).
+ *   model, so a stall reaches no row (see `desktop.ts`).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startDesktop, type Desktop } from './desktop';
@@ -57,9 +58,9 @@ describe.skipIf(process.platform === 'win32')('F10 attended sessions', () => {
     expect(desktop.delivered.map((n) => n.sound)).toEqual(['needs_attention', 'needs_attention']);
   });
 
-  // Ninebrains: known defect, a follow-up for the provider owner. `parseClaudeNotification`
-  // ignores `notification_type`. F10 wants `needs_you` and one notification: assert that with the fix.
-  it('KNOWN DEFECT: shows an elicitation dialog as "your turn" and notifies nobody', async () => {
+  // Ninebrains: known defect, for the provider owner. `parseClaudeNotification` ignores
+  // `notification_type`.
+  it.fails('KNOWN DEFECT: puts an elicitation dialog in Needs you with one notification', async () => {
     desktop = await startDesktop();
     const session = await desktop.startSession('elicitation');
     await session.prompt();
@@ -68,11 +69,15 @@ describe.skipIf(process.platform === 'win32')('F10 attended sessions', () => {
     await desktop.status(session, 'awaiting-input');
     await desktop.run(1);
 
-    expect(desktop.row('elicitation')).toMatchObject({
-      group: 'ready_for_review',
-      activity: 'your turn',
-    });
-    expect(needsYou()).toEqual([]);
+    expect(desktop.row('elicitation').group).toBe('needs_you');
+    expect(needsYou().map((n) => n.target)).toEqual([
+      {
+        kind: 'task',
+        projectId: 'project-1',
+        taskId: session.taskId,
+        conversationId: session.conversationId,
+      },
+    ]);
   });
 
   it.each([true, false])(
@@ -152,36 +157,48 @@ describe.skipIf(process.platform === 'win32')('F10 attended sessions', () => {
     expect(kinds()).toEqual([]);
   });
 
-  it('raises no stall on wake and reaches Needs you only in the second window', async () => {
+  const startWorking = async (names: string[]) => {
     desktop = await startDesktop();
-    const sessions = [await desktop.startSession('one'), await desktop.startSession('two')];
-    for (const session of sessions) {
+    for (const name of names) {
+      const session = await desktop.startSession(name);
       await session.prompt();
       await desktop.status(session, 'working');
     }
     await desktop.run(1);
+  };
+
+  it('raises no stall on wake and notifies only in the second window', async () => {
+    await startWorking(['one', 'two']);
+    const stalls = () => Object.values(desktop.localTasks()).map((t) => t.stall);
 
     await desktop.sleep(60);
-    expect(desktop.rows().map((r) => [r.group, r.stall])).toEqual([
-      ['working', null],
-      ['working', null],
-    ]);
+    expect(stalls()).toEqual([]);
 
     await desktop.run(16);
-    expect(desktop.row('one')).toMatchObject({ group: 'working', stall: 'first' });
+    expect(stalls()).toEqual(['first', 'first']);
     expect(kinds()).toEqual([]);
 
     await desktop.run(15);
-    // Row state only: the drawer offers Stop and Open task for it, and there is no nudge.
-    expect(desktop.row('one')).toMatchObject({
-      group: 'needs_you',
-      stall: 'second',
-      activity: 'stalled',
-    });
+    expect(stalls()).toEqual(['second', 'second']);
     expect(needsYou().map((n) => n.body)).toEqual([
       'Your agent has stalled',
       'Your agent has stalled',
     ]);
     expect(kinds()).toHaveLength(2);
+  });
+
+  // Ninebrains: known gap, for V-01 or E-05. No renderer subscription to the signals live model.
+  it.fails('KNOWN GAP: shows a stall on its row, in Needs you in the second window', async () => {
+    await startWorking(['one']);
+    await desktop.run(16);
+    expect(desktop.row('one')).toMatchObject({ group: 'working', stall: 'first' });
+
+    // Row state only: the drawer offers Stop and Open task for it, and there is no nudge.
+    await desktop.run(15);
+    expect(desktop.row('one')).toMatchObject({
+      group: 'needs_you',
+      stall: 'second',
+      activity: 'stalled',
+    });
   });
 });
