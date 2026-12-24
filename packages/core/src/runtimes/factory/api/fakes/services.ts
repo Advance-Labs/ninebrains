@@ -39,10 +39,19 @@ export function createInMemoryFleet({
           (e.subject.taskId === row.id ||
             (e.subject.jobId !== null && `job:${e.subject.jobId}` === row.id))
       );
+      // No group is remembered after a host restart: seed it from the signals as of receipt.
+      const asOfReceipt = () =>
+        deriveFleetGroup({
+          ...row.signals,
+          now: row.receivedAt ?? clock.now(),
+          previousGroup: null,
+          receivedAt: row.receivedAt,
+          escalations: [],
+        })?.group ?? null;
       const derived = deriveFleetGroup({
         ...row.signals,
         now: clock.now(),
-        previousGroup: groups.get(row.id) ?? null,
+        previousGroup: groups.get(row.id) ?? asOfReceipt(),
         receivedAt: row.receivedAt,
         escalations: mine,
       });

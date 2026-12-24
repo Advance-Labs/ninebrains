@@ -205,6 +205,10 @@ describe('host fleet', () => {
     const late = host(before.stateDir, new ManualClock(after.clock.now() + 3_600_000));
     await late.clock.advanceBy(0);
     expect(late.lines()).toEqual(['blocked job:1', 'desktop_offline desktop']);
-    expect(late.runtime.fleet.rows()[0]).toMatchObject({ signal: 'no_signal' });
+    expect(late.runtime.fleet.rows()[0]).toMatchObject({
+      group: 'needs_you',
+      signal: 'no_signal',
+    });
+    expect(late.runtime.fleet.counts()).toMatchObject({ needs_you: 1, working: 0 });
   });
 });
