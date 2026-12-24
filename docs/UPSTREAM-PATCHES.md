@@ -2105,6 +2105,8 @@ code. Files inherited from Emdash that changed:
 - `packages/wire/src/api/transports/stream.ts`: an optional `maxFrameBytes` (default unchanged).
 - `packages/wire/src/api/transports/reconnecting.ts`: a `SERIALIZATION` failure from `post` is
   rethrown without dropping the link.
+- `packages/wire/src/api/connect.ts`: a `SERIALIZATION` failure from `post` rejects only that call
+  or blob frame; the connection stays connected and holds nothing.
 - `packages/wire/src/api/serve.ts`: a result the transport refuses with `SERIALIZATION` is answered
   with that error instead of leaving the caller to time out.
 - `packages/wire/src/api/transports/index.ts`, `packages/wire/src/api/index.ts`,

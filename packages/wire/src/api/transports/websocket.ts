@@ -49,7 +49,9 @@ export function websocketTransport(socket: WebSocketLike): WireTransport {
         if (socket.readyState !== OPEN) throw new Error('WebSocket is not open');
         const bytes = frame as Uint8Array<ArrayBuffer>;
         if (bytes.byteLength > WEBSOCKET_MAX_MESSAGE_BYTES) {
-          throw new WireError('SERIALIZATION', 'Message exceeds the 1 MiB WebSocket cap');
+          throw new WireError('SERIALIZATION', 'Message exceeds the 1 MiB WebSocket cap', {
+            delivery: 'not-sent',
+          });
         }
         socket.send(bytes);
       },

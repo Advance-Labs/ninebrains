@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { connect } from '../connect';
 import type { WireMessage } from '../protocol';
 import { reconnectingTransport } from './reconnecting';
 import {
@@ -129,6 +130,38 @@ describe('websocketTransport', () => {
 
     expect(connectOnce).toHaveBeenCalledTimes(1);
     expect(socket.sent).toHaveLength(1);
+    transport.close();
+  });
+
+  it.each([
+    ['posted on a live link', true],
+    ['held until the link is up', false],
+  ])('rejects only the oversized call of a connection, %s', async (_name, waitForLink) => {
+    const socket = new FakeSocket();
+    const peer = new FakeSocket();
+    const reply = websocketTransport(peer);
+    const transport = reconnectingTransport(async () => websocketTransport(socket));
+    if (waitForLink) await transport.ready();
+    const connection = connect(transport, { callTimeoutMs: 1000 });
+
+    const oversized = connection.call('p', 'x'.repeat(WEBSOCKET_MAX_MESSAGE_BYTES));
+    const rejected = expect(oversized).rejects.toMatchObject({
+      code: 'SERIALIZATION',
+      delivery: 'not-sent',
+    });
+    const next = connection.call('p', 'small');
+    await rejected;
+
+    expect(socket.sent).toHaveLength(1);
+    const sent: WireMessage[] = [];
+    const decoder = new FakeSocket();
+    websocketTransport(decoder).onMessage((message) => sent.push(message));
+    decoder.emit('message', new Uint8Array(socket.sent[0]).buffer);
+    reply.post({ kind: 'result', id: (sent[0] as { id: string }).id, ok: true, value: 'ok' });
+    socket.emit('message', new Uint8Array(peer.sent[0]).buffer);
+
+    await expect(next).resolves.toBe('ok');
+    connection.dispose();
     transport.close();
   });
 });
