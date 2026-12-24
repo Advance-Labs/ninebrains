@@ -1,6 +1,6 @@
 # Status
 
-**Planned, not started.** Nothing in this plan is built. Update this page as jobs merge.
+**Stage A in progress.** F10 has not passed. Update this page as jobs merge.
 Review rounds 1–7 revisions applied (2026-12-24); see [`00-design.md` → Decisions](00-design.md#decisions).
 This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gate rows.
 
@@ -20,6 +20,8 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
 | Protocol version                                                                                                                                         | `683fba892` | `9.1.0` (shared host). This plan does not change it (R3-1) |
 | Highest SEC number                                                                                                                                       | `683fba892` | SEC-47. This plan starts at SEC-48                         |
 | Last `UPSTREAM-PATCHES.md` section                                                                                                                       | `683fba892` | §122                                                       |
+| F15, stage A part (rows re-derived on a host clock turn `no_signal` after 60 s; no stall), local gated run                                               | `0af34ec66` | Passed                                                     |
+| F10, stage A, local gated run: **not passed**                                                                                                            | `0af34ec66` | 2 scenarios are expected failures (see Known limits)       |
 
 ## Not checked
 
@@ -36,6 +38,8 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
 - Whether `tailscale serve` proxies to a Unix socket, and whether the node's ephemeral flag is
   readable from the host (S0-b, A10, A12).
 - Whether GitHub's Update branch dismisses an approval under the `main` ruleset (S0-a, A6).
+- F10 and F15 stage A in CI (the harness was run locally only).
+- F15's "waiting for the desktop" text, pushes and `desktop_offline` digest line (I-C).
 
 ## Known limits
 
@@ -72,3 +76,8 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
   `gh`, the app's OAuth grant, release secrets from a pushed branch). Accepted (R6-sec-B1).
 - The Sentinel App's Issues write on its selected repos could edit, label or close issues if the host
   were compromised; a bot edit only demotes a trusted job (SEC-54).
+- F10: an `elicitation_dialog` shows as "your turn" in Ready for review and notifies nobody.
+  `parseClaudeNotification` ignores `notification_type`. Follow-up job for the provider owner.
+- F10: a stall or a pending ACP permission from E-05 reaches no Mission Control row. Nothing
+  subscribes to `escalationsContract.localSignals` or writes the renderer's `localSignals` maps.
+  Follow-up job for V-01 or E-05. R-A must not treat I-A as done until both are fixed.
