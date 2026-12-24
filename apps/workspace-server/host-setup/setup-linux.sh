@@ -16,7 +16,7 @@ Usage: setup-linux.sh (--version <version> [--sha256 <hash>] | --tarball <file>)
 
   --version   Install a published workspace-server version.
   --sha256    Accept the published artifact only with this SHA-256, instead of the release's own
-              checksum file.
+              checksum file. The installer then comes from this checkout, not from the release.
   --tarball   Install a local emdash-workspace-server-<version>-linux-<arch>.tar.gz.
               Checked against <file>.sha256 when that exists.
   --base-url  Download from another mirror: https://... or file:///...
@@ -65,7 +65,7 @@ if [ -n "$sha256_pin" ]; then
   [ -z "$tarball" ] || fail "--sha256 goes with --version"
   printf '%s\n' "$sha256_pin" | grep -Eq '^[0-9a-f]{64}$' || fail "invalid --sha256"
 fi
-# install.sh and its checksums come from here, so nobody on the network may be able to change them.
+# Without --sha256, install.sh and its checksums come from here, so nobody on the network may be able to change them.
 case "$base_url" in
   https://?* | file:///*) ;;
   *) fail "--base-url must start with https:// or file:///" ;;
@@ -143,9 +143,12 @@ trap 'exit 130' INT
 trap 'exit 143' HUP TERM
 [ "$dry_run" = 1 ] || work=$(mktemp -d /tmp/ninebrains-setup.XXXXXX)
 
-if [ -n "$tarball" ]; then
+# A hash given here is worth nothing if the script that checks it comes from the release.
+if [ -n "$tarball$sha256_pin" ]; then
   install_script=$script_dir/../install.sh
   [ -f "$install_script" ] || fail "install.sh is missing; run this script from a Ninebrains checkout"
+fi
+if [ -n "$tarball" ]; then
   sha256=$(sha256sum < "$tarball" | cut -d ' ' -f 1)
   if [ -f "$tarball.sha256" ]; then
     [ "$(cut -d ' ' -f 1 < "$tarball.sha256")" = "$sha256" ] || fail "$tarball does not match its .sha256"
@@ -158,12 +161,13 @@ if [ -n "$tarball" ]; then
   run mkdir -p "$mirror/$version"
   run cp -- "$tarball" "$mirror/$version/$name"
   run sh "$install_script" --base-url "file://$mirror" --version "$version" --sha256 "$sha256"
+elif [ -n "$sha256_pin" ]; then
+  run sh "$install_script" --base-url "$base_url" --version "$version" --sha256 "$sha256_pin"
 else
   # The same script the desktop would run for this version.
   install_script=${work:-/tmp/ninebrains-setup}/install.sh
   run curl -fsSL --proto '=https,file' --proto-redir '=https' --output "$install_script" "$base_url/$version/install.sh"
-  run sh "$install_script" --base-url "$base_url" --version "$version" \
-    ${sha256_pin:+--sha256 "$sha256_pin"}
+  run sh "$install_script" --base-url "$base_url" --version "$version"
 fi
 
 step "Service"
