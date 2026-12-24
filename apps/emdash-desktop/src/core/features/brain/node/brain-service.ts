@@ -201,7 +201,7 @@ export class BrainService {
             lane,
             job
           );
-          if (result && isFactoryJob(job)) await this.recordSpend(lane, result);
+          if (result) await this.recordRunSpend(job.id, lane.authProfileId, result);
         },
         factory: deps.factory?.gate,
         onError: deps.onError,
@@ -662,11 +662,19 @@ export class BrainService {
     return prepared;
   }
 
-  /** A factory run's list-price cost, toward the day's dollar budget (SEC-43). */
-  private async recordSpend(lane: DispatchLane, result: ExecRunResult): Promise<void> {
+  /**
+   * A factory job's run (worker or reviewer) at list price, toward the day's dollar budget
+   * (SEC-43). Runs of the user's own jobs are not counted.
+   */
+  async recordRunSpend(
+    jobId: string,
+    profileId: string | null | undefined,
+    result: Pick<ExecRunResult, 'usage' | 'costUsd'>
+  ): Promise<void> {
     const { factory } = this.deps;
-    if (!factory) return;
-    const price = lane.authProfileId ? factory.priceOf?.(lane.authProfileId) : undefined;
+    const job = this.deps.brain.store.getJob(jobId);
+    if (!factory || !job || !isFactoryJob(job)) return;
+    const price = profileId ? factory.priceOf?.(profileId) : undefined;
     const own = price ? usd(result.usage, price) : undefined;
     // ponytail: a subscription run has no profile price, so the CLI's list-price total stands
     // in; a run killed before reporting one adds nothing (the wall clock is its backstop).

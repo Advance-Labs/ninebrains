@@ -444,6 +444,11 @@ export async function createNinebrainsServices(
           }),
         checkoutRoot,
         laneWorktrees,
+        // A failed budget write is reported, not turned into a failed review.
+        onSpend: (jobId, profileId, result) =>
+          brainService
+            .recordRunSpend(jobId, profileId, result)
+            .catch((error: unknown) => onError('factory: reviewer spend not recorded', error)),
       }),
       prepareReviewCheckout: createPrepareReviewCheckout({
         worktreeForJob: (job) => {
