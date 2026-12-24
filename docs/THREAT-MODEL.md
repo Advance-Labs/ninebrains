@@ -690,7 +690,7 @@ control applies. §6 items 1, 4, 5, 6, 7 and 9 must be fixed in code. The Phase 
 
 ## 9. Merge, landing and operator credentials
 
-Added for the [software factory plan](../agents/plans/software-factory/00-design.md#security) (lane
+Added for the software factory plan (`agents/plans/software-factory/00-design.md`) (lane
 H-01). The factory adds unattended workers that push branches and open PRs to a public repo, so the
 merge path and every credential an agent can reach are part of the threat model. Gaps G1–G12 are in
 the merge gate. Threats C1–C21 are about credentials.
@@ -710,7 +710,7 @@ plus the ruleset), and U-1 comes before any flag flip or unattended worker (R6-s
 ### Requirements
 
 All three are **Open**: the jobs named under each one write the tests. `F<n>` is a scenario in
-[02-execution.md](../agents/plans/software-factory/02-execution.md).
+`agents/plans/software-factory/02-execution.md`.
 
 - **SEC-48 Landing.** In v1 a job is `ready` only when it is `verified` at the PR head, CI is green
   and the PR is mergeable. The ruleset is the merge control. Stage D adds a rigor floor, a tier, a
@@ -816,11 +816,11 @@ job or checklist step still has to, and `Accepted` that no more is planned.
 
 ## 10. Phone gateway, pairing and push
 
-Added for the [software factory plan](../agents/plans/software-factory/00-design.md#security) (lane
+Added for the software factory plan (`agents/plans/software-factory/00-design.md`) (lane
 N, job N-01), before any of the code. A phone, and the desktop, talk to the factory on the host over
 the tailnet. The phone can approve tool calls and sends, so the gateway, the pairing flow and every
 approval are part of the threat model. The shapes are in
-[contracts §3.4 and §3.6](../agents/plans/software-factory/01-contracts.md#34-devices-pairing-and-push-c0-c).
+contracts §3.4 and §3.6 (`agents/plans/software-factory/01-contracts.md`).
 
 ### Requirements
 
@@ -872,7 +872,7 @@ All three are **Open**. Jobs N-02 to N-05, E-01 and M write the tests named in t
 ### Threats
 
 A test is named in quotes, after the job that writes it and its scenario in
-[02-execution.md](../agents/plans/software-factory/02-execution.md).
+`agents/plans/software-factory/02-execution.md`.
 
 | ID | Threat | Requirement | Proof |
 |---|---|---|---|
