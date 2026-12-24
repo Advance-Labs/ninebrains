@@ -6,6 +6,34 @@ Hand-written notes go under Unreleased and move into the next release.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-24
+
+A quieter workspace. The Brain, the Planner and the Lanes grid are hidden: they were hard to use, and
+most work happens in tasks. The "Add context" bar under the terminal is off by default (turn it back
+on in **Settings → Interface**). The Activity badge in the task titlebar now appears only when a setup
+or run script fails.
+
+No machine of your own for shared sessions? You can now rent a cloud server and set it up by pasting
+one file: see **Rent a cloud server as your host** in the guide. The workspace server is published
+for the first time (0.1.5), so the app can install it on any Ubuntu server.
+
+**On Windows, updating from 0.2.10 or earlier needs one install by hand.** In those versions **Restart
+now** closes the app and installs nothing. Close Ninebrains, then run `Ninebrains-0.3.2-win-x64.exe`
+from this release. Updates after that work from the app.
+
+### Features
+
+- **ui:** hide the Brain, the context bar and a quiet Activity badge (#211) (6aa86b1)
+
+### Fixes
+
+- **tasks:** offer to restore a Task whose worktree was deleted (#208) (683fba8)
+- **agent-status:** keep the spinner on through Claude's idle reminder while subagents run (#207) (7e290a1)
+
+### Documentation
+
+- **workspace-server:** set up a rented cloud server as the shared host (#210) (9776dd1)
+
 ## [0.3.1] - 2026-12-16
 
 Command-click (Ctrl-click on Windows and Linux) now opens file paths with escaped spaces in a terminal,
