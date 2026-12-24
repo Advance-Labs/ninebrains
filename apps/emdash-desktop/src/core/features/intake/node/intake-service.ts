@@ -243,6 +243,21 @@ export class IntakeService {
     if (lostTrust && HELD_STATES.includes(job.state)) {
       brain.blockJob(identity, job.id, SPEC_CHANGED);
     }
+    // A done job cannot be blocked: its open PR goes to the user instead, with a digest line.
+    const { landing } = job;
+    if (
+      lostTrust &&
+      job.state === 'done' &&
+      landing &&
+      !['landed', 'closed'].includes(landing.state)
+    ) {
+      brain.updateLanding(identity, job.id, {
+        ...landing,
+        state: 'needs_human',
+        reason: SPEC_CHANGED,
+        updatedAt: Date.now(),
+      });
+    }
   }
 }
 

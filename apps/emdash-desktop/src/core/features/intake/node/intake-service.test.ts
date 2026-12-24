@@ -1,4 +1,11 @@
-import { Brain, InMemoryBrainStore, LIMITS, type Identity, type Job } from '@ninebrains/brain-core';
+import {
+  Brain,
+  InMemoryBrainStore,
+  LIMITS,
+  type Identity,
+  type Job,
+  type JobLanding,
+} from '@ninebrains/brain-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FactoryIntakeSettings } from '@core/features/brain/api/factory-budgets';
 import { createFactoryIssueReader } from '@core/features/issues/api/node/factory-issue-reader';
@@ -296,6 +303,30 @@ describe('GitHub intake trust rule', () => {
     });
   });
 
+  it.each([
+    ['ready', 'needs_human', 'spec changed after approval'],
+    ['landed', 'landed', null],
+    ['closed', 'closed', null],
+  ] as const)('flags a done job with a %s landing as %s', async (state, expected, reason) => {
+    const { github, only, brain } = setup();
+    github.open(1);
+    github.label(1, 'lucas');
+    const ready = await only();
+    const lane = upsertedLane(brain);
+    brain.claimJob(lane, ready.id, { start: true });
+    brain.completeJob(lane, ready.id, { summary: 's' });
+    const gate = { pass: true, status: 'passed', headSha: 'h', baseSha: 'b' } as const;
+    brain.recordGateResult(USER, ready.id, gate);
+    brain.updateLanding(USER, ready.id, landing(state));
+    github.editBody(1, 'mallory', 'changed');
+    expect(await only()).toMatchObject({
+      state: 'done',
+      body: ready.body,
+      landing: { state: expected, reason },
+      source: { trusted: false },
+    });
+  });
+
   it('archives an unstarted job when the issue closes or loses the label', async () => {
     const { github, service, jobs, only } = setup();
     github.open(1);
@@ -420,6 +451,27 @@ describe('intake settings', () => {
     expect((await service.saveSettings(added)).success).toBe(true);
     expect(get().githubMaintainers['acme/gadgets']).toEqual(['lucas']);
   });
+});
+
+const landing = (state: JobLanding['state']): JobLanding => ({
+  state,
+  tier: 'standard',
+  repo: 'acme/widgets',
+  branch: 'factory/j',
+  baseBranch: 'main',
+  prNumber: 2,
+  prHeadSha: 'a',
+  ci: 'green',
+  mergeable: true,
+  lastFactoryPushSha: 'a',
+  baseSyncSha: null,
+  mergedSha: null,
+  mergedHeadSha: null,
+  mergedTreeMatches: null,
+  mergedBy: null,
+  mergedAt: null,
+  reason: null,
+  updatedAt: 1,
 });
 
 function upsertedLane(brain: Brain): Identity {
