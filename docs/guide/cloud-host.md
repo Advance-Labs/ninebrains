@@ -6,9 +6,7 @@ description: >-
 ---
 
 To share live sessions between computers, you need one machine that stays on. If you don't have
-one, rent a small cloud server and paste
-[`cloud-init.yaml`](../../apps/workspace-server/host-setup/cloud-init.yaml) as its "user data" when
-you create it. It sets up everything except your sign-ins. Most providers accept this file:
+one, rent a small cloud server and paste the file below as its "user data" when you create it. It sets up everything except your sign-ins. Most providers accept this file:
 Hetzner, DigitalOcean, Vultr, Linode, AWS and others.
 
 You rent the server from the provider, under your own account. Ninebrains runs no service of its own,
@@ -23,8 +21,57 @@ and your code and logins stay on that server.
 
 ## 1. Fill in the file
 
-Download [`cloud-init.yaml`](../../apps/workspace-server/host-setup/cloud-init.yaml) and change the
-lines marked `CHANGE ME`:
+Copy this file and change the lines marked `CHANGE ME`:
+
+```yaml
+#cloud-config
+# A Ninebrains host on a new Ubuntu 24.04 server. Paste this as the server's "user data".
+#
+# Change the two lines marked CHANGE ME. Everything else can stay as it is.
+
+users:
+  - name: dev
+    shell: /bin/bash
+    lock_passwd: true
+    # No sudo: agents run as this user. Use the provider's root login for administration.
+    ssh_authorized_keys:
+      - ssh-ed25519 AAAA... you@laptop # CHANGE ME: each computer's public key, one per line
+
+package_update: true
+packages: [git, tmux, ripgrep, gh, curl, ca-certificates, openssh-server]
+
+write_files:
+  - path: /etc/ssh/sshd_config.d/10-ninebrains.conf
+    content: |
+      PasswordAuthentication no
+      PermitRootLogin prohibit-password
+  # Optional. Leave it empty to reach the server by its public address instead.
+  - path: /root/tailscale-authkey
+    permissions: '0600'
+    content: '' # CHANGE ME (optional): a one-off, pre-approved Tailscale auth key
+
+runcmd:
+  - systemctl reload ssh || true
+  - |
+    key=$(cat /root/tailscale-authkey); rm -f /root/tailscale-authkey
+    if [ -n "$key" ]; then
+      curl -fsSL https://tailscale.com/install.sh | sh
+      tailscale up --authkey "$key" --hostname ninebrains
+    fi
+  # The server runs as a systemd user service, which needs the user's manager running at boot.
+  - loginctl enable-linger dev
+  - systemctl start "user@$(id -u dev).service"
+  - |
+    sudo -iu dev sh -eu <<'EOF'
+    base=https://github.com/Advance-Labs/ninebrains/releases/download/workspace-server
+    version=$(curl -fsSL "$base/channels/stable/protocol-9.json" |
+      sed -n 's/.*"artifactVersion": *"\([^"]*\)".*/\1/p')
+    curl -fsSL -o /tmp/setup.sh \
+      https://raw.githubusercontent.com/Advance-Labs/ninebrains/v0.3.1/apps/workspace-server/host-setup/setup-wsl.sh
+    sh /tmp/setup.sh --version "$version"
+    curl -fsSL https://claude.ai/install.sh | bash
+    EOF
+```
 
 - **SSH keys.** Add the public key of each computer that will connect, one per line (for example the
   contents of `~/.ssh/id_ed25519.pub`). The file turns off password logins, so without a key you

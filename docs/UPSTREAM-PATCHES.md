@@ -1798,10 +1798,10 @@ session failed with `spawn ENOENT` in the dead directory.
 
 ## 123. A cloud server as the shared host (`docs/cloud-host`)
 
-Workspace server 0.1.5 is now published, so any Ubuntu server can install it. This adds a cloud-init
-file that sets one up in one paste, and the guide for it. Tested on the Ubuntu 24.04 cloud image with
-a NoCloud seed: server healthy after a reboot, `dev` without sudo, socket reachable over SSH. The
+Workspace server 0.1.5 is now published, so any Ubuntu server can install it. This adds a guide
+with a cloud-init file, inline so it can be copied from the site, that sets one up in one paste.
+Tested on the Ubuntu 24.04 cloud image with a NoCloud seed: server healthy after a reboot, `dev` without sudo, socket reachable over SSH. The
 Tailscale branch was not run.
 
-New Ninebrains-only files: `apps/workspace-server/host-setup/cloud-init.yaml`, `docs/guide/cloud-host.md`.
+New Ninebrains-only file: `docs/guide/cloud-host.md`.
 Also changed: `docs/guide/README.md` and `docs/guide/several-computers.md` link to the guide.
