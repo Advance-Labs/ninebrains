@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
-import type { Brain, Job } from '@ninebrains/brain-core';
 import type {
   ExecRunResult,
   ExecRunSpec,
@@ -10,7 +9,9 @@ import type {
 import type { JobWorktreeProvisioner } from '@core/features/landing/api';
 import type { PackLaunch } from '@core/features/packs/api/launch';
 import type { LaunchRouting } from '@core/features/routing/api/node/launch-env';
+import type { Brain, Job } from '@ninebrains/brain-core';
 import { MAX_WALL_CLOCK_MINUTES_PER_JOB } from '../api/factory-budgets';
+import { watchSleep } from '../api/sleep-watch';
 import type { DispatchLane } from './dispatcher';
 import { APP_IDENTITY } from './dispatcher';
 import { runLaunchKey, type BrainEndpoint } from './endpoint';
@@ -129,6 +130,21 @@ const TICK_MS = 5_000;
 const MAX_EXCLUDED_WAIT_MS = 90 * 60_000;
 /** The supervisor's own timer is only the backstop behind `JobClock`. */
 const BACKSTOP_MS = 24 * 60 * 60_000;
+/** How long a job refused for low disk keeps its slot before it is offered again. */
+const DISK_RETRY_MS = 5 * 60_000;
+
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal.addEventListener('abort', finish, { once: true });
+  });
+}
 
 /** Is a gate process working under `worktree` queued for a heavy slot (H-06 `waiting/`)? */
 function isWaitingForSlot(worktree: string, dir: string): boolean {
@@ -240,8 +256,13 @@ export class FactoryRunner {
     this.quitting = true;
     this.off?.();
     const runs = [...this.active.values()];
-    for (const run of runs) run.stop();
+    this.stop();
     await Promise.all(runs.map((run) => run.done.catch(() => undefined)));
+  }
+
+  /** STOP: ends every factory run, also one still provisioning. */
+  stop(): void {
+    for (const run of this.active.values()) run.stop();
   }
 
   run(lane: DispatchLane, job: Job): Promise<void> {
@@ -262,12 +283,34 @@ export class FactoryRunner {
 
   private async drive(lane: DispatchLane, job: Job, signal: AbortSignal): Promise<void> {
     const { brain, worktrees, slotDir } = this.deps;
-    const provisioned = await worktrees.provision(job);
-    if (this.quitting || brain.getJob(APP_IDENTITY, job.id).state !== 'claimed') return;
+    const stillClaimed = () => {
+      const now = brain.getJob(APP_IDENTITY, job.id);
+      return now.state === 'claimed' && now.archivedAt === null;
+    };
+    const stopWatching = watchSleep();
+    let slept = false;
+    let provisioned: Awaited<ReturnType<JobWorktreeProvisioner['provision']>>;
+    try {
+      provisioned = await worktrees.provision(job);
+    } finally {
+      slept = stopWatching();
+    }
+    // A quit leaves the job held; `start()` requeues it as interrupted.
+    if (this.quitting || !stillClaimed()) return;
+    if (signal.aborted) {
+      brain.releaseJob(APP_IDENTITY, job.id);
+      return;
+    }
     if (!provisioned.success) {
-      // Low disk passes on its own (J-02 pauses on it); the rest needs a person.
-      if (provisioned.error === 'disk_floor') brain.releaseJob(APP_IDENTITY, job.id);
-      else brain.blockJob(APP_IDENTITY, job.id, `no factory worktree: ${provisioned.error}`);
+      if (slept) {
+        brain.requeueFactoryJob(APP_IDENTITY, job.id, 'interrupted');
+      } else if (provisioned.error === 'disk_floor') {
+        // Low disk passes on its own. Releasing at once would be re-dispatched in a tight loop.
+        await pause(DISK_RETRY_MS, signal);
+        if (!this.quitting && stillClaimed()) brain.releaseJob(APP_IDENTITY, job.id);
+      } else {
+        brain.blockJob(APP_IDENTITY, job.id, `no factory worktree: ${provisioned.error}`);
+      }
       return;
     }
     const { worktreePath } = provisioned.data;
@@ -304,6 +347,10 @@ export class FactoryRunner {
       current = brain.getJob(APP_IDENTITY, job.id);
       // The gates send a failed attempt back to `running`; nothing else would pick it up.
     } while (current.state === 'running' && !signal.aborted);
+    // STOP between the gates and the next run: give the job back with its attempts.
+    if (current.state === 'running' && !this.quitting) {
+      brain.requeueFactoryJob(APP_IDENTITY, job.id, 'interrupted');
+    }
   }
 
   /** Resolves once the job has left `verifying`, or the run is being stopped. */

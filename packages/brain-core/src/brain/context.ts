@@ -6,6 +6,8 @@ import type { BrainStore } from '../store/store';
 import type { GateSpec, Job, JobKind, JobState, ProjectId } from '../types';
 
 export interface BrainContext {
+  /** A job with a `source` is claimed by no lane: only the factory runs it. */
+  reserveSourcedJobs?: boolean;
   store: BrainStore;
   emitter: BrainEmitter;
   now: () => number;

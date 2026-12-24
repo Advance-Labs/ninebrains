@@ -1,4 +1,13 @@
 import { existsSync } from 'node:fs';
+import type {
+  ExecRunResult,
+  ExecRunSpec,
+  RunBudgets,
+} from '@core/features/exec-runs/api/node/types';
+import type { JobWorktreeProvisioner } from '@core/features/landing/api';
+import type { LaneConfig, LaneRunMode } from '@core/features/lanes/api';
+import type { PackLaunch } from '@core/features/packs/api/launch';
+import type { LaunchRouting } from '@core/features/routing/api/node/launch-env';
 import { err, ok, type Result } from '@emdash/shared';
 import {
   CycleError,
@@ -10,15 +19,6 @@ import {
   type GateKind,
   type Identity,
 } from '@ninebrains/brain-core';
-import type {
-  ExecRunResult,
-  ExecRunSpec,
-  RunBudgets,
-} from '@core/features/exec-runs/api/node/types';
-import type { JobWorktreeProvisioner } from '@core/features/landing/api';
-import type { LaneConfig, LaneRunMode } from '@core/features/lanes/api';
-import type { PackLaunch } from '@core/features/packs/api/launch';
-import type { LaunchRouting } from '@core/features/routing/api/node/launch-env';
 import type { BrainAddress, BrainDispatcherView, BrainError } from '../api';
 import { pastePrompt, type LaneAgentState } from './attended';
 import { BrainSessions, type BrainSessionPorts } from './brain-sessions';
@@ -493,20 +493,25 @@ export class BrainService {
     const { supervisor, lanes, onError } = this.deps;
     const result = await stopEverything({
       latch: () => this.dispatcher.latch(),
-      killAllRuns: () => supervisor.killAll(),
+      killAllRuns: () => {
+        const killed = supervisor.killAll();
+        this.factory?.stop();
+        return killed;
+      },
       activeRunCount: () => supervisor.activeRunIds.length,
       dispatchedAttendedLanes: () =>
         lanes
           .list()
           .filter((lane) => this.dispatcher.modeOf(lane.laneId) === 'attended')
-          .filter(
-            (lane) =>
-              this.brain.listJobs(APP_IDENTITY, {
-                laneId: lane.laneId,
-                states: ['claimed', 'running'],
-                limit: 1,
-              }).length > 0
-          )
+          .filter((lane) => {
+            const [held] = this.brain.listJobs(APP_IDENTITY, {
+              laneId: lane.laneId,
+              states: ['claimed', 'running'],
+              limit: 1,
+            });
+            // A factory job runs unattended in its own worktree: the lane's session never had it.
+            return held !== undefined && !(held.source && this.factory);
+          })
           .map((lane) => lane.laneId),
       stopLane: async (laneId) => {
         // Requeue first and synchronously: the docs promise the held job goes back to

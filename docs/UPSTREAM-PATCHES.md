@@ -1947,3 +1947,10 @@ inherited from Emdash is listed.
 
 No file inherited from Emdash is edited. The job worktrees reach upstream's Task service only
 through the existing lanes `LaneTasksPort`. Everything is dark without `FACTORY_ENABLED`.
+
+## 135. Software factory K-01 review fixes (`sf/k-01`)
+
+- `packages/core/src/runtimes/workspace-registry/node/runtime.ts`: `resolveProjectConfigFor` drops
+  the lifecycle scripts and `shellSetup` for worktrees created on a `factory/` branch, so a job's
+  files are never run outside its sandbox.
+  `node/api/delete-worktree.contract.test.ts` covers it.

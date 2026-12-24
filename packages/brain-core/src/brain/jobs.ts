@@ -222,6 +222,15 @@ export function claimJob(
       'only ready jobs can be claimed'
     );
   }
+  // ILLEGAL_TRANSITION, so the claim_job oldest-ready loop skips it.
+  if (ctx.reserveSourcedJobs && job.source) {
+    throw new IllegalTransitionError(
+      job.id,
+      job.state,
+      'claimed',
+      'only the factory runs this job'
+    );
+  }
   let claimed = transition(ctx, tx, job, 'claimed', {
     laneId: identity.laneId,
     requeueReason: null,

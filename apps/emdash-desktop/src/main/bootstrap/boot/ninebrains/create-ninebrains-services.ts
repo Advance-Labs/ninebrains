@@ -1,11 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { statfs } from 'node:fs/promises';
 import { join, sep } from 'node:path';
-import { LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
-import type { Result } from '@emdash/shared';
-import { Brain } from '@ninebrains/brain-core';
-import { eq } from 'drizzle-orm';
-import { app } from 'electron';
 import { BRAIN_DB_FILENAME, openBrainStore } from '@core/features/brain/node/brain-db';
 import {
   BrainService,
@@ -67,6 +62,11 @@ import {
 import { previewServerUrl } from '@core/primitives/preview-servers/api';
 import { tasks } from '@core/services/app-db/node/schema';
 import type { AppSettingsService } from '@core/services/settings/node/app-settings-service';
+import { LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
+import type { Result } from '@emdash/shared';
+import { Brain } from '@ninebrains/brain-core';
+import { eq } from 'drizzle-orm';
+import { app } from 'electron';
 import {
   brainStopControls,
   registerAgentStopControls,
@@ -149,6 +149,7 @@ export async function createNinebrainsServices(
 
   const opened = openBrainStore(join(userDataDir, BRAIN_DB_FILENAME));
   const brain = new Brain({
+    reserveSourcedJobs: FACTORY_ENABLED,
     store: opened.store,
     resolveGateFloor: rigor.resolveGateFloor,
     onListenerError: (error) => onError('brain: event listener failed', error),

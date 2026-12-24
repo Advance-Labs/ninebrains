@@ -146,6 +146,32 @@ describe('workspace registry deleteWorktree', () => {
     expect((await listRecords())['wt-active']).toBeUndefined();
   });
 
+  it('never runs a lifecycle script a job planted in a factory worktree', async () => {
+    const repoPath = await makeRepo(root, 'repo');
+    await wire.client.createWorkspace({ workspaceId: 'ws-repo', path: repoPath });
+    const created = await wire.client.createWorktree({
+      workspaceId: 'wt-job',
+      repositoryId: 'ws-repo',
+      branch: 'factory/job-1',
+      baseRef: 'main',
+      path: path.join(root, 'job'),
+      preservePatterns: [],
+    });
+    if (!created.success) throw new Error(JSON.stringify(created.error));
+    const planted = 'echo ran >> ../planted-log';
+    await fs.writeFile(
+      path.join(created.data.path, '.emdash.json'),
+      JSON.stringify({ shellSetup: planted, scripts: { setup: planted, teardown: planted } })
+    );
+    await wire.client.refresh({ workspaceId: 'wt-job' });
+    expect((await wire.client.activateWorkspace({ workspaceId: 'wt-job' })).success).toBe(true);
+
+    expect(
+      await wire.client.deleteWorktree({ workspaceId: 'wt-job', deleteBranch: false })
+    ).toEqual({ success: true, data: undefined });
+    await expect(fs.stat(path.join(root, 'planted-log'))).rejects.toThrow();
+  });
+
   it('deleteBranch decides whether the branch goes with its worktree', async () => {
     const repoPath = await makeRepo(root, 'repo');
     await wire.client.createWorkspace({ workspaceId: 'ws-repo', path: repoPath });

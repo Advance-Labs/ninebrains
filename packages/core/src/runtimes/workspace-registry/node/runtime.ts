@@ -1650,6 +1650,13 @@ export class WorkspaceRegistryRuntime {
       workspaceConfig: entry?.config ?? {},
       hostSettings: await this.getHostSettings(),
     });
+    // Ninebrains: an untrusted job writes its factory worktree, so no lifecycle script or shell
+    // setup, team or personal, ever runs there (both would execute its files unsandboxed).
+    if (record.creation?.branch.startsWith('factory/')) {
+      for (const field of ['prepare', 'setup', 'run', 'teardown', 'shellSetup'] as const) {
+        delete resolved.resolved[field];
+      }
+    }
     return {
       workspaceId: record.id,
       repositoryId: repository.id,

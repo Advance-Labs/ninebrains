@@ -1,11 +1,12 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ok } from '@emdash/shared';
+import type { ExecRunResult, ExecRunSpec } from '@core/features/exec-runs/api/node/types';
+import type { JobWorktreeProvisioner } from '@core/features/landing/api';
+import { err, ok } from '@emdash/shared';
 import { Brain, InMemoryBrainStore } from '@ninebrains/brain-core';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ExecRunResult, ExecRunSpec } from '@core/features/exec-runs/api/node/types';
-import { APP_IDENTITY, type DispatchLane } from './dispatcher';
+import { APP_IDENTITY, Dispatcher, type DispatchLane } from './dispatcher';
 import { FactoryRunner } from './unattended';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'nb-factory-')));
@@ -64,22 +65,23 @@ function setup() {
       }),
   };
   const reap = vi.fn(async () => undefined);
-  const runner = new FactoryRunner({
-    brain,
-    supervisor,
-    endpoint: { url: 'http://x', mint: () => 'tok', revoke: () => true },
-    brainMcp: { execPath: process.execPath, binPath: '/bin/brain-mcp' },
-    pack: async () => undefined,
-    siblingWorktrees: () => ['/hand/made/lane', worktree],
-    slotDir,
-    worktrees: {
-      provision: async () =>
-        ok({ taskId: 't', worktreePath: worktree, branch: `factory/${job.id}` }),
-      reap,
-    },
+  const make = (worktrees: JobWorktreeProvisioner) =>
+    new FactoryRunner({
+      brain,
+      supervisor,
+      endpoint: { url: 'http://x', mint: () => 'tok', revoke: () => true },
+      brainMcp: { execPath: process.execPath, binPath: '/bin/brain-mcp' },
+      pack: async () => undefined,
+      siblingWorktrees: () => ['/hand/made/lane', worktree],
+      slotDir,
+      worktrees,
+    });
+  const runner = make({
+    provision: async () => ok({ taskId: 't', worktreePath: worktree, branch: `factory/${job.id}` }),
+    reap,
   });
   const get = () => brain.getJob(APP_IDENTITY, job.id);
-  return { brain, job, runs, runner, reap, get };
+  return { brain, job, runs, runner, make, reap, get };
 }
 
 const started = async (f: ReturnType<typeof setup>, n = 1) => {
@@ -122,6 +124,53 @@ describe('factory runs', () => {
     f.runs[0]!.end(result(false, 'agent-error'));
     await done;
     expect(f.get()).toMatchObject({ state: 'ready', requeueReason: 'interrupted', attempts: 0 });
+  });
+
+  it('attempts a job once per retry delay while the disk is below the floor', async () => {
+    const f = setup();
+    f.brain.releaseJob(APP_IDENTITY, f.job.id);
+    const provision = vi.fn(async () => err('disk_floor' as const));
+    const runner = f.make({ provision, reap: f.reap });
+    const dispatcher = new Dispatcher(
+      {
+        brain: f.brain,
+        lanes: () => [{ ...lane, mode: 'unattended' }],
+        paste: async () => 'not-ready',
+        runUnattended: (l, j) => runner.run(l, j),
+        isFactory: () => true,
+        onError: () => {},
+      },
+      { debounceMs: 50 }
+    );
+    dispatcher.start();
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(provision).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(provision).toHaveBeenCalledTimes(2);
+    dispatcher.dispose();
+    await runner.dispose();
+  });
+
+  it('requeues a job whose provisioning failed across a sleep', async () => {
+    const f = setup();
+    const runner = f.make({
+      provision: async () => {
+        vi.setSystemTime(Date.now() + 8 * 60 * MINUTE);
+        return err('failed' as const);
+      },
+      reap: f.reap,
+    });
+    await runner.run(lane, f.job);
+    expect(f.get()).toMatchObject({ state: 'ready', requeueReason: 'interrupted', attempts: 0 });
+  });
+
+  it('gives a job back when STOP lands while it is provisioning', async () => {
+    const f = setup();
+    const done = f.runner.run(lane, f.job);
+    f.runner.stop();
+    await done;
+    expect(f.runs).toHaveLength(0);
+    expect(f.get().state).toBe('ready');
   });
 
   it('kills its run on quit and requeues the job as interrupted', async () => {
