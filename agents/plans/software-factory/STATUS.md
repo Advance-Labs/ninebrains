@@ -61,6 +61,12 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
   before the flag flip keeps its schedule there until it is saved again.
 - H-05, a tmux agent session gets the `gh` limits through `new-session -e`, so a configured PAT shows
   briefly in the tmux client's argv. It needs tmux 3.2 or later; older tmux fails to start the session.
+- **C11 is open; H-10 is not done.** Release builds keep the `runAsNode` fuse on, so any same-user
+  process, an unsandboxed agent lane included, can run `ELECTRON_RUN_AS_NODE=1 <app binary> -e <js>`
+  under the app's code identity. It can likely read the safeStorage Keychain item and decrypt
+  `app_secrets` (builder PAT, factory key); this has not been tested. Do not treat keys or PATs as
+  protected from same-user code. Owner: H-11. Shipping any stage with this gap needs Lucas's decision
+  (not made).
 - On best-effort hosts (macOS launchd, WSL) the factory runs as the same user as the agents (SEC-55
   holds only on the reference VM image).
 - Synced passkeys: any of Lucas's Apple devices signed in to the same iCloud Keychain can approve.
