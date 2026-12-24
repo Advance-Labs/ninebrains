@@ -910,12 +910,12 @@ A test is named in quotes, after the job that writes it and its scenario in
 
 ## 11. External text and monitor identities
 
-Added for the [software factory plan](../agents/plans/software-factory/00-design.md#security) (lane
+Added for the software factory plan (`agents/plans/software-factory/00-design.md`) (lane
 P, job P-01). The monitor ("Sentinel") runs on the host, reads GitHub, Slack and Linear, and drafts
 replies. Anyone who can open an issue or send a message writes text that reaches a model, and the
 monitor holds credentials that can post. It reads, triages, drafts and proposes. It never sends on
 its own and never starts work. The shapes are in
-[contracts §3.2](../agents/plans/software-factory/01-contracts.md).
+contracts §3.2 (`agents/plans/software-factory/01-contracts.md`).
 
 ### Requirements
 
