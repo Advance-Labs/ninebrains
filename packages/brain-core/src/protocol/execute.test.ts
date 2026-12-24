@@ -70,6 +70,28 @@ function result<O extends BrainOp>(who: keyof typeof grants, op: O, args: BrainO
 }
 
 describe('executeBrainRequest', () => {
+  it('leaves factory jobs to the app dispatcher, which holds the Pause and budgets', () => {
+    const { id } = brain.createJob(BRAIN, {
+      projectId: 'p1',
+      title: 'intake',
+      source: {
+        kind: 'github-issue',
+        externalId: 'o/r#1',
+        url: 'https://github.com/o/r/issues/1',
+        trusted: true,
+        trustedLabelAt: 5,
+        trustedContentHash: 'abc',
+      },
+    });
+    expect(result('A', 'claim_job', {})).toMatchObject({ claimed: null });
+    const refused = { ok: false, error: { code: 'FORBIDDEN' } };
+    expect(call('A', 'claim_job', { jobId: id })).toMatchObject(refused);
+    expect(call('hub', 'assign_job', { jobId: id, laneId: 'A' })).toMatchObject(refused);
+    expect(brain.getJob(BRAIN, id).state).toBe('ready');
+    const plain = result('hub', 'create_job', { title: 'mine' });
+    expect(result('A', 'claim_job', {})).toMatchObject({ id: plain.id });
+  });
+
   it('covers every operation, and each result matches its schema', () => {
     const covered = new Set<BrainOp>();
     const track = <O extends BrainOp>(who: keyof typeof grants, op: O, args: BrainOpInput<O>) => {

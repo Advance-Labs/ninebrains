@@ -19,33 +19,40 @@ function probe(
   };
 }
 
+const noLeases = { startTime: () => undefined, isHolding: () => false };
+
 describe('createLiveChildProbe', () => {
   const session = { conversationId: 'c1', pid: 10 };
 
   it('ignores children as old as the session, such as MCP servers', async () => {
-    expect(await createLiveChildProbe(probe({ 10: [old] }))(session, since)).toBe(false);
-    expect(await createLiveChildProbe(probe({ 10: [old, fresh] }))(session, since)).toBe(true);
+    expect(await createLiveChildProbe(noLeases, probe({ 10: [old] }))(session, since)).toBe(false);
+    expect(await createLiveChildProbe(noLeases, probe({ 10: [old, fresh] }))(session, since)).toBe(
+      true
+    );
   });
 
   it("ignores Claude Code's keep-awake helper, respawned while it sits silent", async () => {
     const only = probe({ 10: [fresh] }, '', [[3, '/usr/bin/caffeinate']]);
-    expect(await createLiveChildProbe(only)(session, since)).toBe(false);
+    expect(await createLiveChildProbe(noLeases, only)(session, since)).toBe(false);
     const working = probe({ 10: [fresh, { ...fresh, pid: 4 }] }, '', [
       [3, 'caffeinate'],
       [4, '/bin/zsh'],
     ]);
-    expect(await createLiveChildProbe(working)(session, since)).toBe(true);
+    expect(await createLiveChildProbe(noLeases, working)(session, since)).toBe(true);
   });
 
   it('counts a session with no known process root, such as ACP, as busy', async () => {
     // An ACP session has no pid and no tmux pane, yet may be running a long quiet command.
-    const has = createLiveChildProbe(probe({ 10: [fresh] }));
+    const has = createLiveChildProbe(noLeases, probe({ 10: [fresh] }));
     expect(await has({ conversationId: 'acp' }, since)).toBe(true);
   });
 
   it("looks under the conversation's tmux pane", async () => {
     const name = makeTmuxSessionName(tmuxSessionIdentity('conversation', 'c1'), 'repo');
-    const has = createLiveChildProbe(probe({ 77: [fresh] }, `other-0000000000 5\n${name} 77\n`));
+    const has = createLiveChildProbe(
+      noLeases,
+      probe({ 77: [fresh] }, `other-0000000000 5\n${name} 77\n`)
+    );
     expect(await has(session, since)).toBe(true);
     expect(await has({ conversationId: 'c2', pid: 10 }, since)).toBe(false);
   });

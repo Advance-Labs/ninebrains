@@ -183,6 +183,8 @@ export default defineConfig({
                 include: [
                   'src/renderer/tests/browser/**/*.test.{ts,tsx}',
                   'src/core/**/*.browser.test.{ts,tsx}',
+                  // Ninebrains: software-factory scenarios that need a real browser (F20).
+                  'tooling/factory-harness/**/*.browser.test.tsx',
                 ],
               },
             },

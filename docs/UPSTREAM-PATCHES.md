@@ -1922,3 +1922,175 @@ docs map.
 | File | Change | Why |
 |---|---|---|
 | `agents/README.md` | Adds the `software-factory/` plan to the `plans/` list | The docs map must list every plan |
+
+## 133. Software factory H-05: agent credentials (`sf/h-05`)
+
+All of it is off unless `FACTORY_ENABLED` is on (SEC-49), except the longer secret deny list in
+`sandbox-settings.ts` (Ninebrains' own file). Paths are under `apps/emdash-desktop/`.
+
+| File | Change |
+|---|---|
+| `src/core/features/github/node/services/git-credential-server.ts` | An agent session's channel is served only a fine-grained PAT. The user's terminals and the app's own git operations are unchanged. |
+| `src/core/features/github/api/node/services/git-credentials-service.ts` | `resolveSessionSpec` takes `agent`; an agent session with no account, or on "system", gets credential helpers scrubbed. |
+| `src/core/features/conversations/node/tui-conversation-provider.ts` | Asks as an agent; gives the session `gh` with the fine-grained PAT or no login (an empty `GH_CONFIG_DIR`, placeholder `GH_TOKEN`); lets a lane launch replace the git credential spec; and starts a plain Claude task in ninebrains with no MCP servers or claude.ai connectors. |
+| `src/core/features/automations/node/deployment-builder.ts` | Automations deploy disabled. |
+| `src/main/gateway/desktop-workers.ts` | Starts the local automations runtime with `sessionsOff`. |
+| `packages/core/src/runtimes/automations/node/{runtime,component,worker-spec}.ts` | `sessionsOff`: deployments are stored, nothing runs. |
+| `packages/core/src/services/pty/api/tmux-commands.ts` | A session the app marks carries the `gh`, SSH and connector limits into tmux, with no `-e`-less fallback. |
+| `src/core/features/github/api/node/services/git-credentials-service.test.ts` | Expects the `agent` mark on the session target. |
+| `packages/core/src/runtimes/automations/node/runtime.test.ts` | `sessionsOff` case. |
+| `packages/core/src/services/pty/api/tmux.test.ts` | Forwarded-limits case. |
+| `src/core/features/conversations/node/wire-controller.ts` | `acp.attach` is refused. |
+| `src/core/primitives/agents/api/agent-payload.ts` | `agentSupportsAcp` is false, so the UI offers no Chat UI. |
+
+## 134. Software factory H-06: shared gate script and one host-wide lease set (`sf/h-06`)
+
+`tooling/scripts/gated.mjs` (new) and `gate-slots.mjs` now share one lease set with the app's tests
+gate (`gates/node/capabilities/command-slots.ts`). Those files are Ninebrains-only; only the file
+inherited from Emdash is listed.
+
+| File | Change | Why |
+|---|---|---|
+| `CONTRIBUTING.md` | Gate slot paragraph rewritten; new "Gated commands" section | Documents the shared slots, the config file, the 90-minute cap and how to point the `~/.claude` hook at `gated.mjs` |
+
+## 135. Software factory H-07: workflow hygiene (`sf/h-07`)
+
+Workflow changes ship as `agents/plans/software-factory/patches/H-07-*.patch` for Lucas to apply
+(agents cannot push workflow files). `tooling/scripts/workflow-hygiene.test.mjs` (new) checks the
+result.
+
+| File | Change | Why |
+|---|---|---|
+| `CONTRIBUTING.md` | "CI and merging" no longer says the repository is private on the free plan | It is public, so a ruleset can require `ci-ok` |
+| `.github/workflows/build-matrix.yml` (patch) | `actions/checkout` pinned to a SHA with `persist-credentials: false`; comment | Threat-model G12, G8 |
+| `.github/workflows/code-consistency-check.yml` (patch) | Every action pinned to a SHA; `persist-credentials: false`; comment | G12, G8 |
+| `.github/workflows/workspace-server-package-check.yml` (patch) | Every action pinned to a SHA; `persist-credentials: false`; comment | G12, G8 |
+| `.github/workflows/release.yml` (patch) | `environment: release` on the `build` and `release` jobs, the two that read secrets | G10: a pushed branch's workflow cannot read release secrets once they live in the Environment |
+
+## 136. Software factory H-10: Electron fuses, remote-debugging refusal, presence (`sf/h-10`)
+
+Release builds fuse off the Node inspector and `NODE_OPTIONS`, load only an integrity-checked asar,
+and refuse `--remote-debugging-port`/`-pipe`. `runAsNode` stays on: workers, the ACP adapters and
+brain-mcp need it, so C11 stays open (H-11). New files (presence helper, release guard, fuses, profiling config, smoke) are
+not listed.
+
+| File (under `apps/emdash-desktop/`) | Change | Why |
+|---|---|---|
+| `electron-builder.config.ts`, `electron-builder.canary.config.ts` | `electronFuses: RELEASE_FUSES` | One fuse set for both channels |
+| `package.json` | `package:profiling` script | The only build with the inspector on |
+| `src/entry/main.ts`, `main.test.ts` | Exit before bootstrap on a remote-debugging switch | Same-user code could drive the renderer |
+| `src/main/bootstrap/boot/phases/apply-identity.ts` | Dev builds are named `… Dev` | Own safeStorage item |
+| `src/main/host/secrets/encrypted-app-secrets-store.ts`, `apps/emdash-desktop/src/main/host/secrets/encrypted-app-secrets-store.db.test.ts` | Optional key prefix, `dev:` in dev and profiling builds | They never load release secrets. Dev builds must re-add saved tokens once |
+| `src/main/host/updates/update-service.ts` | Profiling build never updates | It must not become a daily install |
+| `src/core/primitives/app-identity/api/app-identity.ts` | `profiling` variant | Own name and profile |
+| `src/core/features/gates/node/capabilities/tests-sandbox.ts`, `.test.ts` | Seatbelt denies signals outside the sandbox and the app's mach services | A tests command could signal the app |
+| `agents/workflows/flows.md` (repo root) | Profiling and fuse-smoke commands, and a note on the fused inspector | Maintainers need another way to profile main |
+
+## 137. Software factory E-08: gate leases in the stall watchdog (`sf/e-08`)
+
+A session whose process tree holds or waits for a gate slot is not stalled. The escalations slice,
+`create-local-signals.ts` and the new `stall-gate-lease.test.ts` are Ninebrains-only, so no file
+inherited from Emdash changes.
+
+## 138. Software factory J-02: dispatch budgets, Pause, Resume with presence (`sf/j-02`)
+
+Factory jobs (those with a `source`) pass the budgets before each dispatch; a tripped rule writes a
+persisted Pause that only a presence-checked Resume clears. Wired only with `FACTORY_ENABLED`. New
+files and Ninebrains-only slices (brain, mission-control, brain-core) are not listed.
+
+| File (under `apps/emdash-desktop/`) | Change | Why |
+|---|---|---|
+| `src/core/manifests/shared/settings-contributions.ts` | Adds `ninebrains.factoryBudgets` and `ninebrains.factoryState` | Budgets, Pause record and day spend survive restarts |
+| `src/core/services/settings/node/wire-controller.ts`, `wire-controller.test.ts` | Refuses renderer writes to `ninebrains.factoryState` | A generic settings write would skip the presence check (R5-4) |
+
+## 139. Software factory J-03: GitHub issue intake (`sf/j-03`)
+
+All of it is off unless `FACTORY_ENABLED` is on; the `intake` wire domain then answers
+`unavailable`. New files (the plugin's `impl/github/intake.ts`, the intake slice,
+`factory-issue-reader.ts`, `create-intake.ts`) are not listed.
+
+| File | Change |
+|---|---|
+| `packages/plugins/src/issues/capabilities/issues.ts`, `types.ts`, `index.ts` | Optional reads: issues by label, one issue's label and edit history, a user's permission, repo admins. |
+| `packages/plugins/src/issues/impl/github/index.ts` | Registers those reads. |
+| `packages/plugins/src/issues/impl/github/index.test.ts` | Tests which 403s read as `forbidden`. |
+| `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Builds intake; `resolveProjectRepositoryUrls` is lifted out of the pull-requests registration so both use it. |
+| `apps/emdash-desktop/src/main/bootstrap/boot/wiring.ts` | Passes `intake` to the controllers. |
+| `apps/emdash-desktop/src/core/manifests/node/controllers.ts`, `shared/domain-contracts.ts` | Registers the `intake` domain. |
+
+## 140. Software factory K-01: job worktrees and unattended factory runs (`sf/k-01`)
+
+No file inherited from Emdash is edited. The job worktrees reach upstream's Task service only
+through the existing lanes `LaneTasksPort`. Everything is dark without `FACTORY_ENABLED`.
+
+## 141. Software factory K-01 review fixes (`sf/k-01`)
+
+- `packages/core/src/runtimes/workspace-registry/node/runtime.ts`: `resolveProjectConfigFor` drops
+  the lifecycle scripts and `shellSetup` for worktrees created on a `factory/` branch, so a job's
+  files are never run outside its sandbox.
+  `packages/core/src/runtimes/workspace-registry/node/api/delete-worktree.contract.test.ts` covers it.
+
+## 142. Software factory K-01: STOP during verification, preserved files (`sf/k-01`)
+
+- `packages/core/src/runtimes/workspace-registry/node/runtime.ts`: `finalizeWorktreeCreation` forces
+  `preservePatterns` to `[]` for `factory/` branches, so no `.env` or other preserved file is copied
+  into a factory worktree. `packages/core/src/runtimes/workspace-registry/node/api/delete-worktree.contract.test.ts` covers it.
+
+## 143. Software factory K-02: gates on headSha, squash commit, secret scan, draft PR (`sf/k-02`)
+
+A factory job's gates now run on a clean checkout of the worker's HEAD; after they pass, main
+pushes one squash commit of its own with the builder PAT and opens a draft PR. All of it is dark
+without `FACTORY_ENABLED`. New files (the landing slice's `node/`) are Ninebrains-only.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/services/exec/api/index.ts` | Exports `hardenGitExec` | The push goes through the T36 hardening |
+| `apps/emdash-desktop/src/main/host/secrets/encrypted-app-secrets-store.ts`, `apps/emdash-desktop/src/main/host/secrets/encrypted-app-secrets-store.db.test.ts` | `listSecretValues()` | The push is scanned for every secret main holds |
+| `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Passes `builderToken` (the project's GitHub account token) | Main's push credential |
+| `apps/emdash-desktop/src/main/bootstrap/boot/wiring.ts` | Passes the landing service to the controllers | `landing.status` |
+
+## 144. Software factory K-03: landing state, requeues, merge detection (`sf/k-03`)
+
+Main polls each open factory PR, moves `Job.landing`, requeues on red CI or a conflict, takes a
+ready PR out of draft with the builder PAT and records merges made in the GitHub UI. All of it is
+dark without `FACTORY_ENABLED`. New files (the landing slice's `node/`) are Ninebrains-only.
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Passes `clients.pullRequests` to the Ninebrains services | The landing poll reads synced PR data |
+
+## 145. Software factory V-04: Settings → Factory and Stats (`sf/v-04`)
+
+Settings → Factory saves intake through J-03's presence-checked `intake` domain and the caps through
+the app settings; Mission Control gets a Stats popover. Both show only with `FACTORY_ENABLED`. New
+files and Ninebrains-only slices (brain, intake, mission-control) are not listed.
+
+| File (under `apps/emdash-desktop/`) | Change | Why |
+|---|---|---|
+| `src/core/features/settings/browser/search/settings-search.ts` | Better description and keywords on the Factory entry | Search finds repositories and maintainers |
+
+## 146. Software factory I-B: stage B scenarios (`sf/i-b`)
+
+| File                                             | Change                                                                  | Why                                                                      |
+| ------------------------------------------------ | ----------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `apps/emdash-desktop/vitest.config.ts`           | `browser` project includes `tooling/factory-harness/**/*.browser.test.tsx` | F20 renders the Mission Control surfaces in a real browser               |
+| `apps/emdash-desktop/tsconfig.{node,browser}.json` | That file moves from the Node program to the browser program          | It imports renderer components, which the Node program must not see      |
+
+## 147. Software factory C0-C: runtime contracts and command table
+
+The factory runtime (`packages/core/src/runtimes/factory/`), `apps/workspace-server/src/factory/`
+and `apps/workspace-server/src/commands/` are new fork code. Files inherited from Emdash that
+changed:
+
+- `apps/workspace-server/src/index.ts`: a table loads one file per new command
+  (`Ninebrains:` comments). The existing commands are unchanged.
+- `apps/workspace-server/src/config.ts`: eight command names and the factory keys, returned under
+  `factory` only when one is set. A factory command's argv skips the serve option parser and is
+  returned as `args`.
+- `apps/workspace-server/src/config.test.ts`: cases for the factory keys and command argv.
+- `apps/emdash-desktop/src/core/features/machines/browser/pages/machine-details-page.tsx`: a
+  Devices section, shown only with `FACTORY_ENABLED` (placeholder panel in `../devices/`, V-02's).
+- `apps/emdash-desktop/src/core/features/machines/browser/pages/machine-details-page.browser.test.tsx`:
+  one case for that flag.
+- `packages/core/package.json`, `packages/core/tsdown.config.ts`: the `runtimes/factory/node` and
+  `runtimes/factory/testing` entry points.
