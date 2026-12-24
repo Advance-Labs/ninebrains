@@ -34,6 +34,11 @@ const git = (cwd: string, ...args: string[]) =>
       ...process.env,
       GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1',
+      // `merge` otherwise leaves a detached `git maintenance` repacking the worker while the
+      // temp directory is being removed (ENOTEMPTY on CI).
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'maintenance.auto',
+      GIT_CONFIG_VALUE_0: 'false',
       GIT_AUTHOR_NAME: 'x',
       GIT_AUTHOR_EMAIL: 'x@example.com',
       GIT_COMMITTER_NAME: 'x',
