@@ -64,49 +64,49 @@ describe('checkCommands', () => {
 describe('runPrePush', () => {
   const git = (args) => (args[0] === 'status' ? '' : SHA);
 
-  it('refuses main before running any check', () => {
+  it('refuses main before running any check', async () => {
     const ran = [];
-    const code = runPrePush({ acquireSlot: noSlot, stdin: line('refs/heads/main'), env: {}, run: (c) => ran.push(c), git, log: () => {} });
+    const code = await runPrePush({ acquireSlot: noSlot, stdin: line('refs/heads/main'), env: {}, run: (c) => ran.push(c), git, log: () => {} });
     assert.equal(code, 1);
     assert.deepEqual(ran, []);
   });
 
-  it('stops at the first failing check and returns its status', () => {
+  it('stops at the first failing check and returns its status', async () => {
     const ran = [];
     const run = (cmd, args) => {
       ran.push(args[0]);
       return args[0] === 'exec' ? 3 : 0;
     };
-    const code = runPrePush({ acquireSlot: noSlot, stdin: line('refs/heads/feat/x'), env: {}, run, git, log: () => {} });
+    const code = await runPrePush({ acquireSlot: noSlot, stdin: line('refs/heads/feat/x'), env: {}, run, git, log: () => {} });
     assert.equal(code, 3);
     assert.deepEqual(ran, ['run', 'exec']);
   });
 
-  it('falls back to local main when origin/main is missing', () => {
+  it('falls back to local main when origin/main is missing', async () => {
     const ran = [];
     const gitNoOrigin = (args) => {
       if (args[0] === 'rev-parse') throw new Error('missing');
       return '';
     };
-    runPrePush({ acquireSlot: noSlot, stdin: line('refs/heads/feat/x'), env: {}, run: (cmd, args) => (ran.push(args.join(' ')), 0), git: gitNoOrigin, log: () => {} });
+    await runPrePush({ acquireSlot: noSlot, stdin: line('refs/heads/feat/x'), env: {}, run: (cmd, args) => (ran.push(args.join(' ')), 0), git: gitNoOrigin, log: () => {} });
     assert.match(ran[1], /--base=main /);
   });
 
-  it('runs every check without the repo-locating variables git gives the hook', () => {
+  it('runs every check without the repo-locating variables git gives the hook', async () => {
     const envs = [];
     const env = { PATH: '/bin', GIT_DIR: '/repo/.git', GIT_INDEX_FILE: '/repo/.git/index' };
-    runPrePush({ acquireSlot: noSlot, stdin: line('refs/heads/feat/x'), env, run: (cmd, args, childEnv) => (envs.push(childEnv), 0), git, log: () => {} });
+    await runPrePush({ acquireSlot: noSlot, stdin: line('refs/heads/feat/x'), env, run: (cmd, args, childEnv) => (envs.push(childEnv), 0), git, log: () => {} });
     assert.equal(envs.length, 3);
     for (const childEnv of envs) assert.deepEqual(childEnv, { PATH: '/bin', EMDASH_TEST_SKIP_BROWSER: '1' });
   });
 
-  it('skips the browser test projects, unless the pusher forces them on', () => {
+  it('skips the browser test projects, unless the pusher forces them on', async () => {
     const envs = [];
     const run = (cmd, args, childEnv) => (envs.push(childEnv), 0);
-    runPrePush({ acquireSlot: noSlot, stdin: line('refs/heads/feat/x'), env: {}, run, git, log: () => {} });
+    await runPrePush({ acquireSlot: noSlot, stdin: line('refs/heads/feat/x'), env: {}, run, git, log: () => {} });
     assert.equal(envs[1].EMDASH_TEST_SKIP_BROWSER, '1');
     envs.length = 0;
-    runPrePush({ acquireSlot: noSlot, stdin: line('refs/heads/feat/x'), env: { EMDASH_TEST_BROWSER: '1' }, run, git, log: () => {} });
+    await runPrePush({ acquireSlot: noSlot, stdin: line('refs/heads/feat/x'), env: { EMDASH_TEST_BROWSER: '1' }, run, git, log: () => {} });
     // vitest.config.ts: EMDASH_TEST_BROWSER=1 wins over EMDASH_TEST_SKIP_BROWSER.
     assert.equal(envs[1].EMDASH_TEST_BROWSER, '1');
   });
@@ -146,13 +146,13 @@ describe('checkEnv', () => {
 describe('gate slot', () => {
   const git = (args) => (args[0] === 'status' ? '' : 'a'.repeat(40));
 
-  it('holds a slot for exactly the checks, and frees it even when one fails', () => {
+  it('holds a slot for exactly the checks, and frees it even when one fails', async () => {
     const events = [];
     const acquireSlot = () => {
       events.push('acquire');
       return () => events.push('release');
     };
-    const code = runPrePush({
+    const code = await runPrePush({
       stdin: line('refs/heads/feat/x'),
       env: {},
       run: (cmd) => (events.push(cmd), cmd === 'node' ? 0 : 1),
@@ -164,9 +164,9 @@ describe('gate slot', () => {
     assert.deepEqual(events, ['acquire', 'pnpm', 'release']);
   });
 
-  it('takes no slot when the push only deletes refs', () => {
+  it('takes no slot when the push only deletes refs', async () => {
     let acquired = false;
-    runPrePush({
+    await runPrePush({
       stdin: `refs/heads/feat/x ${'0'.repeat(40)} refs/heads/feat/x ${'a'.repeat(40)}\n`,
       env: {},
       run: () => 0,
@@ -176,5 +176,43 @@ describe('gate slot', () => {
     });
     assert.equal(acquired, false);
   });
-});
 
+  it('gives all the checks one deadline, not one each', async () => {
+    const budgets = [];
+    let clock = 0;
+    const code = await runPrePush({
+      stdin: line('refs/heads/feat/x'),
+      env: {},
+      run: (cmd, args, childEnv, msLeft) => (budgets.push(msLeft), (clock += 60), 0),
+      git,
+      log: () => {},
+      acquireSlot: noSlot,
+      now: () => clock,
+      maxHoldMs: 100,
+    });
+    assert.deepEqual(budgets, [100, 40]);
+    assert.equal(code, 124);
+  });
+
+  it('kills the whole process tree of a check that outlives the deadline', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'nb-prepush-hold-'));
+    const marker = join(root, 'survived');
+    try {
+      const code = await runPrePush({
+        stdin: line('refs/heads/feat/x'),
+        env: process.env,
+        commands: [['sh', ['-c', `trap '' TERM; (sleep 1; touch "${marker}") & wait`]]],
+        git,
+        log: () => {},
+        acquireSlot: noSlot,
+        maxHoldMs: 200,
+        killGraceMs: 100,
+      });
+      assert.equal(code, 124);
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      assert.equal(existsSync(marker), false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

@@ -6,6 +6,15 @@ export interface BrainEventMap {
   /** A job hit the attempt cap or was blocked by a lane or the Brain. */
   jobBlocked: { job: Job; reason: string };
   messageSent: { message: Message };
+  /** Ninebrains: the software factory's Pause record changed (kept here for the audit log). */
+  factoryPause: {
+    pause: {
+      paused: boolean;
+      reason: string | null;
+      at: number | null;
+      source: 'user' | 'budget' | 'host' | null;
+    };
+  };
   laneChanged: { lane: Lane };
 }
 

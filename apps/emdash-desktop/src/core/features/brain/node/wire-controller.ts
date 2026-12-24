@@ -43,6 +43,8 @@ export function createBrainWireController(service: BrainService): {
       startBrain: ({ projectId }) => service.startBrain(projectId),
       stopBrain: ({ brainId }) => service.stopBrain(brainId),
       setDispatcherPaused: ({ paused }) => service.setDispatcherPaused(paused),
+      resumeFactory: () => service.resumeFactory(),
+      factoryStats: () => service.factoryStats(),
       setLaneMode: ({ laneId, mode }) => service.setLaneMode(laneId, mode),
       cliCommand: ({ projectId }) => service.cliCommand(projectId),
       stopAll: () => service.stopAll(),
