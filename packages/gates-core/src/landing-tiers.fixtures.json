@@ -1,0 +1,1795 @@
+[
+  {
+    "name": "low: packages/ui/src/button.tsx",
+    "expected": "low",
+    "paths": [
+      {
+        "path": "packages/ui/src/button.tsx",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "low: packages/theme/src/a/b.css",
+    "expected": "low",
+    "paths": [
+      {
+        "path": "packages/theme/src/a/b.css",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "low: apps/emdash-desktop/src/core/features/tasks/browser/task-titlebar.tsx",
+    "expected": "low",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/tasks/browser/task-titlebar.tsx",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "low: apps/emdash-desktop/src/renderer/lib/x.ts",
+    "expected": "low",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/renderer/lib/x.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "low: docs/guide/start.md",
+    "expected": "low",
+    "paths": [
+      {
+        "path": "docs/guide/start.md",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "low: docs/guide/img/a.png",
+    "expected": "low",
+    "paths": [
+      {
+        "path": "docs/guide/img/a.png",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "standard: README.md",
+    "expected": "standard",
+    "paths": [
+      {
+        "path": "README.md",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "standard: docs/SECURITY.md",
+    "expected": "standard",
+    "paths": [
+      {
+        "path": "docs/SECURITY.md",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "standard: docs/THREAT-MODEL.md",
+    "expected": "standard",
+    "paths": [
+      {
+        "path": "docs/THREAT-MODEL.md",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "standard: docs/other.md",
+    "expected": "standard",
+    "paths": [
+      {
+        "path": "docs/other.md",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "standard: packages/ui/README.md",
+    "expected": "standard",
+    "paths": [
+      {
+        "path": "packages/ui/README.md",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "standard: packages/ui/src/data.json",
+    "expected": "standard",
+    "paths": [
+      {
+        "path": "packages/ui/src/data.json",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "standard: packages/ui/tsdown.config.ts",
+    "expected": "standard",
+    "paths": [
+      {
+        "path": "packages/ui/tsdown.config.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "standard: scripts/x.ts",
+    "expected": "standard",
+    "paths": [
+      {
+        "path": "scripts/x.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "standard: packages/brain-mcp/src/index.ts",
+    "expected": "standard",
+    "paths": [
+      {
+        "path": "packages/brain-mcp/src/index.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "standard: packages/citations/src/index.ts",
+    "expected": "standard",
+    "paths": [
+      {
+        "path": "packages/citations/src/index.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "standard: apps/emdash-desktop/src/core/features/packs/node/loader.ts",
+    "expected": "standard",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/packs/node/loader.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "standard: apps/emdash-desktop/src/core/features/conversations/node/tui-conversation-provider.ts",
+    "expected": "standard",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/conversations/node/tui-conversation-provider.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: .github/workflows/ci.yml",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": ".github/workflows/ci.yml",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: tooling/scripts/merge-pr.mjs",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "tooling/scripts/merge-pr.mjs",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/scripts/release/x.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/scripts/release/x.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/build/entitlements.plist",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/build/entitlements.plist",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/tooling/factory-harness/setup.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/tooling/factory-harness/setup.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: package.json",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "package.json",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/ui/package.json",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/ui/package.json",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/ui/project.json",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/ui/project.json",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: tsconfig.json",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "tsconfig.json",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/tsconfig.node.json",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/tsconfig.node.json",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: pnpm-lock.yaml",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "pnpm-lock.yaml",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: pnpm-workspace.yaml",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "pnpm-workspace.yaml",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: nx.json",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "nx.json",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: .npmrc",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": ".npmrc",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: .pnpmfile.cjs",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": ".pnpmfile.cjs",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: .gitattributes",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": ".gitattributes",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: .gitmodules",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": ".gitmodules",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: .nvmrc",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": ".nvmrc",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: mise.toml",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "mise.toml",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: .oxlintrc.json",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": ".oxlintrc.json",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: .oxfmtrc.json",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": ".oxfmtrc.json",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: .emdash.json",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": ".emdash.json",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/ui/vitest.config.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/ui/vitest.config.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/chat-ui/vite.config.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/chat-ui/vite.config.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/electron.vite.config.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/electron.vite.config.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/ui/src/button.test.tsx",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/ui/src/button.test.tsx",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/ui/src/button.spec.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/ui/src/button.spec.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/ui/src/__tests__/a.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/ui/src/__tests__/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/main/db/tests/migrations/fixture.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/main/db/tests/migrations/fixture.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: .claude/settings.json",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": ".claude/settings.json",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: docs/guide/.claude/x.md",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "docs/guide/.claude/x.md",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: AGENTS.md",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "AGENTS.md",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: docs/guide/AGENTS.md",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "docs/guide/AGENTS.md",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: CLAUDE.md",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "CLAUDE.md",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: docs/guide/CLAUDE.md",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "docs/guide/CLAUDE.md",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: agents/quickstart.md",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "agents/quickstart.md",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/drizzle/0001_x.sql",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/drizzle/0001_x.sql",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/brain-core/src/store/sqlite/migrations.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/brain-core/src/store/sqlite/migrations.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/services/pty/api/terminal-env.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/services/pty/api/terminal-env.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/services/ssh/a.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/services/ssh/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/main/host/updates/a.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/main/host/updates/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/primitives/git-credentials/a.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/primitives/git-credentials/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/features/github/browser/a.tsx",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/github/browser/a.tsx",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/main/core/acp/a.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/main/core/acp/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/runtimes/acp/api/a.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/runtimes/acp/api/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/runtimes/factory/api/fleet.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/runtimes/factory/api/fleet.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/wire/src/api/transports/websocket.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/wire/src/api/transports/websocket.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/plugins/src/issues/impl/github/a.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/plugins/src/issues/impl/github/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/workspace-server/src/factory/main.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/workspace-server/src/factory/main.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/workspace-server/src/daemon/a.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/workspace-server/src/daemon/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/workspace-server/host-setup/setup.ps1",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/workspace-server/host-setup/setup.ps1",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/workspace-server/image/Dockerfile",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/workspace-server/image/Dockerfile",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/mobile/src/app.tsx",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/mobile/src/app.tsx",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/features/intake/node/a.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/intake/node/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/features/landing/api/classify.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/landing/api/classify.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/features/escalations/node/a.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/escalations/node/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/features/machines/node/factory-identity/key.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/machines/node/factory-identity/key.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/gates-core/src/classify.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/gates-core/src/classify.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/features/exec-runs/api/node/sandbox-settings.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/exec-runs/api/node/sandbox-settings.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/primitives/agent-env/a.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/primitives/agent-env/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/features/brain/node/launch-config.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/brain/node/launch-config.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/features/lanes/node/a.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/lanes/node/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/features/gates/node/a.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/gates/node/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/primitives/app-identity/api/fork-flags.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/primitives/app-identity/api/fork-flags.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/main/index.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/main/index.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/entry/preload.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/entry/preload.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/wire/src/rpc/a.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/wire/src/rpc/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/brain-core/src/index.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/brain-core/src/index.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/services/pull-requests/node/a.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/services/pull-requests/node/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/services/app-secrets/a.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/services/app-secrets/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/workspace-server/src/gateway/a.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/workspace-server/src/gateway/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/workspace-server/src/commands/factory.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/workspace-server/src/commands/factory.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/electron-builder.config.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/electron-builder.config.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/electron-builder.canary.config.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/electron-builder.canary.config.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/manifests/node/controllers.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/manifests/node/controllers.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/services/notifications/api/routing.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/services/notifications/api/routing.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/features/issues/node/a.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/issues/node/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/workspace-server/src/index.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/workspace-server/src/index.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/workspace-server/src/config.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/workspace-server/src/config.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/main/bootstrap/boot/ninebrains/a.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/main/bootstrap/boot/ninebrains/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/main/host/ninebrains/a.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/main/host/ninebrains/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/main/host/chromium-command-line.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/main/host/chromium-command-line.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: tooling/git-hooks/pre-commit",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "tooling/git-hooks/pre-commit",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/Main/index.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/Main/index.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/Wire/src/a.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/Wire/src/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "rename out of a protected path into src",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/ui/src/a.ts",
+        "previousPath": "apps/emdash-desktop/src/main/a.ts",
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "rename from src into a protected path",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": ".github/a.ts",
+        "previousPath": "packages/ui/src/a.ts",
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "rename from a non-low path into src",
+    "expected": "standard",
+    "paths": [
+      {
+        "path": "packages/ui/src/a.ts",
+        "previousPath": "scripts/a.ts",
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "rename within low paths",
+    "expected": "low",
+    "paths": [
+      {
+        "path": "packages/ui/src/b.ts",
+        "previousPath": "packages/ui/src/a.ts",
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "symlink in src",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/ui/src/a.ts",
+        "previousPath": null,
+        "mode": "symlink",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "submodule",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/ui/src/vendor",
+        "previousPath": null,
+        "mode": "submodule",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "mode change",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/ui/src/a.ts",
+        "previousPath": null,
+        "mode": "executable",
+        "modeChanged": true
+      }
+    ]
+  },
+  {
+    "name": "low file plus a standard file",
+    "expected": "standard",
+    "paths": [
+      {
+        "path": "packages/ui/src/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      },
+      {
+        "path": "README.md",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "low file plus a human-only file",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/ui/src/a.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      },
+      {
+        "path": "package.json",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "no changed paths",
+    "expected": "standard",
+    "paths": []
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/main/a\\nb.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/main/a\nb.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/main/x\\n.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/main/x\n.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/gates-core/src/x\\n.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/gates-core/src/x\n.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/features/github/x\\n.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/github/x\n.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/services/pty/a\\u2028.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/services/pty/a\u2028.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/primitives/app-identity/api/update-signing-key.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/primitives/app-identity/api/update-signing-key.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/primitives/ssh/api/node/ssh-connection-manager.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/primitives/ssh/api/node/ssh-connection-manager.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/primitives/secrets/api/secret-store.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/primitives/secrets/api/secret-store.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/shared/src/secret.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/shared/src/secret.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/shared/src/logger/redact.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/shared/src/logger/redact.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/services/exec/node/hardened-git.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/services/exec/node/hardened-git.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/primitives/exec/api/command.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/primitives/exec/api/command.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/services/shell-env/node/capture.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/services/shell-env/node/capture.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/runtimes/files/node/fs/path-policy.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/runtimes/files/node/fs/path-policy.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/runtimes/workspace-registry/node/worktree-path-safety.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/runtimes/workspace-registry/node/worktree-path-safety.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/runtimes/tui-agents/node/hooks/hook-server.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/runtimes/tui-agents/node/hooks/hook-server.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/runtimes/terminals/node/runtime/runtime.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/runtimes/terminals/node/runtime/runtime.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/features/account/node/services/credential-store.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/account/node/services/credential-store.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/features/integrations/node/integration-credential-store.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/integrations/node/integration-credential-store.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/services/provider-accounts/api/provider-account-store.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/services/provider-accounts/api/provider-account-store.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/features/packs/node/secrets.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/packs/node/secrets.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/primitives/project-settings/api/effective-settings.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/primitives/project-settings/api/effective-settings.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/features/projects/node/settings/providers/db-project-settings-provider.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/projects/node/settings/providers/db-project-settings-provider.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/features/projects/api/node/settings/effective-settings.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/features/projects/api/node/settings/effective-settings.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/plugins/src/agents/impl/claude/index.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/plugins/src/agents/impl/claude/index.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/services/agent-plugins/host.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/services/agent-plugins/host.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/runtimes/scripts/node/runtime.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/runtimes/scripts/node/runtime.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/runtimes/git/node/exec/git-exec.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/runtimes/git/node/exec/git-exec.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/runtimes/agent-config/node/runtime/install.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/runtimes/agent-config/node/runtime/install.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/runtimes/workspace-registry/node/runtime.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/runtimes/workspace-registry/node/runtime.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/runtimes/automations/node/runtime.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/runtimes/automations/node/runtime.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/emdash-desktop/src/core/services/hosts/node/workspace-server/provision/installer.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/emdash-desktop/src/core/services/hosts/node/workspace-server/provision/installer.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/workspace-server/src/wire/serve-socket.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/workspace-server/src/wire/serve-socket.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/workspace-server/src/api/worktree-guard.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/workspace-server/src/api/worktree-guard.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: apps/workspace-server/src/runtime/x.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "apps/workspace-server/src/runtime/x.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  },
+  {
+    "name": "human_only: packages/core/src/workspace-server/x.ts",
+    "expected": "human_only",
+    "paths": [
+      {
+        "path": "packages/core/src/workspace-server/x.ts",
+        "previousPath": null,
+        "mode": "file",
+        "modeChanged": false
+      }
+    ]
+  }
+]

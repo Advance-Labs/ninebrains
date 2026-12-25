@@ -2,7 +2,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { COMPLETE_JOB_TOOL, GatePreconditionError } from '@emdash/gates-core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readJobHistory } from '../evidence/evidence';
 import { JOB_BLOCKED_NOTIFICATION_KIND } from '../notifications/job-blocked';
 import {
@@ -166,6 +166,39 @@ describe('gate runner verdicts', () => {
   });
 });
 
+describe('reviewer runs are tied to their job', () => {
+  it('tags every spawnReviewer call with the job id, so its cost can be counted', async () => {
+    const seen: unknown[] = [];
+    const gate = scriptedGate('tests', [true]);
+    const f = await setup({
+      gates: [
+        {
+          ...gate,
+          run: async (ctx) => {
+            await ctx.capabilities.spawnReviewer('p', {
+              signal: ctx.signal,
+              cwd: ctx.worktreePath,
+              tools: 'read-only',
+              attachments: [],
+              purpose: 'reviewer',
+            });
+            return gate.run(ctx);
+          },
+        },
+      ],
+      capabilities: {
+        spawnReviewer: async (_prompt, opts) => {
+          seen.push(opts);
+          return { text: '' };
+        },
+      },
+    });
+    const job = f.createJob();
+    await f.runner.verifyJob(job.id);
+    expect(seen).toEqual([expect.objectContaining({ jobId: job.id })]);
+  });
+});
+
 describe('SEC-22 worker artifacts are not evidence', () => {
   it('gates never see the worker artifacts; the manifest holds only gate output', async () => {
     const tests = scriptedGate('tests', [true]);
@@ -232,5 +265,60 @@ describe('SEC-20 a tests-gate sandbox refusal is a non-retryable failure', () =>
     await f.runner.verifyJob(job.id);
     expect(f.job(job.id)).toMatchObject({ state: 'blocked', attempts: 0 });
     expect(f.job(job.id).reason).toContain('No test command is set');
+  });
+});
+
+describe('factory jobs (K-01)', () => {
+  it('run at rigor 7/6 whatever the project says, so the reviewer gate runs', async () => {
+    const reviewer = scriptedGate('reviewer', [true]);
+    const tests = scriptedGate('tests', [true]);
+    const security = scriptedGate('security-review', [true]);
+    const f = await setup({ gates: [tests, reviewer, security] });
+    const job = f.createJob(null, 'from an issue', {
+      repo: 'o/r',
+      source: {
+        kind: 'manual',
+        externalId: 'o/r#1',
+        url: null,
+        trusted: true,
+        trustedLabelAt: null,
+        trustedContentHash: null,
+      },
+    });
+    await f.runner.verifyJob(job.id);
+    expect(reviewer.calls).toBe(1);
+    expect(security.calls).toBe(1);
+  });
+});
+
+describe('a factory job interrupted by sleep while verifying (K-01)', () => {
+  it('runs the gates again instead of counting a failed attempt', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const tests = scriptedGate('tests', [false, true], async () => {
+        const first = tests.calls === 1;
+        if (first) vi.setSystemTime(Date.now() + 8 * 3_600_000);
+        return { pass: !first, evidence: [], feedback: first ? 'timed out' : 'ok' };
+      });
+      const f = await setup({ gates: [tests] });
+      const job = f.createJob(null, 'Factory work', {
+        repo: 'o/r',
+        source: {
+          kind: 'manual',
+          externalId: 'o/r#1',
+          url: null,
+          trusted: true,
+          trustedLabelAt: null,
+          trustedContentHash: null,
+        },
+      });
+
+      await f.runner.verifyJob(job.id);
+
+      expect(tests.calls).toBe(2);
+      expect(f.job(job.id).attempts).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

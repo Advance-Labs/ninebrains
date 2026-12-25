@@ -27,4 +27,6 @@ export {
   type BrainSessionView,
   type BrainUnread,
   type BrainWireEvent,
+  factoryStatsSchema,
+  type FactoryStats,
 } from './schemas';
