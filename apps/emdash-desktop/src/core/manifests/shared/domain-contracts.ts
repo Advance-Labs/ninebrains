@@ -7,11 +7,13 @@ import { catalogDomain, catalogWireContract } from '@core/features/catalog/api';
 import { conversationsContract, conversationsDomain } from '@core/features/conversations/api';
 import { devPerfContract, devPerfDomain } from '@core/features/dev-perf/api';
 import { editorContract, editorDomain } from '@core/features/editor/api';
+import { escalationsContract, escalationsDomain } from '@core/features/escalations/api';
 import { filesDomain, filesWireContract } from '@core/features/files/api';
 import { gatesContract, gatesDomain } from '@core/features/gates/api';
 import { githubContract, githubDomain } from '@core/features/github/api';
 import { integrationsContract, integrationsDomain } from '@core/features/integrations/api';
 import { issuesContract, issuesDomain } from '@core/features/issues/api';
+import { landingContract, landingDomain } from '@core/features/landing/api';
 import { lanesContract, lanesDomain } from '@core/features/lanes/api';
 import { legacyPortContract, legacyPortDomain } from '@core/features/legacy-port/api';
 import { promptLibraryContract, promptLibraryDomain } from '@core/features/library/api';
@@ -100,4 +102,6 @@ export const desktopDomainContracts = {
   [brainDomain]: brainContract,
   [plannerDomain]: plannerContract,
   [routingDomain]: routingContract,
+  [landingDomain]: landingContract,
+  [escalationsDomain]: escalationsContract,
 } as const;

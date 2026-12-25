@@ -2,6 +2,7 @@ import type { SettingsPageTab } from '@core/features/settings/contributions/view
 import { settingsPageContributions } from '@core/manifests/browser/settings-page-contributions';
 import { BRAND_NAME } from '@core/primitives/app-identity/api/app-identity';
 import {
+  FACTORY_ENABLED,
   HOSTED_ACCOUNT_ENABLED,
   TELEMETRY_SETTINGS_ENABLED,
   UPDATES_ENABLED,
@@ -38,6 +39,7 @@ function withoutForkHiddenEntries(entries: SettingsSearchEntry[]): SettingsSearc
     ...(UPDATES_ENABLED ? [] : ['version']),
     ...(TELEMETRY_SETTINGS_ENABLED ? [] : ['privacy-telemetry']),
     ...(HOSTED_ACCOUNT_ENABLED ? [] : ['emdash-account']),
+    ...(FACTORY_ENABLED ? [] : ['factory']),
   ]);
   return entries.filter((entry) => !hidden.has(entry.id));
 }
@@ -192,6 +194,14 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = withoutForkHiddenEnt
     tab: 'gates',
     description: 'Testing and security rigor: which verification gates attach to jobs.',
     keywords: ['rigor', 'verification', 'screenshots', 'reviewer', 'security review'],
+  },
+  // Ninebrains: factory settings tab (software factory), hidden without FACTORY_ENABLED.
+  {
+    id: 'factory',
+    label: 'Factory',
+    tab: 'factory',
+    description: 'Software factory intake and dispatch.',
+    keywords: ['software factory', 'intake', 'budgets'],
   },
   // Ninebrains: models settings tab (features/routing).
   {
