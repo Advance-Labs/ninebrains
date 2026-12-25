@@ -10,6 +10,7 @@ import type { Brain, Identity } from '@ninebrains/brain-core';
 import { MIN_FREE_DISK_GB } from '@core/features/brain/api/factory-budgets';
 import type { JobWorktreeProvisioner } from '@core/features/landing/api';
 import { bareRefName } from '@core/primitives/git/api/utils';
+import { factoryTaskId as taskIdOf } from '../api/factory-task';
 import type { LaneProjectsPort, LaneTasksPort } from './lane-ports';
 
 const APP: Identity = { role: 'brain', brainId: 'app' };
@@ -42,7 +43,6 @@ async function plainBranch(cwd: string, ref: string): Promise<string> {
 export function createJobWorktrees(deps: JobWorktreesDeps): JobWorktrees {
   const { brain, tasks } = deps;
   const paths = new Map<string, string>();
-  const taskIdOf = (jobId: string) => `factory-${jobId}`;
   // Throws for a Task that does not exist yet.
   const open = async (taskId: string) => {
     try {

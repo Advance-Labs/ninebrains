@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { MissionControlList } from './mission-control-list';
 import { PeekDrawer } from './peek-drawer';
 import { PermissionList } from './permission-list';
+import { RowChips } from './row-chips';
 import type { MissionRow } from './rows';
 import { UntrustedText } from './untrusted-text';
 
@@ -12,6 +13,12 @@ const resolvePermission = vi.hoisted(() => vi.fn(async () => ({ success: true })
 
 vi.mock('@core/features/conversations/api/browser/client', () => ({
   getConversationsClient: async () => ({ acp: { resolvePermission } }),
+}));
+
+const openExternal = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('@core/primitives/desktop-host/browser/host-client', async (original) => ({
+  ...(await original<object>()),
+  openExternal,
 }));
 
 const killSession = vi.hoisted(() => vi.fn(async (_id: string) => {}));
@@ -67,6 +74,7 @@ const row = (id: string, over: Partial<MissionRow> = {}): MissionRow => ({
   stalledConversationIds: [],
   permissionConversationIds: [],
   ci: null,
+  pr: null,
   ...over,
 });
 
@@ -88,6 +96,19 @@ describe('mission control', () => {
   afterEach(() => {
     act(() => root.unmount());
     host.remove();
+  });
+
+  it('opens the PR of a factory job whose task has no synced pull request', async () => {
+    const pr = { number: 12, url: 'https://github.com/o/r/pull/12' };
+    const factory = row('job:j1', { taskId: null, pr, ci: 'green', group: 'ready_for_review' });
+    await render(<RowChips row={factory} />);
+    expect(host.textContent).toContain('#12');
+    expect(host.textContent).toContain('CI green');
+    await act(async () => button('Open PR')!.click());
+    expect(openExternal).toHaveBeenCalledWith(pr.url);
+
+    await render(<RowChips row={{ ...factory, pr: null }} />);
+    expect(button('Open PR')).toBeUndefined();
   });
 
   it('collapses Done to its count and shows a row per session', async () => {
