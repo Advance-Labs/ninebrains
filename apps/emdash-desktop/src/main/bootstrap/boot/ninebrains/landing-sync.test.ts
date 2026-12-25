@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { mergedUnchanged, type JobLanding } from '@ninebrains/brain-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BRAIN, createGateFixture, LANE } from '@core/features/gates/node/runner/test-fixtures';
+import { SPEC_CHANGED } from '@core/features/landing/api';
 import { createLandingSync, type PullRequestReads } from '@core/features/landing/node/landing-sync';
 import type { PullRequest, PullRequestCheck } from '@core/services/pull-requests/api';
 
@@ -74,7 +75,7 @@ async function setup() {
       kind: 'manual',
       externalId: 'o/r#1',
       url: null,
-      trusted: false,
+      trusted: true,
       trustedLabelAt: null,
       trustedContentHash: null,
     },
@@ -324,6 +325,32 @@ describe('K-03 landing state', () => {
     expect(f.mergePullRequest).not.toHaveBeenCalled();
   });
 
+  it.each(['SUCCESS', 'FAILURE'] as const)(
+    'keeps a job whose spec changed with the user when CI is %s',
+    async (checks) => {
+      const f = await setup();
+      f.pr.checks = checks;
+      const done = f.fixture.brain.getJob(BRAIN, f.job.id);
+      const { source, landing } = done;
+      // What intake writes when the issue is edited after approval.
+      f.fixture.brain.store.updateJob({ ...done, source: { ...source!, trusted: false } });
+      f.fixture.brain.updateLanding(BRAIN, f.job.id, {
+        ...landing!,
+        state: 'needs_human',
+        reason: SPEC_CHANGED,
+      });
+      const after = await f.run();
+      expect(f.errors).toEqual([]);
+      expect(after.state).toBe('done');
+      expect(after.landing).toMatchObject({
+        state: 'needs_human',
+        reason: SPEC_CHANGED,
+        prHeadSha: f.pushed,
+      });
+      expect(f.calls.some((c) => c.url === '/graphql')).toBe(false);
+    }
+  );
+
   it('never calls an unverified job ready', async () => {
     const f = await setup();
     redoUnverified(f);
@@ -525,6 +552,20 @@ describe('K-03 landing state', () => {
     expect(again.attempts).toBe(1);
     expect(f.sync.baseCi.get('o/r', 'main')).toBe('red');
     expect(f.sync.baseCi.get('o/r', 'dev')).toBe('unknown');
+  });
+
+  it('reads the base CI of a factory job that has not started', async () => {
+    const f = await setup();
+    f.fixture.brain.createJob(BRAIN, {
+      projectId: f.job.projectId,
+      title: 'Not started',
+      repo: 'o/r',
+      baseBranch: 'dev',
+      source: { ...f.job.source!, externalId: 'o/r#2' },
+    });
+    await f.run();
+    expect(f.errors).toEqual([]);
+    expect(f.sync.baseCi.get('o/r', 'dev')).toBe('red');
   });
 });
 
