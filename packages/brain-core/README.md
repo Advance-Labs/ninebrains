@@ -172,7 +172,7 @@ const brain = new Brain({ store: SqliteBrainStore.fromConnection(handle.connecti
 ```
 
 - `SqliteBrainStore` runs over any connection shaped like core's `SqliteConnection`.
-- Core owns pragmas, migrations and backups. `core-store.test.ts` runs the real core runner against these migrations.
+- Core owns pragmas, migrations and backups. `packages/core/src/primitives/sqlite-store/node/brain-core-store.test.ts` runs the real core runner against these migrations.
 - **ABI:** the shim loads no SQLite at all (SEC-01), so it never has to match an ABI.
   - brain-core's own `SqliteBrainStore.open()` uses the built-in `node:sqlite`, for tests and headless in-process tools.
   - It works under the pinned Electron 40.10.2 (Node 24.15) with `ELECTRON_RUN_AS_NODE=1`.

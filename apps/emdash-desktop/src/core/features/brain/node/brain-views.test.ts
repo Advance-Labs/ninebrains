@@ -109,4 +109,27 @@ describe('lane side panel source (Brain DB read model)', () => {
       ])
     );
   });
+
+  it('allJobs keeps failed jobs and done jobs whose PR is still open', () => {
+    const store = new InMemoryBrainStore();
+    const brain = new Brain({ store });
+    const views = new BrainViews(
+      brain,
+      () => [],
+      () => ({}) as never
+    );
+    const add = (title: string, state: 'done' | 'failed', landing?: 'ready' | 'landed') =>
+      store.updateJob({
+        ...brain.createJob(APP_IDENTITY, { projectId: 'p1', title }),
+        state,
+        landing: landing && ({ state: landing, ci: 'green', tier: 'low' } as never),
+      });
+    add('broke', 'failed');
+    add('open PR', 'done', 'ready');
+    add('merged', 'done', 'landed');
+    add('finished', 'done');
+    views.refresh();
+
+    expect(peekCell(views.allJobs).map((job) => job.title)).toEqual(['broke', 'open PR']);
+  });
 });

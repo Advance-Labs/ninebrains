@@ -35,6 +35,12 @@ it reflects the same profile list already visible via `listProfiles` and reuses 
 `resolveRoute` path launch-time routing already runs, so it adds no new decision surface, only a
 new place an existing one is displayed.
 
+Updated 2026-12-24 (lane H-01): §9 adds merge, landing and operator credentials for the software
+factory (SEC-48, SEC-49, SEC-55; SEC-50 to SEC-54 reserved). None of it has a passing SEC test yet.
+
+Updated 2026-12-24 (lane N-01): §10 adds the phone gateway, pairing and push (SEC-50 to SEC-52,
+threats P1 to P16), written before their code. All three requirements are Open.
+
 Inputs: plan `2026-09-10-oss-agent-workbench.md` (D5, D6, Phase 6), `docs/SEAMS.md` (§3.6–3.8,
 §3.12–3.14, §3.16–3.17), `brain-remediation-spec.md` (a real RCE in our earlier voice orchestrator),
 the `gates-core` and `citations` READMEs, the brain-core/brain-mcp checkpoint (`06f5d8284`), and the
@@ -612,6 +618,8 @@ the agents or slices expected to close the gap.
 | SEC-45 | Done for unattended claude [w7-routing] | `routing-launch.e2e.test.ts`. Attended lanes have no egress list (as today) |
 | SEC-46 | N/A in wave 1 | No gateway exists |
 | SEC-47 | Done | The user role (M5). `user-role.test.ts`, `handshake.test.ts`, `brain-cli/test/cli.test.ts`. brain-mcp fails closed on a user token (`session.ts`), and typing `tools.ts`'s descriptions as `Record<Exclude<BrainOp, 'whoami' \| BrainHostOp>, …>` makes "agents never see host ops" a compile error rather than a convention. The Brain UI is gone, so the app's STOP surfaces are now the app menu and tray (main process, `Mod+Shift+Backspace`, still working when the window has hung) and `brain stop`; see SEC-30 |
+| SEC-48, SEC-49, SEC-55 | Open | Software factory landing, agent credentials and host custody. Jobs and scenarios are in §9 |
+| SEC-50, SEC-51, SEC-52 | Open | Phone gateway, pairing, verdicts and push. Jobs and tests are in §10 |
 
 ## 6. Where the current design already breaks a requirement
 
@@ -679,3 +687,223 @@ Before v0.1 ships, all SEC tests must exist and pass on macOS, and on Linux and 
 control applies. §6 items 1, 4, 5, 6, 7 and 9 must be fixed in code. The Phase 6.4
 `security-auditor` pass re-checks this file against the code and records any new finding here as
 `T31+`.
+
+## 9. Merge, landing and operator credentials
+
+Added for the software factory plan (`agents/plans/software-factory/00-design.md`) (lane
+H-01). The factory adds unattended workers that push branches and open PRs to a public repo, so the
+merge path and every credential an agent can reach are part of the threat model. Gaps G1–G12 are in
+the merge gate. Threats C1–C21 are about credentials.
+
+**In v1 the `main` ruleset is the only enforced merge control**, because Lucas merges in the GitHub
+web UI. `merge-pr.mjs`, the `security-reviewed` label and the pre-push hook enforce nothing on that
+path. H-02, H-04 and H-09 close G2, G3 and G4 only for the stage-D path (`merge-pr.mjs` and
+`canLand()`, which nothing runs until K-04). Until K-04 uses them, G2 and G4 are closed by the
+ruleset: 1 approval, Code Owners review (catch-all `*`) and dismissal of stale approvals. The
+ruleset is a GitHub setting that only Lucas changes (checklist step U-1). **Until U-1 is recorded it
+does not exist**, and the exposure is what a supervised session carries today.
+
+**The pre-push check is advisory.** A session runs it on itself, so it catches honest mistakes only.
+The runtime control is U-1 (no credential above the builder PAT on the macOS user that runs agents,
+plus the ruleset), and U-1 comes before any flag flip or unattended worker (R6-sec-B1).
+
+### Requirements
+
+All three are **Open**: the jobs named under each one write the tests. `F<n>` is a scenario in
+`agents/plans/software-factory/02-execution.md`.
+
+- **SEC-48 Landing.** In v1 a job is `ready` only when it is `verified` at the PR head, CI is green
+  and the PR is mergeable. The ruleset is the merge control. Stage D adds a rigor floor, a tier, a
+  review bound to the head SHA, a `ci-ok` bound to the CI workflow path and CODEOWNERS read at the
+  base SHA. `low` is an allowlist in one tiers file (`landing-tiers.json`) that both classifiers
+  read. `human_only` covers `.github/**`, `tooling/**`, every `package.json`, `project.json` and
+  `tsconfig*.json`, the lockfile, `.npmrc`, `.pnpmfile.cjs`, `.gitattributes`, `.gitmodules`,
+  `.claude/**`, `AGENTS.md`, `CLAUDE.md`, `agents/**`, build and script directories, tests and test
+  configs, migrations, symlink, mode and submodule changes, every security path the plan creates and
+  every path H-03 lists. A `human_only` PR is never merged from an escalation.
+  Proof: Open. F3 (H-03), F8 (K-03); F2 and F4 in stage D (H-02, H-04, H-08, H-09).
+- **SEC-49 Agent credentials.**
+  - Every agent lane type holds at most a per-repo PAT (the builder PAT for ninebrains). The PAT has
+    no `workflow` and no admin, and cannot merge past the ruleset.
+  - No credential an agent can reach acts as Lucas on ninebrains: the app's OAuth grant is revoked,
+    GitHub-writing connectors are removed and ninebrains lanes start with `--strict-mcp-config`.
+    Every MCP server or connector that any lane can load acts at most with the work PAT.
+  - Factory lanes hold no credential and get the SEC-13 environment. Only the main process pushes
+    factory branches, from a repo it owns, with the token passed by askpass. A push is one
+    main-authored squash commit whose diff, message and PR body are scanned for secrets first.
+  - The macOS user that runs agents holds no admin credential. GitHub admin happens only from a
+    separate macOS user or device. Admin SSH keys need a touch or a passphrase that is not in the
+    agent. Sandboxed lanes see no `~/.ssh` key except the `dev` key. `nb-bot`'s web login lives only
+    off the agent user.
+  - Release builds turn off the `runAsNode`, `enableNodeOptionsEnvironmentVariable` and
+    `enableNodeCliInspectArguments` fuses, turn on asar integrity and refuse
+    `--remote-debugging-port` and `--remote-debugging-pipe`. `pnpm run dev` builds use their own
+    userData directory and safeStorage item and never load the builder PAT, the factory key or the
+    pinned phone keys.
+  - Trust actions on the desktop (proposal Start, draft Send, Resume, edits to `repos` or
+    `githubMaintainers`) need presence checked in main. A maintainer counts only with a live
+    `admin` permission read from GitHub at sync time.
+  - No flag flips and no unattended factory worker runs before U-1.
+
+  Proof: Open. F1 and F22 (H-05, U-1), F24 (K-02), H-10's packaged-build smoke test.
+- **SEC-50 to SEC-52** cover the phone gateway, pairing and push. They are in §10.
+- **SEC-53 and SEC-54** are reserved for external text, monitor identities and outbound actions
+  (lane P, job P-01).
+- **SEC-55 Host custody.** The factory runtime, gateway, secrets, `factory.db` and socket belong to
+  `nbfactory`, and triage belongs to `nbtriage`, on their own state filesystem. Every file their
+  units execute (server, Node, Claude Code, PWA build) and the units are root-owned. A server
+  artifact is installed only when its SHA-256 equals a hash Lucas pinned after verifying the
+  attestation on his Mac. Both system units run under systemd sandboxing (`NoNewPrivileges`,
+  `ProtectSystem=strict`, `ProtectHome`, a narrow capability set, `@system-service`) and refuse to
+  start unless the state filesystem is mounted. The workspace server and agents run as `dev`, whose
+  `gh` and git logins are never Lucas's admin identity. No factory or trust state is backed up, only
+  `dev`'s `catalog.db`. Recorded limits: this holds only on the reference VM image (on macOS and WSL
+  hosts the factory runs as the agents' user), and the disks are unencrypted on a host shared with
+  the CI runner VMs, so that host's admin holds every host secret.
+  Proof: Open. F1 host rows, F16, F21, F23, F25 (O-01, O-06, C0-C).
+
+### Limits recorded ahead of the SEC-53 and SEC-54 entries
+
+- **SEC-54, Sentinel Issues write.** The Sentinel GitHub App can edit, label or close issues on every
+  repo selected for it. A compromised host could do that. A bot edit only demotes a trusted job, so
+  it is a denial of service and not a grant of trust.
+
+### Merge-gate gaps
+
+`Test` means a test proves it today, `Partial` that a test proves part of it, `Open` that the named
+job or checklist step still has to, and `Accepted` that no more is planned.
+
+| ID | Gap | Control | Proof or owner |
+|---|---|---|---|
+| G1 | `merge-pr.mjs` is optional, `main` has no required checks and admins are exempt | Ruleset with 1 approval, Code Owners review (catch-all `*`), dismiss stale, empty bypass; Lucas merges in the UI | Open (U-1; F22) |
+| G2 | The `security-reviewed` label is self-service and not tied to a SHA | v1: ruleset. Stage D: review bound to the head SHA | Open (U-1; H-04, F4) |
+| G3 | CODEOWNERS and the merge script are read from the local checkout | v1: Lucas never runs a PR branch's `merge-pr.mjs`. Stage D: read at the base SHA | Open (procedure in v1; H-09) |
+| G4 | A PR can forge `ci-ok` by editing the CI files or adding a workflow with a `ci-ok` job | v1: Code Owners review of every path, a PAT without `workflow`, `ci-ok` required from GitHub Actions. Stage D: provenance check | Open (U-1, including the `* @zordhalo` CODEOWNERS catch-all; H-02, F2) |
+| G5 | The protected list misses configs, lockfile, tests, migrations, package scripts, agent instructions and security paths | `low` is an allowlist; `human_only` covers every security path | Open (H-03, F3) |
+| G6 | The behind check races the merge | Ruleset "up to date" and `merge_group` | Partial: `tooling/scripts/merge-pr.test.mjs` refuses a behind branch on the script path only. Open (U-1; H-07) |
+| G7 | Landing could accept `pass` for `verified` | v1: `ready` needs `verified` at head. Stage D: `canLand()` | Open (K-03, F8; H-08) |
+| G8 | Comments say the repo is private | Fix the comments | Open (H-07) |
+| G9 | The pre-push guard is advisory | G1 is the control | Accepted: `tooling/scripts/pre-push.test.mjs` covers what the hook does when it runs |
+| G10 | A pushed branch's workflow can read release secrets | `release` Environment with Lucas as reviewer, read-only workflow permissions, tag and `release/**` rulesets, immutable releases | Open (U-1; H-07) |
+| G11 | Org self-hosted runners must never serve this public repo | Runner group setting | Open (Lucas; no repo test) |
+| G12 | Some workflows use tag refs and persisted credentials | SHA pins, `persist-credentials: false`, explicit permissions | Open (H-07) |
+
+### Credential threats
+
+| ID | Threat | Control | Proof or owner |
+|---|---|---|---|
+| C1 | The operator `gh` token has `admin:org`, `repo` and `workflow`, and any agent can run `gh` | No admin credential on the agent user; builder PAT for ninebrains, a work PAT elsewhere | Open (U-1; H-05, F1) |
+| C2 | Attended sessions get the app's OAuth token through the credential helper | Grant revoked, every project's credential is a PAT | Open (U-1; H-05 tests it) |
+| C3 | The Keychain reach of each lane type is untested | Test every lane type, host ones included | Open (H-05, F1) |
+| C4 | Codex lanes have no sandbox file | Factory jobs refuse providers without a sandbox. An attended Codex lane holds whatever the macOS user holds | Open (H-05). After U-1 the reach is the per-repo PATs and the `dev` SSH key |
+| C5 | `SECRET_HOME_PATHS` misses several CLI credential stores | Add them to the deny lists | Open (H-05). `apps/emdash-desktop/src/core/features/exec-runs/api/node/sandbox-settings.test.ts` pins today's list |
+| C6 | Attended lanes use the broad environment allowlist with `GH_TOKEN` | Factory-dispatched lanes use SEC-13 | Partial: `apps/emdash-desktop/src/core/features/exec-runs/api/node/run-env.test.ts` covers unattended runs. Open (H-05) |
+| C7 | The monitor is a new credential holder | Bot identities, narrowed per-call tokens, drafts only, key on the host only | Open (P-01) |
+| C8 | On the host, agents and factory secrets share one uid | Separate users and root-owned binaries (SEC-55) | Open (O-01, C0-C) |
+| C9 | The builder PAT could merge or push to `main` itself | Ruleset with no bypass on every repo the PAT can write | Open (U-1; F22) |
+| C10 | The desktop-to-host path ran through the `dev`-owned workspace server | Desktop reaches the factory through the gateway over the tailnet; pinned phone keys | Open (N lane, F12) |
+| C11 | Same-user code can run inside desktop main (inspector, `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS`, remote debugging) and write the settings DB | Fuses, refusal of debugging switches, presence checks in main, live maintainer permission | Open (H-10; J-03, F1) |
+| C12 | MCP connectors and the app's GitHub account act as Lucas | Every path that acts as Lucas is disconnected or limited to the work PAT; `--strict-mcp-config` | Open (U-1; H-05, F1) |
+| C13 | A PAT with `Contents: write` reaches the tags and release assets the host installs | Tag and release rulesets, immutable releases, attestation checks | Open (U-1; O-01, O-06; F1, F22) |
+| C14 | A worker or lane commits a secret to the public repo, in history, a message or an author email | One main-authored squash commit, scanned; push protection | Open (K-02, U-1; F24) |
+| C15 | A monitor send token is a user token | Identity check before use | Open (P-01, F14) |
+| C16 | The admin SSH key for the machine that holds the host's disks is usable without a prompt | FIDO or passphrase key outside the agent; sandboxed lanes see only the `dev` key | Open (U-1; H-05, F1) |
+| C17 | Untrusted GitHub, Slack and Linear text reaches a renderer that can merge, resolve permissions and start jobs | Plain text or compact markdown without raw HTML or images, inert links | Open (V-01, V-05; F20) |
+| C18 | The agent host could reach the Mac, the phone and other tailnet nodes | No outbound tailnet access from the host | Open (U-4; R-C) |
+| C19 | Anyone who can write the backup share can plant a backup set | Removed: trust state is never backed up or restored | Open (O-01 builds no `factory.db` backup) |
+| C20 | "No push before U-1" was a line any session could write, and a pre-push check binds only cooperative agents | U-1 plus the ruleset gate every flag flip and unattended worker | Accepted for supervised build sessions (R6-sec-B1); Open (U-1) |
+| C21 | `nb-bot`'s web login on the agent user would let a lane mint a stronger token or bypass push protection | The login lives only on another macOS user or device | Open (U-1; H-05, F1) |
+
+## 10. Phone gateway, pairing and push
+
+Added for the software factory plan (`agents/plans/software-factory/00-design.md`) (lane
+N, job N-01), before any of the code. A phone, and the desktop, talk to the factory on the host over
+the tailnet. The phone can approve tool calls and sends, so the gateway, the pairing flow and every
+approval are part of the threat model. The shapes are in
+contracts §3.4 and §3.6 (`agents/plans/software-factory/01-contracts.md`).
+
+### Requirements
+
+All three are **Open**. Jobs N-02 to N-05, E-01 and M write the tests named in the table below.
+
+- **SEC-50 Phone gateway.**
+  - Off by default: without config there is no listener.
+  - It listens on an `nbfactory`-owned Unix socket (mode 0600 in a 0700 directory) if spike S0-b
+    confirms that `tailscale serve` can proxy to one, and otherwise on `127.0.0.1:844`, a privileged
+    port that `dev` cannot bind. Only `tailscale serve` publishes it. `dev` is no Tailscale operator
+    and cannot run `tailscale cert`, `serve` or `set`. `tag:nb-host` has no outbound tailnet access.
+    Only root reaches the factory status socket.
+  - Every request and upgrade has the exact `Host` and the exact `Origin`. This is the documented
+    exception to SEC-05's "no browser Origin" rule. The Brain endpoint does not change. These checks
+    stop browsers only. The device token or desktop key is the control against other clients.
+  - The server speaks first with a connection nonce. The first client frame is `auth.hello` within
+    5 s. No token goes in a URL or a header. Device tokens are compared as hashes in constant time.
+    Requests are rate limited per device and per IP. Revocation closes open sockets.
+  - Each role reaches only its rows of `factoryContract`. Nothing else is reachable except the static
+    PWA files and `POST /push-ack`. No files, git, scripts, terminals, catalog or transcripts.
+  - The host name serves only the approval UI, with `default-src 'none'; script-src 'self';
+    style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self';
+    base-uri 'none'; form-action 'none'; frame-ancestors 'none'` and `nosniff`. The service worker is
+    pinned by content hash.
+- **SEC-51 Pairing and verdicts.**
+  - Pairing is anchored on the desktop. It makes a single-use code (10 minutes), sends the host only
+    its hash and puts the code in a URL fragment. The phone registers a WebAuthn credential (UV
+    required) over a challenge derived from the code, and sends the code hash and an HMAC of its key
+    under the code. A second registration voids the code. The desktop checks challenge, origin and
+    MAC, Lucas confirms the key fingerprint with presence, and only then does the desktop pin the key
+    and activate the device.
+  - Device tokens are stored as hashes. Desktop keys arrive only through `host.env` or
+    `authorize-desktop` run by an admin. A desktop authenticates with an Ed25519 hello over the
+    gateway, never through a `dev` process. Admin actions need presence checked in desktop main.
+  - Every phone read beyond the heartbeat and counts needs a UV session bound to the connection.
+    Every phone answer is a WebAuthn assertion with UV over the hash of the fully shown payload. The
+    phone recomputes that hash. The host and the desktop both verify the assertion (rpIdHash, origin,
+    type, UV, revision), with a single-use nonce and the counter rule of WebAuthn §6.1.1. The desktop
+    verifies against its pinned key and keeps its own persisted replay record.
+  - Kinds are bound to their producer, choices and their roles come from the kind table, and every
+    verdict, pairing and revocation is written to the audit log.
+  - Synced passkeys mean that any of Lucas's Apple devices can approve.
+- **SEC-52 Push.** The payload is `{v, kind, count, ref}` only, encrypted (RFC 8291), with no repo,
+  task, person or message text. Lock screen text is one of fixed strings and the only action is
+  "Open". The VAPID key exists only on the host. Subscriptions are `https:` endpoints on an allowlist
+  of push service hosts. Test pushes are visible and acknowledged, and a channel that stays broken
+  raises a liveness alert.
+
+### Threats
+
+A test is named in quotes, after the job that writes it and its scenario in
+`agents/plans/software-factory/02-execution.md`.
+
+| ID | Threat | Requirement | Proof |
+|---|---|---|---|
+| P1 | An attacker on the tailnet connects to the gateway and calls factory or workspace procedures | SEC-50: tailnet ACL, first-frame auth, per-role allowlist, rate limits | Open (N-03, F12): "refuses no first frame, a revoked token and a non-allowlisted procedure" |
+| P2 | An agent on the host (uid `dev`) reaches the gateway or status socket, or forges `Host` and `Origin` on loopback | SEC-50: `nbfactory`-owned socket where possible, token or desktop key on every connection | Open (N-03, F12): "a dev-uid client with forged Host and Origin is refused" |
+| P3 | A `dev` process sniffs loopback between `tailscale serve` and the gateway, where TLS has ended | SEC-50: no capture capability for `dev`, a Unix socket where possible, no factory traffic through a `dev` process | Open (O-01, F12): "tcpdump -i lo as dev fails with EPERM" |
+| P4 | A `dev` process binds the gateway port while the factory is down and collects device tokens | SEC-50: privileged port or `nbfactory`-owned socket directory | Open (O-01, F12): "dev cannot bind port 844 while the factory is stopped" |
+| P5 | A stolen phone, locked | SEC-51 and SEC-52: device lock, UV on every answer, content-free notifications, revoke from the desktop | Open (N-05 and M-02, F11): "every push payload and notification string is content-free" |
+| P6 | A stolen phone, unlocked | SEC-51: UV session for reads (15 minutes), UV for every answer, no "always allow" or merge, 10 destructive answers an hour, revoke | Open (N-04, F12): "refuses a read without a UV session, a verdict without UV and an eleventh destructive answer" |
+| P7 | A stolen device token is replayed from another client | SEC-51: the token alone reads only heartbeat and counts, and cannot answer or pause without the passkey | Open (N-04, F12): "a token without an assertion cannot read beyond counts, answer or pause" |
+| P8 | A recorded verdict is replayed, to the host or by the host to the desktop | SEC-51: single-use nonce bound to device and request, expiry, counter rule, the desktop's own replay record | Open (N-04 and E-03, F12): "refuses a reused, foreign or expired nonce and a verdict the desktop already acted on" |
+| P9 | The payload is swapped under a title that the user trusts | SEC-51: the phone renders the bound payload in full, recomputes `bindingHash` and signs it; the desktop verifies with the pinned key | Open (M-02 and E-03, F20): "a payload whose hash does not match is never signed or applied" |
+| P10 | A malicious web page in the phone's browser uses CSRF or DNS rebinding | SEC-50: exact `Origin` and `Host`, no cookie or ambient credential, `frame-ancestors 'none'` | Open (N-03, F12): "refuses a wrong Origin and a wrong Host on requests and upgrades" |
+| P11 | A malicious service worker stays on the origin | SEC-50: hash-named worker, the page unregisters any other, an unknown `sw*.js` gets 404 with `Clear-Site-Data: "storage"` | Open (N-03 and M-01, F12): "an unknown service worker path clears storage and the page unregisters it" |
+| P12 | Escalation, draft or digest text runs script or imitates app text (XSS) | SEC-50 and SEC-51: CSP, no raw HTML or images, inert links, untrusted text in its own field and container | Open (M-02 and V-01, F20): "hostile text renders as plain text and requests nothing" |
+| P13 | A push subscription makes the host send requests to an internal address (SSRF) | SEC-52: `https:` only, endpoint host allowlist | Open (N-03, F12): "refuses a push subscription to http://127.0.0.1 and to a host off the allowlist" |
+| P14 | A push service is compromised: it reads, forges, drops or delays messages | SEC-52: RFC 8291 encryption, VAPID, content-free payloads, weekly visible test push with ack. Traffic timing stays visible to it | Open (N-05, F11): "a payload with an extra key is refused and an unacked test push marks push broken" |
+| P15 | A passkey synced to another of Lucas's Apple devices approves a request | SEC-51: accepted for synced devices. UV still applies, the device token is separate, BE and BS are recorded, the nonce is the replay control | Open (N-04, F12): "records backupEligible and backupState and accepts signCount 0 on both sides only once per nonce" |
+| P16 | Someone else reads the pairing QR, or a relay that does not serve the PWA tries to register its own key | SEC-51: code never sent, MAC under the code, fingerprint confirmed with presence, a second registration voids the code | Open (N-04, F12): "a second registration voids the pairing and a relay with only the code hash is never pinned" |
+
+### Residual risks
+
+- **SEC-51, residual risk 1.** `nbfactory` serves the phone app's code. A compromised host can show
+  one payload and ask the phone to sign another request that the desktop really published. The
+  desktop check bounds the damage to requests it published.
+- **SEC-51, residual risk 2.** Pairing assumes the host is not compromised at pair time. A
+  compromised host can read the pairing code from the page it serves, register its own key with a
+  valid MAC and show that key's fingerprint, so Lucas pins a long-lived approval key the host holds.
+  The MAC and fingerprint stop only attackers that do not serve the PWA.
+- **Unlocked phone and known passcode.** UV falls back to the device passcode. Someone who holds the
+  phone and knows the passcode can approve until the device is revoked.
+- **Stolen token and push.** `devices.setPushSubscription` needs the phone role but no UV session, so
+  a token thief inside the tailnet could move the device's pushes to another allowlisted endpoint and
+  acknowledge test pushes. The pushes carry no content. Revoking the device ends it.
