@@ -22,6 +22,14 @@ function setup(
   lanes: DispatchLane[],
   paste: (lane: DispatchLane) => PasteOutcome = () => 'pasted'
 ) {
+  return build(lanes, paste);
+}
+
+function build(
+  lanes: DispatchLane[],
+  paste: (lane: DispatchLane) => PasteOutcome,
+  isFactory?: () => boolean
+) {
   let clock = 1_000;
   const brain = new Brain({ store: new InMemoryBrainStore(), now: () => clock++ });
   const pasted: Array<{ laneId: string; prompt: string }> = [];
@@ -34,6 +42,7 @@ function setup(
       return paste(target);
     },
     runUnattended: async (target, job) => void unattended.push({ laneId: target.laneId, job }),
+    isFactory,
     onError: (context, error) => {
       throw new Error(`${context}: ${String(error)}`);
     },
@@ -59,6 +68,33 @@ describe('Dispatcher', () => {
 
     // Both lanes now hold a running job: nothing more goes out.
     expect(await dispatcher.tick()).toEqual([]);
+  });
+
+  it('gives a factory job only to a Claude lane, and leaves it ready without one', async () => {
+    const lanes: DispatchLane[] = [{ ...lane('A'), provider: 'codex' }];
+    const { brain, dispatcher, unattended } = build(
+      lanes,
+      () => 'pasted',
+      () => true
+    );
+    const factory = brain.createJob(APP_IDENTITY, {
+      projectId: 'p1',
+      title: 'factory',
+      source: {
+        kind: 'manual',
+        externalId: 'm1',
+        url: null,
+        trusted: true,
+        trustedLabelAt: 1,
+        trustedContentHash: 'x',
+      },
+    });
+    expect(await dispatcher.tick()).toEqual([]);
+    expect(brain.getJob(APP_IDENTITY, factory.id).state).toBe('ready');
+
+    lanes.push({ ...lane('B'), provider: 'claude' });
+    expect(await dispatcher.tick()).toMatchObject([{ jobId: factory.id, laneId: 'B' }]);
+    expect(unattended.map((u) => u.laneId)).toEqual(['B']);
   });
 
   it('waits on dependencies', async () => {
@@ -108,6 +144,19 @@ describe('Dispatcher', () => {
     dispatcher.clearStop();
     expect(dispatcher.state).toMatchObject({ paused: true, stopLatched: false });
     expect(await dispatcher.tick()).toEqual([]);
+  });
+
+  it('runs a factory job unattended whatever mode its lane slot is in', async () => {
+    const { dispatcher, pasted, unattended, job } = build(
+      [lane('A')],
+      () => 'pasted',
+      () => true
+    );
+    const work = job('from an issue');
+    const [record] = await dispatcher.tick();
+    expect(record).toMatchObject({ jobId: work.id, mode: 'unattended', outcome: 'started' });
+    expect(unattended).toHaveLength(1);
+    expect(pasted).toEqual([]);
   });
 
   it('hands unattended lanes to the run path instead of pasting', async () => {

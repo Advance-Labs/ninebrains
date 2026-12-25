@@ -6,7 +6,7 @@ import {
   type Clock,
   type RetrySchedule,
 } from '@emdash/shared/scheduling';
-import { WireError, type WireMessage, type WireTransport } from '../protocol';
+import { isWireError, WireError, type WireMessage, type WireTransport } from '../protocol';
 
 export type ReconnectingTransportOptions = {
   backoffMs?: number[];
@@ -191,6 +191,8 @@ export function reconnectingTransport(
       try {
         current.post(message);
       } catch (error) {
+        // Ninebrains: a message that cannot be encoded says nothing about the link.
+        if (isWireError(error, 'SERIALIZATION')) throw error;
         if (inner === current) {
           inner = null;
           resetReadiness();
