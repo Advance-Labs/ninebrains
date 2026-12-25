@@ -1223,7 +1223,11 @@ export class WorkspaceRegistryRuntime {
     // The legacy request field remains wire-compatible but is no longer a config layer.
     await this.bootConfigHydration;
     const sourceConfig = await this.resolveProjectConfigFor(input.repositoryId);
-    const preservePatterns = [...(sourceConfig?.resolved.preservePatterns.value ?? [])];
+    // Ninebrains: an unattended agent reads its factory worktree and its branch gets pushed, so no
+    // preserved file (`.env` and friends) is ever copied into one.
+    const preservePatterns = input.branch.startsWith('factory/')
+      ? []
+      : [...(sourceConfig?.resolved.preservePatterns.value ?? [])];
     const lifecycle = buildCreationLifecycle({ ...input, preservePatterns }, result, stages, now);
 
     if (result.status === 'failed') {
@@ -1650,6 +1654,13 @@ export class WorkspaceRegistryRuntime {
       workspaceConfig: entry?.config ?? {},
       hostSettings: await this.getHostSettings(),
     });
+    // Ninebrains: an untrusted job writes its factory worktree, so no lifecycle script or shell
+    // setup, team or personal, ever runs there (both would execute its files unsandboxed).
+    if (record.creation?.branch.startsWith('factory/')) {
+      for (const field of ['prepare', 'setup', 'run', 'teardown', 'shellSetup'] as const) {
+        delete resolved.resolved[field];
+      }
+    }
     return {
       workspaceId: record.id,
       repositoryId: repository.id,

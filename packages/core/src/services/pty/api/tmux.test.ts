@@ -278,6 +278,23 @@ describe('buildTmuxShellLine', () => {
     expect(line.match(/new-session/gu)).toHaveLength(1);
   });
 
+  const limits = {
+    GH_CONFIG_DIR: '/x',
+    GH_TOKEN: 't',
+    GITHUB_TOKEN: '',
+    GIT_SSH_COMMAND: 'ssh',
+    SSH_AUTH_SOCK: '',
+    ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
+  };
+
+  it('forwards the H-05 agent limits, by name, only when the app marks the env', () => {
+    expect(tmuxForwardedEnvKeys(limits)).toEqual([]);
+    const keys = tmuxForwardedEnvKeys({ ...limits, NB_TMUX_FORWARD_AGENT_ENV: '1' });
+    expect(keys).toEqual(Object.keys(limits).sort());
+    const line = buildTmuxShellLine('workspace', 'agent run', undefined, undefined, keys);
+    for (const key of keys) expect(line).toContain(`-e ${key}="$${key}"`);
+  });
+
   it('forwards only the app-owned per-pane keys, ignoring the inherited shell', () => {
     expect(
       tmuxForwardedEnvKeys({
