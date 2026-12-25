@@ -97,6 +97,7 @@ function harness(dir = stateDir(), clock = new ManualClock(START)) {
       escalations: createEscalations,
       fleet: createFleet,
       push: () => ({
+        applicationServerKey: async () => null,
         async send(_sub, payload) {
           pushed.push(payload);
           return world.pushDown ? err('network' as const) : ok();

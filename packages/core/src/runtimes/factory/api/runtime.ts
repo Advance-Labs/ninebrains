@@ -207,6 +207,7 @@ export function composeFactoryRuntime(
 /** Pause stops every push, a refused VAPID key is a host alarm, and a delivered test is owed an ack. */
 function guardPush(push: PushSender, heartbeat: HeartbeatService): PushSender {
   return {
+    applicationServerKey: () => push.applicationServerKey(),
     async send(sub, payload, options) {
       // `network` leaves the item waiting, so it goes out after Resume.
       // The ack can arrive before the send resolves, so the time is taken first.
