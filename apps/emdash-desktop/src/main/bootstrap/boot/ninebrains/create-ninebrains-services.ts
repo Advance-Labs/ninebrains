@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { statfs } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
 import type { Result } from '@emdash/shared';
@@ -17,8 +18,10 @@ import { createMementoBrainSessionsPersistence } from '@core/features/brain/node
 import { ExecRunSupervisor } from '@core/features/exec-runs/api/node/run-supervisor';
 import type { ExecProvider } from '@core/features/exec-runs/api/node/types';
 import {
+  defaultSlotDir,
   gateCommandSlots,
   limitShellCommands,
+  startGateBroker,
 } from '@core/features/gates/node/capabilities/command-slots';
 import { createFetchText } from '@core/features/gates/node/capabilities/fetch-text';
 import { isBlockedAddress } from '@core/features/gates/node/capabilities/ip-policy';
@@ -30,6 +33,7 @@ import { createProjectPrefsService } from '@core/features/gates/node/project-pre
 import { createMementoProjectPrefsStore } from '@core/features/gates/node/rigor/project-prefs';
 import type { GateLaneTarget, NotificationPublisher } from '@core/features/gates/node/runner/ports';
 import type { GatesWireService } from '@core/features/gates/node/wire-controller';
+import { createJobWorktrees } from '@core/features/lanes/node/job-worktrees';
 import type { LaneService } from '@core/features/lanes/node/lane-service';
 import {
   createConversationsPort,
@@ -56,7 +60,10 @@ import {
   type RoutingService,
 } from '@core/features/routing/node/routing-service';
 import { createConnectionTester } from '@core/features/routing/node/test-connection';
-import { MODEL_PROFILES_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
+import {
+  FACTORY_ENABLED,
+  MODEL_PROFILES_ENABLED,
+} from '@core/primitives/app-identity/api/fork-flags';
 import { previewServerUrl } from '@core/primitives/preview-servers/api';
 import { tasks } from '@core/services/app-db/node/schema';
 import type { AppSettingsService } from '@core/services/settings/node/app-settings-service';
@@ -142,6 +149,7 @@ export async function createNinebrainsServices(
 
   const opened = openBrainStore(join(userDataDir, BRAIN_DB_FILENAME));
   const brain = new Brain({
+    reserveSourcedJobs: FACTORY_ENABLED,
     store: opened.store,
     resolveGateFloor: rigor.resolveGateFloor,
     onListenerError: (error) => onError('brain: event listener failed', error),
@@ -193,12 +201,29 @@ export async function createNinebrainsServices(
       )
     );
   };
-  const laneWorktrees = () => laneInfos().flatMap((lane) => lane.worktreePath ?? []);
+  // Software factory (K-01): job worktrees. Dark without FACTORY_ENABLED.
+  const jobWorktrees = FACTORY_ENABLED
+    ? createJobWorktrees({
+        brain,
+        projects: createProjectsPort(deps),
+        tasks: createTasksPort(deps),
+        freeDiskGb: async () => {
+          const disk = await statfs(userDataDir);
+          return (disk.bavail * disk.bsize) / 1e9;
+        },
+      })
+    : undefined;
+  const laneWorktrees = () => [
+    ...laneInfos().flatMap((lane) => lane.worktreePath ?? []),
+    ...(jobWorktrees?.roots() ?? []),
+  ];
 
   // Review checkouts live outside <userData>: gate commands run in them, and M4 denies all of
   // <userData> to gate commands. A new mkdtemp root per boot (T34), removed on shutdown.
   const reviewRoot = createReviewRoot();
   deps.scope.add(() => reviewRoot.dispose());
+  // #158: sandboxed workers cannot write the gate leases, so the app takes their slots.
+  deps.scope.add(startGateBroker(gateCommandSlots()));
   const checkoutRoot = reviewRoot.path;
 
   const supervisor = new ExecRunSupervisor({
@@ -299,6 +324,7 @@ export async function createNinebrainsServices(
     },
     supervisor,
     packs,
+    ...(jobWorktrees ? { jobWorktrees: { ...jobWorktrees, slotDir: defaultSlotDir() } } : {}),
     // The gates below own `verifying` jobs.
     verification: 'external',
     routing: { prepare: (lane) => routing.prepareLaunch(lane) },
@@ -362,6 +388,9 @@ export async function createNinebrainsServices(
     userDataDir,
     lanes: {
       async resolve(laneId): Promise<GateLaneTarget | undefined> {
+        // A factory job's gates run in its own worktree, not its lane slot's.
+        const factory = jobWorktrees?.onLane(laneId);
+        if (factory) return { laneId, ...factory };
         const lane = lanes?.getLane(laneId);
         const worktreePath = lanes?.worktreePathOf(laneId);
         if (!lane || !worktreePath) return undefined;
@@ -418,6 +447,8 @@ export async function createNinebrainsServices(
       }),
       prepareReviewCheckout: createPrepareReviewCheckout({
         worktreeForJob: (job) => {
+          const own = jobWorktrees?.pathOf(job.id);
+          if (own) return own;
           const lane = laneOfJob(job.id);
           const worktree = lane ? lanes?.worktreePathOf(lane.laneId) : null;
           if (!worktree) throw new Error(`Job ${job.id} has no lane worktree to review.`);

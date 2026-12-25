@@ -19,6 +19,8 @@ import type {
   RunMode,
   Job,
   JobId,
+  JobLanding,
+  RequeueReason,
 } from '../types';
 import { LANE_STATUSES, PROVIDERS } from '../types';
 import { loadVisibleJob, requireBrain, scopeProject } from './authz';
@@ -35,6 +37,8 @@ export interface BrainOptions {
   onListenerError?: (error: unknown) => void;
   /** SEC-08: minimum gates per project and job kind, from the app's rigor settings. Defaults to none. */
   resolveGateFloor?: GateFloorResolver;
+  /** K-01, on with the factory: jobs with a `source` run only unattended, never by a lane's claim. */
+  reserveSourcedJobs?: boolean;
 }
 
 /**
@@ -55,6 +59,7 @@ export class Brain {
       now: options.now ?? Date.now,
       newId: options.newId ?? randomUUID,
       resolveGateFloor: options.resolveGateFloor ?? (() => []),
+      reserveSourcedJobs: options.reserveSourcedJobs ?? false,
     };
   }
 
@@ -114,6 +119,21 @@ export class Brain {
 
   requeueJob(identity: Identity, jobId: JobId): Job {
     return mutate(this.ctx, (tx) => jobs.requeueJob(this.ctx, tx, identity, jobId));
+  }
+
+  updateLanding(identity: Identity, jobId: JobId, landing: JobLanding): Job {
+    return mutate(this.ctx, (tx) => jobs.updateLanding(this.ctx, tx, identity, jobId, landing));
+  }
+
+  requeueFactoryJob(
+    identity: Identity,
+    jobId: JobId,
+    reason: RequeueReason,
+    feedback?: string
+  ): Job {
+    return mutate(this.ctx, (tx) =>
+      jobs.requeueFactoryJob(this.ctx, tx, identity, jobId, reason, feedback)
+    );
   }
 
   compilePlan(identity: Identity, input: PlanInput): CompileResult {

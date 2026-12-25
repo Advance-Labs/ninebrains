@@ -18,6 +18,7 @@
 import { realpath } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, sep } from 'node:path';
 import {
+  rigorToGates,
   decideSelfHeal,
   runGates,
   SCREENSHOT_PRECONDITION_METRIC,
@@ -37,6 +38,7 @@ import {
   type Identity,
   type Job,
 } from '@ninebrains/brain-core';
+import { watchSleep } from '@core/features/brain/api/sleep-watch';
 import { createRedactor, type Redactor } from '@core/features/exec-runs/api/node/redact';
 import type { AttemptVerdict } from '../../api/verification';
 import {
@@ -136,6 +138,8 @@ async function assertOutsideWorktree(root: string, worktreePath: string): Promis
   }
 }
 
+const FACTORY_RIGOR = { testing: 7, security: 6 };
+
 export class GateRunnerService {
   private readonly inflight = new Map<string, Promise<GateRunOutcome>>();
   private readonly controllers = new Set<AbortController>();
@@ -215,7 +219,18 @@ export class GateRunnerService {
     // Replay only a verdict from this same stay in `verifying`; a requeued job starts over.
     if (stored && stored.jobUpdatedAt === job.updatedAt) return this.apply(job, stored, true);
 
-    const { verdict, evidence } = await this.runAttempt(job, attempt, signal);
+    let run: Awaited<ReturnType<GateRunnerService['runAttempt']>>;
+    let slept: boolean;
+    do {
+      const stopWatching = watchSleep();
+      try {
+        run = await this.runAttempt(job, attempt, signal);
+      } finally {
+        slept = stopWatching();
+      }
+      // K-01: a factory job's gates that failed across a sleep are run again, not counted.
+    } while (slept && job.source && run.verdict.decision !== 'pass' && !signal.aborted);
+    const { verdict, evidence } = run;
     if (signal.aborted) return { ...this.outcomeOf(verdict, false), applied: false };
     if (evidence) await writeVerdict(evidence.dir, verdict);
     return this.apply(job, verdict, false, evidence?.dir);
@@ -232,7 +247,9 @@ export class GateRunnerService {
       job.hints.kind ?? 'work',
       job.gateSpec
     );
-    const gateIds = effectiveGateIds(floor, job.gateSpec);
+    // K-01: a factory job (one with a source) never verifies below testing 7 / security 6.
+    const factory = job.source ? rigorToGates(FACTORY_RIGOR, gateJob.kind) : [];
+    const gateIds = effectiveGateIds([...new Set([...floor, ...factory])], job.gateSpec);
     const options = { timeoutMs: this.deps.gateTimeoutMs, concurrency: this.deps.concurrency };
     let evidence: EvidenceStore | undefined;
     let report: GateRunReport;
