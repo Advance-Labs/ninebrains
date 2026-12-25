@@ -67,7 +67,11 @@ export function createJobWorktrees(deps: JobWorktreesDeps): JobWorktrees {
 
       const taskId = taskIdOf(job.id);
       const branch = `factory/${job.id}`;
-      const baseBranch = job.baseBranch ?? project.baseRef ?? 'main';
+      // Intake stores the branch as GitHub names it (`main`). Fork from the project's own ref for it
+      // (`origin/main`): a local branch of that name can be behind or missing.
+      const projectRef = project.baseRef ?? 'main';
+      const baseBranch =
+        job.baseBranch && job.baseBranch !== bareRefName(projectRef) ? job.baseBranch : projectRef;
       let path = await open(taskId);
       if (!path) {
         const created = await tasks.createWorktreeTask({
