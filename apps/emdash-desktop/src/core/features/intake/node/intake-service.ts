@@ -97,6 +97,14 @@ export class IntakeService {
     return ok(next);
   }
 
+  /** What the user reads before Start. */
+  async proposal({ jobId }: { jobId: string }): Promise<Result<{ body: string }, IntakeError>> {
+    const job = this.deps.brain
+      .listJobs(this.deps.identity, { states: ['proposed'] })
+      .find((j) => j.id === jobId && j.source?.trusted === false);
+    return job ? ok({ body: job.body }) : fail('changed', 'This job is no longer a proposal.');
+  }
+
   /** The user's Start on a proposed job: they vouch for exactly the content they were shown. */
   async startProposal(input: { jobId: string; body: string }): Promise<Result<void, IntakeError>> {
     const { brain, identity, github } = this.deps;

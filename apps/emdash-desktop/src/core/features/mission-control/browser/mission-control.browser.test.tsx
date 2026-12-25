@@ -1,16 +1,22 @@
 import '@emdash/ui/style.css';
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FactoryPauseBanner } from './factory-pause-banner';
 import { MissionControlList } from './mission-control-list';
 import { PermissionList } from './permission-list';
-import type { MissionRow } from './rows';
+import { ProposalDrawer } from './proposal-drawer';
+import type { DigestLine, MissionRow } from './rows';
 import { StatsPopover } from './stats-popover';
 import { UntrustedText } from './untrusted-text';
 
 const resolvePermission = vi.hoisted(() => vi.fn(async () => ({ success: true })));
 
+const intake = vi.hoisted(() => ({ proposal: vi.fn(), startProposal: vi.fn() }));
+
+vi.mock('@core/features/intake/api/browser/client', () => ({
+  getIntakeClient: async () => intake,
+}));
 vi.mock('@core/features/conversations/api/browser/client', () => ({
   getConversationsClient: async () => ({ acp: { resolvePermission } }),
 }));
@@ -116,6 +122,70 @@ describe('mission control', () => {
       conversationId: 'c1',
       requestId: 'r1',
       optionId: 'allow',
+    });
+  });
+
+  describe('a proposal', () => {
+    const BODY = 'Fix <img src=x onerror="window.__pwned = 1">\n[x](javascript:alert(1))';
+    const line: DigestLine = { id: 'job:j1', kind: 'proposal', title: 'Fix it', detail: null };
+    function Screen() {
+      const [open, setOpen] = useState<string>();
+      return (
+        <>
+          <MissionControlList rows={[]} digest={[line]} onOpen={(item) => setOpen(item.id)} />
+          <ProposalDrawer
+            line={open === line.id ? line : undefined}
+            onClose={() => setOpen(undefined)}
+          />
+        </>
+      );
+    }
+    // The drawer is a portal, outside `host`.
+    const start = () =>
+      [...document.querySelectorAll('button')].find((b) => b.textContent === 'Start');
+    const shown = () => document.querySelector('[role="dialog"] [data-testid="untrusted-text"]');
+    const alert = () => document.querySelector('[role="alert"]')?.textContent;
+    const open = async (body = BODY) => {
+      intake.proposal.mockReset().mockResolvedValue({ success: true, data: { body } });
+      intake.startProposal.mockReset();
+      await render(<Screen />);
+      await act(async () => button('Fix it')!.click());
+      await vi.waitFor(() => expect(shown()?.textContent).toBe(body));
+    };
+
+    it('opens from its digest line and starts exactly the body shown', async () => {
+      await open();
+      expect(document.querySelector('[role="dialog"] img, [role="dialog"] a')).toBeNull();
+      expect(intake.proposal).toHaveBeenCalledWith({ jobId: 'j1' });
+
+      intake.startProposal.mockResolvedValue({ success: true, data: undefined });
+      await act(async () => start()!.click());
+      expect(intake.startProposal).toHaveBeenCalledWith({ jobId: 'j1', body: BODY });
+      await vi.waitFor(() => expect(start()).toBeUndefined());
+    });
+
+    it('says when presence was not confirmed, and can be tried again', async () => {
+      await open();
+      intake.startProposal.mockResolvedValue({
+        success: false,
+        error: { type: 'presence', message: 'Confirm it is you to start this job.' },
+      });
+      await act(async () => start()!.click());
+      expect(alert()).toBe('Confirm it is you to start this job.');
+      expect(shown()?.textContent).toBe(BODY);
+      expect(start()!.disabled).toBe(false);
+    });
+
+    it('says when the proposal changed, and shows the new body', async () => {
+      await open();
+      intake.proposal.mockResolvedValue({ success: true, data: { body: 'new body' } });
+      intake.startProposal.mockResolvedValue({
+        success: false,
+        error: { type: 'changed', message: 'This proposal changed. Read it again.' },
+      });
+      await act(async () => start()!.click());
+      expect(alert()).toBe('This proposal changed. Read it again.');
+      await vi.waitFor(() => expect(shown()?.textContent).toBe('new body'));
     });
   });
 

@@ -420,7 +420,10 @@ describe('Start of a proposed job', () => {
 
   it('trusts what the user saw, until it changes', async () => {
     const { github, service, job, only } = await proposal();
+    const shown = await service.proposal({ jobId: job.id });
+    expect(shown).toEqual({ success: true, data: { body: job.body } });
     expect((await service.startProposal({ jobId: job.id, body: job.body })).success).toBe(true);
+    expect(await service.proposal({ jobId: job.id })).toMatchObject({ error: { type: 'changed' } });
     expect(await only()).toMatchObject({
       state: 'ready',
       source: { trusted: true, trustedLabelAt: null },

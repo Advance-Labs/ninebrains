@@ -12,7 +12,8 @@ const DIGEST_LABEL: Record<DigestLine['kind'], string> = {
 export type MissionControlListProps = {
   rows: MissionRow[];
   digest: DigestLine[];
-  onOpen: (row: MissionRow) => void;
+  /** A row, or a proposal's digest line. */
+  onOpen: (item: { id: string }) => void;
   /** PR, CI and diff chips, which need the task stores. */
   renderChips?: (row: MissionRow) => ReactNode;
 };
@@ -99,9 +100,19 @@ export function MissionControlList({ rows, digest, onOpen, renderChips }: Missio
           <ul className="flex flex-col gap-2">
             {digest.map((line) => (
               <li key={line.id} className="flex flex-col gap-1">
-                <span className="text-xs text-foreground-muted">
-                  {DIGEST_LABEL[line.kind]}: {line.title}
-                </span>
+                {line.kind === 'proposal' ? (
+                  <button
+                    type="button"
+                    className="cursor-pointer text-left text-xs text-foreground-muted hover:underline"
+                    onClick={() => onOpen(line)}
+                  >
+                    {DIGEST_LABEL.proposal}: {line.title}
+                  </button>
+                ) : (
+                  <span className="text-xs text-foreground-muted">
+                    {DIGEST_LABEL[line.kind]}: {line.title}
+                  </span>
+                )}
                 {line.detail && <UntrustedText text={line.detail} />}
               </li>
             ))}
