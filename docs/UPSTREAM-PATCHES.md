@@ -125,7 +125,7 @@ The Solarized themes keep their colour: only the default light and dark themes a
 
 | File | What | Why |
 |---|---|---|
-| `packages/core/package.json`, `packages/core/tsdown.config.ts` | New export and build entry `./primitives/agent-env/api` (additive) | The `exec-runs` slice builds the allowlisted agent env (`buildAllowlistedAgentEnv`, `mergeAgentEnvLayers`) for `claude -p` / `codex exec` spawns (SEC-13). Upstream has no print path, so nothing outside core imported it before |
+| `packages/core/package.json`, `packages/core/tsdown.config.ts`, `pnpm-lock.yaml` | New export and build entry `./primitives/agent-env/api` (additive) | The `exec-runs` slice builds the allowlisted agent env (`buildAllowlistedAgentEnv`, `mergeAgentEnvLayers`) for `claude -p` / `codex exec` spawns (SEC-13). Upstream has no print path, so nothing outside core imported it before |
 
 ## 6. Lanes (W1 `lanes`, Phase 1)
 
@@ -141,6 +141,7 @@ The Solarized themes keep their colour: only the default light and dark themes a
 | `src/core/manifests/browser/browser-contributions.ts` | `+...lanesBrowserContributions.views` | Mount the lanes view runtime |
 | `src/core/manifests/shared/command-catalog.ts`, `command-palette-catalog.ts` | `+LANES_COMMAND_DEFS`, `+LANES_COMMAND_PALETTE_ITEMS` | Lane shortcuts and the Open Lanes palette command |
 | `src/core/manifests/browser/scope-catalog.ts` | Window scope gains `LANES_WINDOW_COMMAND_DEFS`; `+lanesViewScope` | Bind Open Lanes globally and lane shortcuts in the view |
+| `src/core/primitives/telemetry/api/telemetry.ts` | `mission-control` in `FocusView` | Navigation telemetry types the view id |
 | `src/core/features/workbench/browser/window-scope.tsx` | `'lanes.open'` handler (navigate to the lanes view) | Window-scope commands must be implemented here |
 | `src/core/primitives/telemetry/api/telemetry.ts` | `FocusView` gains `'lanes'` | Navigation telemetry types view ids; drop with telemetry removal |
 | `package.json` (desktop), `pnpm-lock.yaml` | `playwright` 1.60.0 devDependency; `e2e` and `e2e:run` scripts | Electron e2e harness (`e2e/`), kept out of CI |
@@ -212,6 +213,7 @@ the composition root passes one (`src/core/features/gates/README.md`, "Wiring").
 | `src/core/features/settings/browser/search/settings-search.ts` | `+gates` search entry | Every settings tab needs a search entry |
 | `src/core/manifests/shared/memento-catalog.ts` | `+gatesProjectPrefsMemento`, `+gatesPrefsIndexMemento` | Per-project rigor override and test command |
 | `src/core/manifests/shared/command-catalog.ts`, `src/core/manifests/browser/scope-catalog.ts` | `+GATES_COMMAND_DEFS`, `+GATES_WINDOW_COMMAND_DEFS` | `gates.openJobVerification({ jobId })`, so other slices open the modal without importing this one |
+| `src/core/primitives/telemetry/api/telemetry.ts` | `mission-control` in `FocusView` | Navigation telemetry types the view id |
 | `src/core/features/workbench/browser/window-scope.tsx` | `'gates.openJobVerification'` handler (`openModal`) | Window-scope commands must be implemented here |
 | `package.json` (desktop), `pnpm-lock.yaml` | `@ninebrains/brain-core` workspace dependency | The runner, rigor resolver and verification service type against the Brain |
 
@@ -226,6 +228,7 @@ the composition root passes one (`src/core/features/gates/README.md`, "Wiring").
 | `src/core/manifests/node/controllers.ts` | `readonly brain: BrainService` + `brain` controller | Serve the `brain` contract |
 | `src/core/manifests/shared/memento-catalog.ts` | `+brainSessionsMemento` | Persist Brain sessions |
 | `src/core/manifests/shared/command-catalog.ts`, `command-palette-catalog.ts`, `browser/scope-catalog.ts` | `+BRAIN_COMMAND_DEFS`, `+BRAIN_COMMAND_PALETTE_ITEMS`, window scope `+BRAIN_WINDOW_COMMAND_DEFS` | Global STOP command |
+| `src/core/primitives/telemetry/api/telemetry.ts` | `mission-control` in `FocusView` | Navigation telemetry types the view id |
 | `src/core/features/workbench/browser/window-scope.tsx` | `'brain.stopAll'` handler | Window-scope commands are implemented here |
 | `src/main/host/chromium-command-line.ts` | `use-mock-keychain` when `NINEBRAINS_E2E=1` | e2e runs never touch or prompt for the real login keychain |
 | `electron.vite.config.ts` | `copyBrainMcpPlugin` → `out/main/brain-mcp/` | Bundle the brain-mcp shim like the adapter assets (SEAMS §3.6) |
@@ -248,6 +251,7 @@ and `lanes/browser/lane-terminal.tsx` (drawer, side-panel source, badge), `lanes
 | `src/core/manifests/shared/command-catalog.ts` | `+PLANNER_COMMAND_DEFS` | The `planner.open` command |
 | `src/core/manifests/shared/command-palette-catalog.ts` | `+PLANNER_COMMAND_PALETTE_ITEMS` | "Open Planner" in the command palette |
 | `src/core/manifests/browser/scope-catalog.ts` | Window scope gains `PLANNER_WINDOW_COMMAND_DEFS` | `planner.open` works from any view |
+| `src/core/primitives/telemetry/api/telemetry.ts` | `mission-control` in `FocusView` | Navigation telemetry types the view id |
 | `src/core/features/workbench/browser/window-scope.tsx` | `'planner.open'` handler: the given, current or first project's canvas | Window-scope commands are implemented here |
 | `src/main/host/menu.ts` | An **Agents** submenu from `agentStopMenuItems({ accelerator: true })`; rebuilt on `onAgentStopStateChange` | SEC-30: STOP and Clear STOP answered in main, so they work with a hung renderer |
 | `src/main/host/tray.ts` | The tray menu is built by `buildTrayMenu()` and gains the STOP items; rebuilt on the latch | Same |
@@ -1023,6 +1027,7 @@ The CLI is a third role on the existing endpoint, not a second door. See
 
 | File | Change | Why |
 |---|---|---|
+| `src/core/primitives/telemetry/api/telemetry.ts` | `mission-control` in `FocusView` | Navigation telemetry types the view id |
 | `src/core/features/workbench/browser/window-scope.tsx` | `brain.stopAll` implementation and its `stop-action` import removed | The command no longer exists. STOP is the app menu, the tray and `brain stop` |
 | `src/core/features/settings/browser/pages/general-settings-page.tsx` | "Brain" section and `BrainSettingsCard` removed; header description no longer mentions the Brain | `brain status`, `brain pause`, `brain resume` replace the card |
 
@@ -1536,7 +1541,7 @@ Nothing changes for users yet: every new field is optional and the new procedure
 | `packages/core/src/workspace-server/index.ts`, `packages/core/src/workspace-server/wire/{contract,schemas,contract.test}.ts` | `catalog` mounted beside `portForwards`; health gains optional `connectedClients` | Server-only, so local desktop workers never carry the catalog |
 | `packages/core/src/runtimes/terminals/api/{contract,schemas,index,schemas.test}.ts`, `packages/core/src/runtimes/tui-agents/api/{contract,schemas}.ts` | Optional `viewer` and `controller`; new `takeControl` and `uploadImage`; `session-key.ts` and tests (new); `viewer` left out of persisted TUI intents | Two desktops on one session must agree on who owns its size and keyboard |
 | `packages/core/src/runtimes/{terminals,tui-agents}/node/api/controller.ts`, `packages/core/src/runtimes/tui-agents/node/runtime/runtime.ts` | Typed-error stubs for the two procedures; `viewer` dropped when an intent is stored | The host implementation is separate work |
-| `packages/core/package.json`, `packages/core/tsdown.config.ts` | Exports and build entries for the catalog and session control | The server and desktop import them |
+| `packages/core/package.json`, `packages/core/tsdown.config.ts`, `pnpm-lock.yaml` | Exports and build entries for the catalog and session control | The server and desktop import them |
 | `apps/workspace-server/src/gateway/{worker-manifest,worker-manifest.test,workspace-workers}.ts`, `apps/workspace-server/src/runtime/{paths,paths.test}.ts`, `apps/workspace-server/src/api/{controller,controller.test}.ts`, `apps/workspace-server/src/testing/controller.ts` | Catalog worker spawned, forwarded and given `catalog.db` in the state directory | Runs the host catalog |
 | `src/core/services/hosts/api/node/host-runtime.ts`, `src/core/services/hosts/node/{host-service,hosts.test}.ts`, `src/main/gateway/host-availability.test.ts` | `HostRuntimeAccess.agreedMinor()` | The desktop must know per host what the server supports |
 | `src/core/primitives/desktop-host/api/host-contract.ts`, `src/main/bootstrap/boot/wiring.ts` | `getViewerIdentity`, from `src/main/core/runtime/viewer-identity.ts` (new) | The renderer says who is viewing |
@@ -1853,3 +1858,81 @@ failed: three suites open Lanes from the command palette.
 |---|---|---|
 | `apps/emdash-desktop/src/core/primitives/app-identity/api/fork-flags.ts` | `BRAIN_UI_ENABLED` is on when localStorage `ninebrains.brainUi` is `on` | A switch the harness can set at runtime; also lets a user bring the Brain back |
 | `apps/emdash-desktop/e2e/harness.mjs` | `launchApp` sets that key and reloads | Every suite launches through it |
+
+## 128. Software factory C0-A: flags, job types, fleet, budgets, stub slices (`sf/c0-a`)
+
+Stage A contracts. Everything ships dark behind `MISSION_CONTROL_ENABLED` and `FACTORY_ENABLED`
+(both off). Only files inherited from Emdash are listed.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/package.json`, `packages/core/tsdown.config.ts`, `pnpm-lock.yaml` | `@ninebrains/brain-core` dependency; `./runtimes/factory/api` entry | `fleet.ts` reads job and landing states |
+| `packages/core/src/primitives/sqlite-store/node/brain-core-store.test.ts` | Moved here from brain-core | brain-core's `@emdash/core` devDependency would make the workspace graph circular |
+| `packages/core/src/runtimes/factory/api/` *(new)* | `deriveFleetGroup`, `fleetRowSchema`, escalation enums | Contracts §3.3 |
+| `src/core/primitives/app-identity/api/fork-flags.ts` | `MISSION_CONTROL_ENABLED`, `FACTORY_ENABLED` | Contracts §7; the Brain UI keeps `BRAIN_UI_ENABLED` |
+| `src/core/features/settings/contributions/{views,settings-pages}.ts`, `src/core/features/settings/browser/{components/SettingsPage.tsx,search/settings-search.ts}`, `src/core/features/settings/browser/factory` | `factory` settings tab, registered only with `FACTORY_ENABLED` | Placeholder so V-04 needs no manifest edit |
+| `src/core/manifests/browser/{browser-contributions,view-catalog,scope-catalog,settings-page-contributions,settings-page-contributions.test}.ts`, `src/core/manifests/shared/{command-catalog,domain-contracts}.ts`, `src/core/manifests/node/controllers.ts` | Register the empty `intake`, `landing`, `mission-control`, `escalations` slices and the `landing` wire domain | Later lanes only edit their own slice |
+
+## 129. Software factory V-01: Mission Control view (`sf/v-01`)
+
+Stage A view, dark behind `MISSION_CONTROL_ENABLED`. The view itself lives in the fork's
+`features/mission-control/` slice. Only files inherited from Emdash are listed.
+
+| File (under `apps/emdash-desktop/`) | Change | Why |
+|---|---|---|
+| `src/core/features/workbench/browser/sidebar/left-sidebar.tsx` | Mission Control item with the Needs-you badge, behind the flag | R5-16 |
+| `src/core/primitives/telemetry/api/telemetry.ts` | `mission-control` in `FocusView` | Navigation telemetry types the view id |
+| `src/core/features/workbench/browser/window-scope.tsx` | Binds `app.toggleMissionControl` (`Mod+Shift+M`) | R4-30 |
+| `src/renderer/main.tsx` | Lands on Mission Control on the first launch with the flag on | R4-30 |
+| `src/core/primitives/conversations/api/conversations.ts`, `src/main/core/agent-status/agent-status-service.ts`, `src/core/features/conversations/api/browser/conversation-manager.ts` | `agent-status-changed` carries `notificationType`; the renderer keeps it | An `idle_prompt` is "your turn", not a blocker (R4-12). Not persisted: after a restart the type is unknown and counts as a blocker |
+
+## 130. Software factory E-05: local needs-you signals (`sf/e-05`)
+
+Stall watchdog, pending ACP permissions and Mission Control's needs-you notification. Dark behind
+`MISSION_CONTROL_ENABLED`; with it off no timer runs and notifications behave as before. Only files
+inherited from Emdash are listed.
+
+| File | Change | Why |
+|---|---|---|
+| `src/main/core/acp/agent-status-bridge.ts`, `src/main/core/agent-status/tui-agent-status-bridge.ts` | `localSessions()` accessor | The watchdog reads last output, pid and pending permission counts |
+| `src/main/core/acp/agent-status-transition.{ts,test.ts}` | `start` when the last pending permission is answered mid-turn (not flag-gated) | The conversation stayed `awaiting-input` until the turn ended |
+| `src/main/bootstrap/boot/ninebrains/create-local-signals.ts` *(new)* | Wires the service to the DB, bridges, window focus and `powerMonitor` | Main-process adapter |
+| `src/main/bootstrap/boot/{phases/services,wiring}.ts` | Creates the service with Mission Control on | Boot wiring |
+| `src/core/manifests/{shared/domain-contracts,node/controllers}.ts` | `escalations` wire domain | Live model of local signals, focused-task report |
+| `src/core/services/notifications/api/{routing,routing.test}.ts` | `mission-control.needs-you` shows while the app is focused | Its producer suppresses only the task on screen |
+| `src/core/services/notifications/node/producers/agent-status-producer.ts` | No `agent-attention` with Mission Control on | Replaced, never both; `agent-complete` unchanged |
+| `src/core/features/workbench/browser/window-scope.tsx` | Calls `useReportFocusedTask` | Main has no other view of the focused task |
+| `packages/core/src/runtimes/acp/node/session/permission-broker.test.ts` *(new)* | A pending permission never expires | The in-app band waits as before |
+
+## 131. Software factory I-A: harness and stage A scenarios (`sf/i-a`)
+
+F10 and F15's stage A part as end-to-end tests. The harness is new
+(`apps/emdash-desktop/tooling/factory-harness/`); only files inherited from Emdash are listed.
+
+| File (under `apps/emdash-desktop/`) | Change | Why |
+|---|---|---|
+| `vitest.config.ts` | `factory` project | Runs the scenarios in `pnpm run test`, so in CI too |
+| `package.json` | `test:factory` script | The one command that runs the harness |
+
+## 132. Software factory build plan (`ninebrains/next-steps-gv5ga`)
+
+Docs only. Adds the multi-lane plan under `agents/plans/software-factory/` and lists it in the agent
+docs map.
+
+| File | Change | Why |
+|---|---|---|
+| `agents/README.md` | Adds the `software-factory/` plan to the `plans/` list | The docs map must list every plan |
+
+## 133. Software factory H-07: workflow hygiene (`sf/h-07`)
+
+Workflow changes ship as `agents/plans/software-factory/patches/H-07-*.patch` for Lucas to apply
+(agents cannot push workflow files). `tooling/scripts/workflow-hygiene.test.mjs` (new) checks the
+result.
+
+| File | Change | Why |
+|---|---|---|
+| `CONTRIBUTING.md` | "CI and merging" no longer says the repository is private on the free plan | It is public, so a ruleset can require `ci-ok` |
+| `.github/workflows/build-matrix.yml` (patch) | `actions/checkout` pinned to a SHA with `persist-credentials: false`; comment | Threat-model G12, G8 |
+| `.github/workflows/code-consistency-check.yml` (patch) | Every action pinned to a SHA; `persist-credentials: false`; comment | G12, G8 |
+| `.github/workflows/workspace-server-package-check.yml` (patch) | Every action pinned to a SHA; `persist-credentials: false`; comment | G12, G8 |
+| `.github/workflows/release.yml` (patch) | `environment: release` on the `build` and `release` jobs, the two that read secrets | G10: a pushed branch's workflow cannot read release secrets once they live in the Environment |

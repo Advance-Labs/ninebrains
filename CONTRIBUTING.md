@@ -177,9 +177,8 @@ on demand:
 PRs and pushes test only the projects Nx reports as affected. The weekly and manual runs test
 everything.
 
-**Merging.** This private repository is on GitHub's free plan, which has no branch protection, so the
-merge rules live in `pnpm run merge <pr>` (`tooling/scripts/merge-pr.mjs`). Maintainers merge only
-through it. It refuses:
+**Merging.** The merge rules live in `pnpm run merge <pr>` (`tooling/scripts/merge-pr.mjs`).
+Maintainers merge only through it. It refuses:
 - a draft, or a PR whose title is not a Conventional Commit;
 - a head commit without a green `ci-ok`;
 - a branch that is behind its base. Update it with `gh pr update-branch <pr> --rebase` and wait for
@@ -190,8 +189,10 @@ through it. It refuses:
 Then it prints the file list, squash-merges pinned to the head commit it checked, deletes the branch
 and watches CI on the base. `pnpm run merge <pr> --dry-run` runs the checks without merging.
 
-Once the repository is public or on GitHub Team, add a ruleset for `main` and `release/**`:
-- require the `ci-ok` status check, with GitHub Actions as its source;
+The repository is public, so GitHub can also enforce rules itself. A ruleset for `main` and
+`release/**` should:
+- require the `ci-ok` status check, with GitHub Actions as its source (`ci.yml` also runs on
+  `merge_group`, so a merge queue can require it);
 - require branches to be up to date before merging;
 - block force pushes and deletions;
 - allow squash merges only.
