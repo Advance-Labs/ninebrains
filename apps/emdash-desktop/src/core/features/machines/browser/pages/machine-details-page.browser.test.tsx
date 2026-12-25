@@ -20,6 +20,9 @@ const machineStore = vi.hoisted(() => ({
   deleteConnection: vi.fn(),
 }));
 
+// Ninebrains: on here, to cover the Devices tab; factory-dark.test.ts pins the flag off.
+vi.mock('@core/primitives/app-identity/api/fork-flags', () => ({ FACTORY_ENABLED: true }));
+
 vi.mock('@emdash/ui/react/components', () => ({
   MachineStatus: () => <span data-machine-status />,
   McpIcon: () => <span data-mcp-icon />,
@@ -177,7 +180,8 @@ describe('MachineDetailsPage', () => {
     const workspaces = tabs.find((tab) => tab.getAttribute('aria-label') === 'Workspaces');
     const panel = host.querySelector<HTMLElement>('[role="tabpanel"]');
 
-    expect(tabs).toHaveLength(6);
+    expect(tabs).toHaveLength(7);
+    expect(tabs.at(-1)?.getAttribute('aria-label')).toBe('Devices');
     expect(system?.getAttribute('aria-selected')).toBe('true');
     expect(panel?.getAttribute('aria-labelledby')).toBe('machine-details-panel-tab-system');
     expect(panel?.textContent).toContain('System panel');

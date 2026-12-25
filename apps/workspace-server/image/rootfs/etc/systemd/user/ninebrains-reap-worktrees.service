@@ -1,0 +1,7 @@
+[Unit]
+Description=Remove worktrees whose branch was merged or deleted upstream
+ConditionUser=dev
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/ninebrains/reap-worktrees.sh

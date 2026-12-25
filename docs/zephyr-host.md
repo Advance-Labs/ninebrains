@@ -32,7 +32,7 @@ Run as your normal user, not with `sudo`. The script asks for your password when
 
 ```bash
 cd ~/ninebrains-src/apps/workspace-server
-sh host-setup/setup-wsl.sh --version <version>
+sh host-setup/setup-linux.sh --version <version>
 ```
 
 **From a local archive**, for when nothing is published yet. Build it in WSL:
@@ -44,7 +44,7 @@ cd ~/ninebrains-src
 pnpm install --frozen-lockfile --ignore-scripts
 cd apps/workspace-server
 pnpm run package --target linux-x64 --version 0.1.6-local.1 --native --verify
-sh host-setup/setup-wsl.sh \
+sh host-setup/setup-linux.sh \
   --tarball dist-artifacts/emdash-workspace-server-0.1.6-local.1-linux-x64.tar.gz
 ```
 
@@ -127,12 +127,12 @@ wait two minutes, and connect from another computer.
 
 ## Update or remove
 
-Update: run `setup-wsl.sh` with the new version. Agents in tmux keep running; a chat session loses
+Update: run `setup-linux.sh` with the new version. Agents in tmux keep running; a chat session loses
 the reply in progress.
 
 ### Go back to an earlier server
 
-Do not use `setup-wsl.sh` for this. It ends with `service install`, which servers from before the
+Do not use `setup-linux.sh` for this. It ends with `service install`, which servers from before the
 service do not have. The service itself starts whatever `current` points to, so switch that and
 restart.
 
