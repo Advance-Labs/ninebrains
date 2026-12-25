@@ -8,6 +8,7 @@ import { err, ok } from '@emdash/shared';
 import type { Brain, Identity } from '@ninebrains/brain-core';
 import { MIN_FREE_DISK_GB } from '@core/features/brain/api/factory-budgets';
 import type { JobWorktreeProvisioner } from '@core/features/landing/api';
+import { factoryTaskId as taskIdOf } from '../api/factory-task';
 import type { LaneProjectsPort, LaneTasksPort } from './lane-ports';
 
 const APP: Identity = { role: 'brain', brainId: 'app' };
@@ -31,7 +32,6 @@ export interface JobWorktrees extends JobWorktreeProvisioner {
 export function createJobWorktrees(deps: JobWorktreesDeps): JobWorktrees {
   const { brain, tasks } = deps;
   const paths = new Map<string, string>();
-  const taskIdOf = (jobId: string) => `factory-${jobId}`;
   // Throws for a Task that does not exist yet.
   const open = async (taskId: string) => {
     try {

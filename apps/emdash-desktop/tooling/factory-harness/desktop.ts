@@ -4,9 +4,8 @@
  * the status bridge and service, the app database, the notification service and E-05's local
  * signals. The renderer is `buildMissionRows` over a mirror of the conversation events.
  *
- * `rows()` reads the renderer's own `localSignals` maps, as the app does. Nothing in the product
- * fills them from `escalationsContract.localSignals` yet, so E-05's signals reach `localTasks()`
- * but no row. Once V-01 or E-05 adds that subscription, drive it here over the wire contract.
+ * `rows()` maps E-05's live model as the app does. The app's subscription to it over the wire has
+ * its own test: `mission-control/browser/use-mission-rows.browser.test.tsx`.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -31,10 +30,10 @@ import Database from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { vi } from 'vitest';
-import { localSignals } from '@core/features/mission-control/browser/local-signals';
 import {
   buildMissionRows,
   groupRows,
+  signalMaps,
   type MissionConversation,
   type MissionJob,
   type MissionRow,
@@ -215,8 +214,7 @@ export async function startDesktop(options: { missionControl?: boolean } = {}) {
           conversations: [data],
         })),
         jobs,
-        stalls: new Map(localSignals.stalls),
-        escalations: new Map(localSignals.escalations),
+        ...signalMaps(signals ? peek(signals.tasks) : {}),
         loaded: true,
       },
       memory,

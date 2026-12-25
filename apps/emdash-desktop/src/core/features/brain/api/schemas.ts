@@ -60,8 +60,12 @@ export const brainJobViewSchema = z.object({
   updatedAt: z.number(),
   /** A `proposed` job from an untrusted source: waiting for the user's Start, not on a dependency. */
   proposed: z.boolean(),
+  /** The factory job's own Task, not its lane's. Null for the user's own jobs. */
+  taskId: z.string().nullable(),
   /** Factory jobs only. */
-  landing: jobLandingSchema.pick({ state: true, ci: true, tier: true, reason: true }).nullable(),
+  landing: jobLandingSchema
+    .pick({ state: true, ci: true, tier: true, reason: true, repo: true, prNumber: true })
+    .nullable(),
 });
 export type BrainJobView = z.infer<typeof brainJobViewSchema>;
 

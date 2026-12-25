@@ -8,6 +8,8 @@ import {
   type FleetInput,
   type FleetSignals,
 } from '@emdash/core/runtimes/factory/api';
+import type { BrainJobView } from '@core/features/brain/api';
+import { localFleetInput, type LocalSignals } from '@core/features/escalations/api/schemas';
 import { computeCheckRunsSummary, type CheckRun } from '@core/features/github/api/browser/checks';
 import type { AgentStatus } from '@core/primitives/agents/api';
 
@@ -37,8 +39,38 @@ export type MissionJob = {
   /** Null for a job that no lane (and so no task) holds. */
   taskId: string | null;
   proposed: boolean;
-  landing: (NonNullable<FleetSignals['landing']> & { tier: string; reason: string | null }) | null;
+  landing:
+    | (NonNullable<FleetSignals['landing']> & {
+        tier: string;
+        reason: string | null;
+        repo?: string;
+        prNumber?: number | null;
+      })
+    | null;
 };
+
+/** A factory job works in its own Task; the user's own job in the task of the lane that holds it. */
+export function toMissionJobs(
+  jobs: readonly BrainJobView[],
+  taskByLane: ReadonlyMap<string, string>
+): MissionJob[] {
+  return jobs.map((job) => ({
+    ...job,
+    taskId: job.taskId ?? ((job.laneId && taskByLane.get(job.laneId)) || null),
+  }));
+}
+
+/** E-05's live model as the deriver's per-row inputs. A task's row id is its task id. */
+export function signalMaps(signals: LocalSignals): Pick<MissionInput, 'stalls' | 'escalations'> {
+  const stalls = new Map<string, 'first' | 'second'>();
+  const escalations = new Map<string, FleetInput['escalations']>();
+  for (const [taskId, signal] of Object.entries(signals)) {
+    const input = localFleetInput(signal);
+    if (input.stall) stalls.set(taskId, input.stall);
+    escalations.set(taskId, input.escalations);
+  }
+  return { stalls, escalations };
+}
 
 export type MissionInput = {
   tasks: MissionTask[];
@@ -47,7 +79,7 @@ export type MissionInput = {
   stalls: ReadonlyMap<string, 'first' | 'second'>;
   /** Row id → pending ACP permissions (stages A and B). */
   escalations: ReadonlyMap<string, FleetInput['escalations']>;
-  /** False while jobs or lanes are still loading: `memory` is then neither read nor written. */
+  /** False while jobs, lanes or signals are still loading: `memory` is then neither read nor written. */
   loaded: boolean;
 };
 
@@ -66,6 +98,8 @@ export type MissionRow = {
   tier: string | null;
   stall: 'first' | 'second' | null;
   ci: NonNullable<FleetSignals['landing']>['ci'] | null;
+  /** The factory job's pull request, from its landing. */
+  pr: { number: number; url: string } | null;
 };
 
 /** What each row's last derivation said, for `previousGroup` and time in state. */
@@ -145,6 +179,7 @@ function toRow(
   // A row with nothing loaded yet (conversations arrive late) has not entered a group.
   if (conversation || job || previous) memory.set(base.id, { group: derived.group, since });
 
+  const { repo, prNumber } = job?.landing ?? {};
   return {
     ...base,
     ...derived,
@@ -155,6 +190,10 @@ function toRow(
     stall,
     tier: job?.landing?.tier ?? null,
     ci: job?.landing?.ci ?? null,
+    pr:
+      repo && prNumber != null
+        ? { number: prNumber, url: `https://github.com/${repo}/pull/${prNumber}` }
+        : null,
   };
 }
 
