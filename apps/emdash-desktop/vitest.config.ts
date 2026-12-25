@@ -82,6 +82,21 @@ export default defineConfig({
         },
       },
       {
+        // Ninebrains: software-factory end-to-end scenarios (tooling/factory-harness).
+        extends: true,
+        resolve: { alias: systemNodeAlias },
+        test: {
+          name: 'factory',
+          environment: 'node',
+          setupFiles: [
+            resolve(__dirname, 'tooling/vitest/setup-app-config.ts'),
+            resolve(__dirname, 'tooling/factory-harness/setup.ts'),
+          ],
+          include: ['tooling/factory-harness/**/*.test.ts'],
+          testTimeout: 30_000,
+        },
+      },
+      {
         // Main-process integration tests that need a real SQLite connection.
         // Uses systemNodeAlias so native dependencies resolve to their system-Node
         // test implementations without requiring an installed Electron runtime.
