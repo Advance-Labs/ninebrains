@@ -3,7 +3,7 @@
  * `FACTORY_ENABLED`; with it off, nothing here runs. These are env and config limits on a
  * cooperating CLI. The boundary against a hostile one is the sandbox and U-1.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { resolveLaneGitPaths } from './lane-git-paths';
@@ -58,14 +58,27 @@ export const devSshKeyPath = (): string =>
 export const devGitSshCommand = (key: string): string =>
   `ssh -i '${key.replaceAll("'", `'\\''`)}' -o IdentitiesOnly=yes`;
 
-const NINEBRAINS_REMOTE = /github\.com[:/]+advance-labs\/ninebrains(\.git)?\/?\s*$/im;
+/**
+ * Any host counts: an SSH port, `ssh.github.com`, an SSH alias and an `insteadOf` prefix all reach
+ * the same repo.
+ */
+const NINEBRAINS_REMOTE = /[:/]advance-labs\/+ninebrains(\.git)?\/*\s*$/im;
 
-/** Whether a local worktree belongs to the ninebrains repo. Unreadable counts as yes. */
+/** Whether a local worktree belongs to the ninebrains repo. Missing or unreadable counts as yes. */
 export function isNinebrainsRepo(worktree: string): boolean {
   try {
     const git = resolveLaneGitPaths(worktree);
-    if (!git) return false;
+    if (!git) return !existsSync(worktree);
     return NINEBRAINS_REMOTE.test(readFileSync(join(git.commonDir, 'config'), 'utf8'));
+  } catch {
+    return true;
+  }
+}
+
+/** The same for a project on another host, from its remote URLs. Unreadable counts as yes. */
+export async function isNinebrainsProject(remoteUrls: () => Promise<string[]>): Promise<boolean> {
+  try {
+    return (await remoteUrls()).some((url) => NINEBRAINS_REMOTE.test(url));
   } catch {
     return true;
   }
