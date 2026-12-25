@@ -21,7 +21,7 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
 | Highest SEC number                                                                                                                                       | `683fba892` | SEC-47. This plan starts at SEC-48                         |
 | Last `UPSTREAM-PATCHES.md` section                                                                                                                       | `683fba892` | §122                                                       |
 | F15, stage A part (rows re-derived on a host clock turn `no_signal` after 60 s; no stall), local gated run                                               | `0af34ec66` | Passed                                                     |
-| F10, stage A, local gated run: **not passed**                                                                                                            | `0af34ec66` | 2 scenarios are expected failures (see Known limits)       |
+| F10, stage A, local gated run: **not passed**                                                                                                            | `0af34ec66` | 1 scenario is an expected failure (see Known limits)       |
 | F1, stage B, offline rows (harness `f1`, `f1-credentials`, `release-guard`, `presence`); live rows open (Not checked) | `9bd59222b` | Passed |
 | F3, stage B: real git diffs read and tiered as K-03 does | `9bd59222b` | Passed |
 | F5, stage B: intake to one PR marked ready, others only proposals | `9bd59222b` | Passed |
@@ -121,9 +121,7 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
   were compromised; a bot edit only demotes a trusted job (SEC-54).
 - F10: an `elicitation_dialog` shows as "your turn" in Ready for review and notifies nobody.
   `parseClaudeNotification` ignores `notification_type`. Follow-up job for the provider owner.
-- F10: a stall or a pending ACP permission from E-05 reaches no Mission Control row. Nothing
-  subscribes to `escalationsContract.localSignals` or writes the renderer's `localSignals` maps.
-  Follow-up job for V-01 or E-05. R-A must not treat I-A as done until both are fixed.
+  R-A must not treat I-A as done until it is fixed.
 - With `FACTORY_ENABLED` on, Chat UI (ACP) sessions are refused in every project, existing ones too:
   no credential, token or MCP limit reaches that runtime.
 - With `FACTORY_ENABLED` on, agent sessions see `gh` as logged out unless their env already holds a

@@ -87,6 +87,27 @@ describe('LocalSignalsService', () => {
     });
   });
 
+  it('names the stalled conversations of a task, not its healthy ones', async () => {
+    const { state, service, runUntil } = setup();
+    state.rows = [row('working', 'healthy'), row('working', 'late'), row('working', 'stalled')];
+    // `healthy` is not watched; `late` starts 15 minutes after `stalled`.
+    state.sessions = [{ conversationId: 'stalled' }];
+    await service.tick();
+    await runUntil(15 * MIN);
+    state.sessions = [{ conversationId: 'late' }, { conversationId: 'stalled' }];
+    expect(peek(service.tasks)['t1']).toMatchObject({
+      stall: 'first',
+      stalledConversationIds: ['stalled'],
+    });
+
+    // `late` is only in its first window, so the row's second-window stall is not its.
+    await runUntil(31 * MIN);
+    expect(peek(service.tasks)['t1']).toMatchObject({
+      stall: 'second',
+      stalledConversationIds: ['stalled'],
+    });
+  });
+
   it('does not watch a session that is not local', async () => {
     const { state, service, runUntil } = setup();
     state.rows = [row('working')];
