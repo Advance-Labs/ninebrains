@@ -148,12 +148,17 @@ export async function createGateFixture(options: GateFixtureOptions = {}) {
   const runner = makeRunner();
 
   /** Creates a job and drives it to `verifying` through the lane. */
-  function createJob(gateSpec: GateSpec | null = null, title = 'Build the landing page'): Job {
+  function createJob(
+    gateSpec: GateSpec | null = null,
+    title = 'Build the landing page',
+    factory: Pick<Job, 'repo' | 'source'> = {}
+  ): Job {
     const job = brain.createJob(BRAIN, {
       projectId: PROJECT,
       title,
       body: 'Make it responsive.',
       gateSpec,
+      ...factory,
     });
     brain.claimJob(LANE, job.id, { start: true });
     brain.completeJob(LANE, job.id, { summary: 'done', artifacts: ['proof.png'] });

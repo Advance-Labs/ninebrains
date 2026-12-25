@@ -113,11 +113,13 @@ export function createDesktopWireOptions(
     hostIsReachable: services.hostIsReachable,
     issueProviders: services.issueProviders,
     lanes: services.ninebrains.lanes,
+    localSignals: services.localSignals,
     brain: services.ninebrains.brain,
     packs: services.ninebrains.packs,
     planner: services.ninebrains.planner,
     gates: services.ninebrains.gates,
     routing: services.ninebrains.routing,
+    landing: services.ninebrains.landing,
     legacyPortOperations,
     logger: log,
     loggingOperations: {

@@ -100,6 +100,7 @@ import type { TaskProviderOpts } from '@core/features/workspaces/api/node/worksp
 import { createWorkspaceDeletionSweepKind } from '@core/features/workspaces/node/sweep/workspace-deletion-sweep';
 import { WorkspaceRegistryBackfillService } from '@core/features/workspaces/node/sync/workspace-registry-backfill';
 import { WorkspaceRegistrySyncService } from '@core/features/workspaces/node/sync/workspace-registry-sync-service';
+import { MISSION_CONTROL_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import { readGitHubOAuthClientId } from '@core/primitives/app-identity/api/github-oauth-app';
 import { startPeriodicSweep } from '@core/primitives/periodic-sweep/node/periodic-sweep';
 import { DEFAULT_AGENT_GIT_CREDENTIALS } from '@core/primitives/project-settings/api';
@@ -157,6 +158,7 @@ import { telemetryService } from '@main/lib/telemetry';
 import { appScope } from '../../core/app-scope';
 import { step } from '../../core/phase';
 import { setCoreServiceInstances } from '../../core/service-instances';
+import { createLocalSignals } from '../ninebrains/create-local-signals';
 import {
   createNinebrainsServices,
   type NinebrainsLaunchInput,
@@ -203,6 +205,8 @@ export type ServicesBundle = {
   readonly workspacePlacement: WorkspacePlacementResolver;
   readonly conversationSync: ConversationSyncService;
   readonly reconcileSweep: ReconcileSweepService;
+  /** Ninebrains E-05. Absent with Mission Control off. */
+  readonly localSignals: ReturnType<typeof createLocalSignals> | undefined;
 };
 
 export async function bootServices(
@@ -310,6 +314,15 @@ export async function bootServices(
     // this phase; sessions only call this after boot completes.
     resolveSessionGitCredentials: (params: { projectId: string; host: HostRef }) =>
       gitCredentials.resolveSessionSpec(params),
+    // Ninebrains: H-05. Throws when the project's host cannot answer.
+    getProjectRemoteUrls: async (projectId: string) => {
+      const attached = projectManager.requireAttached(projectId);
+      if (!attached.success) throw new Error(`Project ${projectId} is not attached`);
+      const { git, repository, hasRepository } = attached.data;
+      if (!hasRepository) return [];
+      const { data } = await git.repository.model.state(repository, 'remotes').snapshot();
+      return data.remotes.map((remote) => remote.url);
+    },
     // Late-bound: Ninebrains lanes and Brain sessions are constructed after the task service.
     resolveLaneLaunch: (conversationId: string, upstream: NinebrainsLaunchInput) =>
       ninebrains.resolveLaneLaunch(conversationId, upstream),
@@ -456,6 +469,17 @@ export async function bootServices(
     previewServers: previewServerAccess,
     // Built further down; the gates only publish once a job blocks, after boot.
     notifications: () => notificationService,
+    pullRequests: clients.pullRequests,
+    // K-02: the account the project is pinned to, resolved by the services built further down.
+    builderToken: async (projectId) => {
+      const account = (await resolveProjectGitHubAccount(hostCatalog.currentProjectId(projectId)))
+        .value;
+      if (account?.host !== 'github.com') return null;
+      const token = await githubApiAuthService.getToken(account.host, {
+        accountId: account.accountId,
+      });
+      return token.success ? token.data : null;
+    },
     conversations: {
       create: (params) =>
         createConversation(params, {
@@ -925,7 +949,17 @@ export async function bootServices(
     },
   });
   registerProviderTokenHandlers();
+  // Ninebrains: E-05 local signals, dark until Mission Control ships.
+  const localSignals = MISSION_CONTROL_ENABLED
+    ? createLocalSignals({
+        db,
+        scope: appScope,
+        ninebrains,
+        publish: (notification) => void notificationService.publish(notification),
+      })
+    : undefined;
   return {
+    localSignals,
     account: accountService,
     automations: automationsService,
     github: githubServices,

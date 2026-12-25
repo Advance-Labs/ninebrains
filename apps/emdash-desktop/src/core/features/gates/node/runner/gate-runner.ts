@@ -18,6 +18,7 @@
 import { realpath } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, sep } from 'node:path';
 import {
+  rigorToGates,
   decideSelfHeal,
   runGates,
   SCREENSHOT_PRECONDITION_METRIC,
@@ -37,6 +38,7 @@ import {
   type Identity,
   type Job,
 } from '@ninebrains/brain-core';
+import { watchSleep } from '@core/features/brain/api/sleep-watch';
 import { createRedactor, type Redactor } from '@core/features/exec-runs/api/node/redact';
 import type { AttemptVerdict } from '../../api/verification';
 import {
@@ -55,6 +57,8 @@ import {
   type BuiltInGates,
 } from './gate-registry';
 import type {
+  FactoryGateRun,
+  FactoryGates,
   GateLaneResolver,
   GateLaneTarget,
   GateRunnerCapabilities,
@@ -74,6 +78,8 @@ export interface GateRunnerDeps {
   rigor: Pick<RigorResolver, 'resolveGateFloor' | 'projectPrefs'>;
   capabilities: GateRunnerCapabilities;
   screenshots?: ScreenshotHost;
+  /** Software factory K-02: wired only with `FACTORY_ENABLED`. */
+  factory?: FactoryGates;
   /** Gates from packs (`packs.createGates()`). */
   extraGates?: () => Gate[];
   /** Test seam. Defaults to the gates-core built-ins. */
@@ -112,9 +118,24 @@ function setupFailure(error: unknown): Gate {
   };
 }
 
+/** K-02: gates on an unchanged base would pass work nobody can push. The worker can retry. */
+const NOTHING_COMMITTED: Gate = {
+  id: 'commit',
+  title: 'Committed work',
+  appliesTo: () => true,
+  run: async () => ({
+    pass: false,
+    evidence: [],
+    feedback:
+      'Nothing was committed: HEAD has the same files as the base branch. Commit all your work ' +
+      'with git, then call complete_job.',
+  }),
+};
+
 /** SEC-22: worker artifacts are left out on purpose; gates produce their own evidence. */
 function toGateJob(job: Job, attempt: number): GateJob {
-  const baseRef = job.gateSpec?.baseRef;
+  // A factory job's base is main's to compute (K-02), never its creator's to pick.
+  const baseRef = job.source ? undefined : job.gateSpec?.baseRef;
   return {
     id: job.id,
     title: job.title,
@@ -135,6 +156,8 @@ async function assertOutsideWorktree(root: string, worktreePath: string): Promis
     throw new Error('the evidence root is inside the lane worktree (SEC-24)');
   }
 }
+
+const FACTORY_RIGOR = { testing: 7, security: 6 };
 
 export class GateRunnerService {
   private readonly inflight = new Map<string, Promise<GateRunOutcome>>();
@@ -213,12 +236,70 @@ export class GateRunnerService {
   private async execute(job: Job, attempt: number, signal: AbortSignal): Promise<GateRunOutcome> {
     const stored = await readVerdict(this.deps.evidenceRoot, job.id, attempt);
     // Replay only a verdict from this same stay in `verifying`; a requeued job starts over.
-    if (stored && stored.jobUpdatedAt === job.updatedAt) return this.apply(job, stored, true);
+    if (stored && stored.jobUpdatedAt === job.updatedAt) {
+      return this.finish(job, stored, true, signal);
+    }
 
-    const { verdict, evidence } = await this.runAttempt(job, attempt, signal);
+    let run: Awaited<ReturnType<GateRunnerService['runAttempt']>>;
+    let slept: boolean;
+    do {
+      const stopWatching = watchSleep();
+      try {
+        run = await this.runAttempt(job, attempt, signal);
+      } finally {
+        slept = stopWatching();
+      }
+      // K-01: a factory job's gates that failed across a sleep are run again, not counted.
+    } while (slept && job.source && run.verdict.decision !== 'pass' && !signal.aborted);
+    const { verdict, evidence } = run;
     if (signal.aborted) return { ...this.outcomeOf(verdict, false), applied: false };
     if (evidence) await writeVerdict(evidence.dir, verdict);
-    return this.apply(job, verdict, false, evidence?.dir);
+    return this.finish(job, verdict, false, signal, evidence?.dir);
+  }
+
+  /** K-02: a factory job's verified change is pushed before its pass is recorded. */
+  private async finish(
+    job: Job,
+    verdict: AttemptVerdict,
+    replayed: boolean,
+    signal: AbortSignal,
+    dir?: string
+  ): Promise<GateRunOutcome> {
+    const factory = this.deps.factory;
+    if (!factory || !job.landing || verdict.decision !== 'pass') {
+      return this.apply(job, verdict, replayed, dir);
+    }
+    const stillCurrent = () => {
+      if (signal.aborted) return false;
+      const current = this.deps.brain.getJob(this.identity, job.id);
+      return current.state === 'verifying' && current.attempts + 1 === verdict.attempt;
+    };
+    const notApplied = { ...this.outcomeOf(verdict, replayed), applied: false };
+    if (!stillCurrent()) return notApplied;
+    try {
+      const { headSha, baseSha, status, gates } = verdict;
+      if (!headSha || !baseSha)
+        throw new Error('The verdict does not say which commit it checked.');
+      const lane = await this.laneFor(job);
+      await factory.land({
+        job,
+        worktreePath: lane.worktreePath,
+        verdict: { headSha, baseSha, status, gates },
+        stillCurrent,
+      });
+    } catch (error) {
+      this.report(`gates: landing of ${job.id} failed`, error);
+      if (!stillCurrent()) return notApplied;
+      const message = error instanceof Error ? error.message : String(error);
+      this.deps.brain.blockJob(
+        this.identity,
+        job.id,
+        this.redact(message).slice(0, LIMITS.reasonChars)
+      );
+      return { ...this.outcomeOf(verdict, replayed), applied: true };
+    }
+    // `land` wrote the landing, so re-read the job before recording the pass.
+    return this.apply(this.deps.brain.getJob(this.identity, job.id), verdict, replayed, dir);
   }
 
   private async runAttempt(
@@ -232,11 +313,14 @@ export class GateRunnerService {
       job.hints.kind ?? 'work',
       job.gateSpec
     );
-    const gateIds = effectiveGateIds(floor, job.gateSpec);
+    // K-01: a factory job (one with a source) never verifies below testing 7 / security 6.
+    const factory = job.source ? rigorToGates(FACTORY_RIGOR, gateJob.kind) : [];
+    const gateIds = effectiveGateIds([...new Set([...floor, ...factory])], job.gateSpec);
     const options = { timeoutMs: this.deps.gateTimeoutMs, concurrency: this.deps.concurrency };
     let evidence: EvidenceStore | undefined;
     let report: GateRunReport;
     let setupFailed = false;
+    let factoryRun: FactoryGateRun | undefined;
     try {
       evidence = await openAttemptEvidence({
         root: this.deps.evidenceRoot,
@@ -245,13 +329,21 @@ export class GateRunnerService {
         redact: this.redact,
       });
       const { testCommand } = this.deps.rigor.projectPrefs(job.projectId);
-      const gates = resolveGates({
+      let gates = resolveGates({
         ids: gateIds,
         builtIns: this.builtIns({ testCommand }),
         extra: this.deps.extraGates?.() ?? [],
         onError: (message) => this.report(message, undefined),
       });
-      const lane = gates.length > 0 ? await this.laneFor(job) : undefined;
+      const factoryGates = job.landing ? this.deps.factory : undefined;
+      let lane = gates.length > 0 || factoryGates ? await this.laneFor(job) : undefined;
+      if (factoryGates && lane) {
+        factoryRun = await factoryGates.prepare(job, lane.worktreePath, signal);
+        gateJob.baseRef = factoryRun.baseSha;
+        lane = { ...lane, worktreePath: factoryRun.worktreePath };
+        if (factoryRun.nothingCommitted) gates = [NOTHING_COMMITTED];
+      }
+      const capabilities = lane ? this.capabilitiesFor(lane) : this.unboundCapabilities();
       report = await runGates(
         gateJob,
         gates,
@@ -260,7 +352,9 @@ export class GateRunnerService {
           previewUrl: lane?.previewUrl,
           evidence,
           signal,
-          capabilities: lane ? this.capabilitiesFor(lane) : this.unboundCapabilities(),
+          capabilities: factoryRun
+            ? { ...capabilities, prepareReviewCheckout: factoryRun.prepareReviewCheckout }
+            : capabilities,
         },
         options
       );
@@ -277,6 +371,10 @@ export class GateRunnerService {
         },
         options
       );
+    } finally {
+      await factoryRun
+        ?.dispose()
+        .catch((error: unknown) => this.report('gates: checkout cleanup failed', error));
     }
 
     // Setup problems (no test command, sandbox refused, lane gone, DevTools open on the lane
@@ -321,6 +419,7 @@ export class GateRunnerService {
         evidence: r.evidence.map((e) => ({ kind: e.kind, label: e.label, file: basename(e.path) })),
       })),
       skipped: report.skipped,
+      ...(factoryRun && { headSha: factoryRun.headSha, baseSha: factoryRun.baseSha }),
       at: (this.deps.now ?? Date.now)(),
     };
     return { verdict, evidence };
@@ -396,17 +495,19 @@ export class GateRunnerService {
         );
         return { ...outcome, applied: true };
       }
+      const shas = { headSha: verdict.headSha, baseSha: verdict.baseSha };
       this.deps.brain.recordGateResult(
         this.identity,
         job.id,
         verdict.decision === 'pass'
-          ? { pass: true, status: verdict.status, attempt: verdict.attempt, evidencePath }
+          ? { pass: true, status: verdict.status, attempt: verdict.attempt, evidencePath, ...shas }
           : {
               pass: false,
               status: 'failed',
               attempt: verdict.attempt,
               feedback: verdict.feedback,
               evidencePath,
+              ...shas,
             }
       );
       return { ...outcome, applied: true };
