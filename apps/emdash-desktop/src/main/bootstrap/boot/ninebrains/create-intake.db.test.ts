@@ -27,7 +27,8 @@ it('does not sync while the stored factory Pause is on, also right after a resta
   const scope = createScope({ label: 'test' });
   cleanup.push(() => scope.dispose());
 
-  const stored = { paused: true };
+  const stored = { paused: true, at: 1, reason: null, source: 'user' as const };
+  const startFactory = vi.fn();
   // Reached by every sync that is not paused, before any GitHub request.
   const resolveProjectRepositoryUrls = vi.fn(async () => []);
   const intake = createIntake({
@@ -38,12 +39,14 @@ it('does not sync while the stored factory Pause is on, also right after a resta
         brain: new Brain({ store: new InMemoryBrainStore() }),
         dispatcher: { state: { paused: false, stopLatched: false } },
       } as unknown as Parameters<typeof createIntake>[0]['ninebrains']['brain'],
-      factoryGate: { paused: async () => stored.paused },
+      factoryGate: { load: async () => stored },
+      startFactory,
     },
     github: { listAccounts: async () => [], getToken: vi.fn() },
     resolveProjectRepositoryUrls,
   });
 
+  expect(startFactory).toHaveBeenCalledWith(intake);
   await intake.sync();
   expect(resolveProjectRepositoryUrls).not.toHaveBeenCalled();
 

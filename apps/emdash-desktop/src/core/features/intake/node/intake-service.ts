@@ -32,7 +32,8 @@ export type IntakeDependencies = {
   identity: Identity;
   /** `FACTORY_ENABLED`. */
   enabled: boolean;
-  paused(): Promise<boolean>;
+  /** `paused`: the factory's Pause, the dispatcher's or STOP. `at`: when the factory's last changed. */
+  pause(): Promise<{ paused: boolean; at: number | null }>;
   /** Not reachable through the app-settings wire: only `saveSettings` writes it (R5-4). */
   settings: {
     get(): Promise<FactoryIntakeSettings>;
@@ -53,6 +54,8 @@ const isUnstarted = (job: Job) =>
 
 export class IntakeService {
   private syncing: Promise<void> | undefined;
+  /** Repository → `at` of the Pause record its last good pass began under. */
+  private readonly current = new Map<string, number | null>();
 
   constructor(private readonly deps: IntakeDependencies) {}
 
@@ -69,6 +72,22 @@ export class IntakeService {
     if (!this.deps.enabled) return Promise.resolve();
     this.syncing ??= this.syncAll().finally(() => (this.syncing = undefined));
     return this.syncing;
+  }
+
+  /** A pass that begins now: one already running may have begun before the Resume. */
+  async syncAfterResume(): Promise<void> {
+    await this.syncing;
+    await this.sync();
+  }
+
+  /**
+   * Whether the job's issue was read since the Pause record of `pausedAt` was written and since the
+   * app started. Until then a closed, unlabeled or edited issue may still look approved.
+   */
+  isCurrent(job: Pick<Job, 'source'>, pausedAt: number | null): boolean {
+    if (job.source?.kind !== 'github-issue') return true;
+    const [repo = ''] = job.source.externalId.split('#');
+    return this.current.has(repo) && this.current.get(repo) === pausedAt;
   }
 
   async settings(): Promise<Result<FactoryIntakeSettings, IntakeError>> {
@@ -134,24 +153,31 @@ export class IntakeService {
   }
 
   private async syncAll(): Promise<void> {
-    if (await this.deps.paused()) return;
+    const { paused, at } = await this.deps.pause();
+    if (paused) {
+      // From here on nothing is seen, whichever of the Pauses it is.
+      this.current.clear();
+      return;
+    }
     const { repos, githubMaintainers } = await this.deps.settings.get();
     for (const configured of repos) {
       const repo = configured.toLowerCase();
       try {
-        await this.syncRepo(repo, githubMaintainers[configured] ?? []);
+        const read = await this.syncRepo(repo, githubMaintainers[configured] ?? []);
+        if (read) this.current.set(repo, at);
       } catch (error) {
         this.deps.log.warn('factory intake sync failed', { repo, error: String(error) });
       }
     }
   }
 
-  private async syncRepo(repo: string, maintainers: string[]): Promise<void> {
+  /** False when the repository was not read. */
+  private async syncRepo(repo: string, maintainers: string[]): Promise<boolean> {
     const { brain, identity, github } = this.deps;
     const project = await this.deps.projectForRepo(repo);
     if (!project) {
       this.deps.log.warn('factory intake: no open project for this repository', { repo });
-      return;
+      return false;
     }
     const { id: projectId } = project;
     const listed = unwrap(await github.listByLabel(repo, TRUST_LABEL));
@@ -200,6 +226,7 @@ export class IntakeService {
       if (source?.kind !== 'github-issue' || !source.externalId.startsWith(`${repo}#`)) continue;
       if (!open.has(source.externalId) && isUnstarted(job)) brain.archiveJob(identity, job.id);
     }
+    return true;
   }
 
   private apply(
