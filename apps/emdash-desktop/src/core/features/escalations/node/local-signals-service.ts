@@ -5,6 +5,8 @@
  */
 import { deriveFleetGroup, type FleetSignals } from '@emdash/core/runtimes/factory/api';
 import { cell, peek } from '@emdash/wire/state';
+import type { Job } from '@ninebrains/brain-core';
+import { factoryTaskId } from '@core/features/lanes/api/factory-task';
 import type { AgentEvent } from '@core/primitives/agents/api';
 import { NEEDS_YOU_NOTIFICATION_KIND } from '@core/services/notifications/api/routing';
 import type { PublishNotification } from '@core/services/notifications/api/schemas';
@@ -25,13 +27,48 @@ export type ConversationRow = {
   status: AgentStatus;
 };
 
-/** A blocked Brain job and the task its lane works in. */
-export type BlockedJob = {
-  taskId: string;
-  projectId: string;
-  conversationId: string;
-  title: string;
-};
+type LaneTask = { taskId: string; projectId: string; conversationId: string };
+
+/** A Brain job that waits for a human. */
+export type BlockedJob = (
+  | LaneTask // The user's own job, in its lane's task.
+  | {
+      /** A factory job: it works in its own Task, which exists once it has a landing. */
+      jobId: string;
+      taskId: string | null;
+      projectId: string;
+      body: string;
+    }
+) & { title: string };
+
+/**
+ * The jobs that wait for a human: blocked ones, and factory jobs that failed or whose landing
+ * needs a human. `laneTask` comes from lane state in main, never from the job record (SEC-18).
+ */
+export function stuckJobs(
+  jobs: readonly Job[],
+  laneTask: (laneId: string) => LaneTask | undefined
+): BlockedJob[] {
+  return jobs.flatMap((job): BlockedJob[] => {
+    const { id: jobId, projectId, title } = job;
+    if (!job.source) {
+      const lane = job.state === 'blocked' && job.laneId ? laneTask(job.laneId) : undefined;
+      if (!lane) return [];
+      const { taskId, conversationId } = lane;
+      return [{ projectId: lane.projectId, taskId, conversationId, title }];
+    }
+    const body =
+      job.landing?.state === 'needs_human'
+        ? 'A pull request needs you'
+        : job.state === 'blocked'
+          ? 'A job is blocked'
+          : job.state === 'failed'
+            ? 'A job failed'
+            : null;
+    const taskId = job.landing ? factoryTaskId(jobId) : null;
+    return body ? [{ jobId, taskId, projectId, title, body }] : [];
+  });
+}
 
 export type LocalSignalsDeps = {
   blockedJobs(): BlockedJob[];
@@ -114,7 +151,14 @@ export class LocalSignalsService {
     );
 
     const signals: LocalSignals = {};
-    type Entry = Omit<BlockedJob, 'title'> & { title: string; body: string };
+    type Entry = {
+      projectId: string;
+      taskId: string | null;
+      conversationId?: string;
+      title: string;
+      body: string;
+    };
+    /** Keyed by task id, or `job:<id>` for a factory job. */
     const needsYou = new Map<string, Entry>();
     for (const row of rows) {
       const pending = permissions.has(row.conversationId);
@@ -167,8 +211,9 @@ export class LocalSignalsService {
         stall: null,
         escalations: [],
       });
-      if (derived?.group !== 'needs_you' || needsYou.has(job.taskId)) continue;
-      needsYou.set(job.taskId, { ...job, body: 'A job is blocked' });
+      const key = 'jobId' in job ? `job:${job.jobId}` : job.taskId;
+      if (derived?.group !== 'needs_you' || needsYou.has(key)) continue;
+      needsYou.set(key, { body: 'A job is blocked', ...job });
     }
 
     if (JSON.stringify(peek(this.tasks)) !== JSON.stringify(signals)) this.tasks.set(signals);
@@ -177,19 +222,23 @@ export class LocalSignalsService {
     const previous = this.needsYou;
     this.needsYou = new Set(needsYou.keys());
     if (!previous) return;
-    for (const [taskId, { projectId, conversationId, title, body }] of needsYou) {
-      if (previous.has(taskId)) continue;
-      if (this.deps.isAppFocused() && this.focusedTaskId === taskId) continue;
-      const target = { projectId, taskId, conversationId };
+    for (const [key, { projectId, taskId, conversationId, title, body }] of needsYou) {
+      if (previous.has(key)) continue;
+      if (taskId && this.deps.isAppFocused() && this.focusedTaskId === taskId) continue;
       this.deps.publish({
         kind: NEEDS_YOU_NOTIFICATION_KIND,
-        groupKey: `needs-you:${taskId}`,
-        dedupeKey: `needs-you:${taskId}:${now}`,
+        groupKey: `needs-you:${key}`,
+        dedupeKey: `needs-you:${key}:${now}`,
         title,
         body,
         sound: 'needs_attention',
-        target: { kind: 'task', ...target },
-        source: { kind: 'conversation', ...target },
+        target: taskId
+          ? { kind: 'task', projectId, taskId, ...(conversationId ? { conversationId } : {}) }
+          : { kind: 'none' },
+        source:
+          taskId && conversationId
+            ? { kind: 'conversation', projectId, taskId, conversationId }
+            : { kind: 'app' },
       });
     }
   }
