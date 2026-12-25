@@ -70,6 +70,33 @@ describe('Dispatcher', () => {
     expect(await dispatcher.tick()).toEqual([]);
   });
 
+  it('gives a factory job only to a Claude lane, and leaves it ready without one', async () => {
+    const lanes: DispatchLane[] = [{ ...lane('A'), provider: 'codex' }];
+    const { brain, dispatcher, unattended } = build(
+      lanes,
+      () => 'pasted',
+      () => true
+    );
+    const factory = brain.createJob(APP_IDENTITY, {
+      projectId: 'p1',
+      title: 'factory',
+      source: {
+        kind: 'manual',
+        externalId: 'm1',
+        url: null,
+        trusted: true,
+        trustedLabelAt: 1,
+        trustedContentHash: 'x',
+      },
+    });
+    expect(await dispatcher.tick()).toEqual([]);
+    expect(brain.getJob(APP_IDENTITY, factory.id).state).toBe('ready');
+
+    lanes.push({ ...lane('B'), provider: 'claude' });
+    expect(await dispatcher.tick()).toMatchObject([{ jobId: factory.id, laneId: 'B' }]);
+    expect(unattended.map((u) => u.laneId)).toEqual(['B']);
+  });
+
   it('waits on dependencies', async () => {
     const { dispatcher, job } = setup([lane('A'), lane('B')]);
     const base = job('base');

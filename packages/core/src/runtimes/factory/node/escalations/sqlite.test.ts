@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ManualClock } from '@emdash/shared/testing';
@@ -144,6 +144,34 @@ describe('audit log', () => {
     const [first] = h.auditLines();
     host(h.stateDir, h.clock).escalations.settle(desktop.deviceId, id, 'applied');
     expect(h.auditLines()).toEqual([first, expect.objectContaining({ type: 'settle' })]);
+  });
+
+  it('appends to the configured file, which the host creates, and to nothing else', () => {
+    const stateDir = tempDir();
+    const auditLogPath = join(tempDir(), 'audit.log');
+    const config = { stateDir, auditLogPath };
+    const create = () => createAudit({ clock: new ManualClock(0), config });
+
+    expect(create).toThrow(/ENOENT/);
+    expect(existsSync(auditLogPath)).toBe(false);
+
+    writeFileSync(auditLogPath, 'earlier\n');
+    const audit = create();
+    const entry = {
+      at: 1,
+      type: 'send' as const,
+      deviceId: null,
+      requestId: null,
+      bindingHash: null,
+      detail: 'd',
+    };
+    audit.append(entry);
+    expect(readFileSync(auditLogPath, 'utf8')).toBe(`earlier\n${JSON.stringify(entry)}\n`);
+    expect(existsSync(join(stateDir, 'audit'))).toBe(false);
+
+    rmSync(auditLogPath);
+    expect(() => audit.append(entry)).toThrow(/ENOENT/);
+    expect(existsSync(auditLogPath)).toBe(false);
   });
 });
 
