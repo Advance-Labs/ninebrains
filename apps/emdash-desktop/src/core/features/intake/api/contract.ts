@@ -22,6 +22,12 @@ export const intakeContract = defineContract({
     data: factoryIntakeSettingsSchema,
     error: intakeErrorSchema,
   }),
+  /** A waiting proposal's full body, untrusted, for the user to read before Start. */
+  proposal: fallible({
+    input: z.object({ jobId: z.string().min(1) }),
+    data: z.object({ body: z.string() }),
+    error: intakeErrorSchema,
+  }),
   /** `body` is the full body the user was shown; a job that differs from it is not started. */
   startProposal: fallible({
     input: z.object({ jobId: z.string().min(1), body: z.string() }),
