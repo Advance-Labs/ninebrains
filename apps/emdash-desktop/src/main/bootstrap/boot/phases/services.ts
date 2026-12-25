@@ -314,6 +314,15 @@ export async function bootServices(
     // this phase; sessions only call this after boot completes.
     resolveSessionGitCredentials: (params: { projectId: string; host: HostRef }) =>
       gitCredentials.resolveSessionSpec(params),
+    // Ninebrains: H-05. Throws when the project's host cannot answer.
+    getProjectRemoteUrls: async (projectId: string) => {
+      const attached = projectManager.requireAttached(projectId);
+      if (!attached.success) throw new Error(`Project ${projectId} is not attached`);
+      const { git, repository, hasRepository } = attached.data;
+      if (!hasRepository) return [];
+      const { data } = await git.repository.model.state(repository, 'remotes').snapshot();
+      return data.remotes.map((remote) => remote.url);
+    },
     // Late-bound: Ninebrains lanes and Brain sessions are constructed after the task service.
     resolveLaneLaunch: (conversationId: string, upstream: NinebrainsLaunchInput) =>
       ninebrains.resolveLaneLaunch(conversationId, upstream),
