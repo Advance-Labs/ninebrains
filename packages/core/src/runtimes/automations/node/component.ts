@@ -16,6 +16,8 @@ export const automationsComponentConfigSchema = z.object({
   dbFile: z.string().min(1),
   tickIntervalMs: z.number().int().positive().optional(),
   maxConcurrentRuns: z.number().int().positive().optional(),
+  // Ninebrains: H-05.
+  sessionsOff: z.boolean().optional(),
 });
 
 export function createAutomationsComponent() {
@@ -51,6 +53,7 @@ export function createAutomationsComponent() {
         logger,
         tickIntervalMs: config.tickIntervalMs,
         maxConcurrentRuns: config.maxConcurrentRuns,
+        sessionsOff: config.sessionsOff,
       });
 
       runtime.start();

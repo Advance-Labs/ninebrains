@@ -1,5 +1,5 @@
 import { cell, type Cell } from '@emdash/wire/state';
-import type { Brain, DoneEntry, Job, Note } from '@ninebrains/brain-core';
+import type { Brain, DoneEntry, Note } from '@ninebrains/brain-core';
 import {
   addressKey,
   OPEN_JOB_STATES,
@@ -11,10 +11,11 @@ import {
   type BrainSessionView,
   type BrainUnread,
 } from '../api';
+import { jobView } from '../api/job-view';
 import { APP_IDENTITY } from './dispatcher';
 import { isVerified } from './verification';
 
-/** How many open jobs Arena's cross-project view carries; open jobs, not lifetime history. */
+/** How many open jobs the cross-project view carries; open jobs, not lifetime history. */
 const ALL_JOBS_LIMIT = 500;
 
 export interface PanelCells {
@@ -24,21 +25,6 @@ export interface PanelCells {
 }
 
 const LIST_LIMIT = 200;
-
-export function jobView(job: Job): BrainJobView {
-  return {
-    id: job.id,
-    projectId: job.projectId,
-    title: job.title,
-    state: job.state,
-    laneId: job.laneId,
-    attempts: job.attempts,
-    reason: job.reason,
-    gates: job.gateSpec?.gates ?? [],
-    createdByBrain: job.createdBy.kind === 'brain' ? job.createdBy.id : null,
-    updatedAt: job.updatedAt,
-  };
-}
 
 export function noteView(note: Note): BrainNoteView {
   return {
@@ -76,7 +62,7 @@ export class BrainViews {
   readonly unread: Cell<BrainUnread> = cell<BrainUnread>({});
   readonly sessions: Cell<BrainSessionView[]> = cell<BrainSessionView[]>([]);
   readonly dispatcher: Cell<BrainDispatcherView>;
-  /** Every open job across every project (Arena's cross-project view). */
+  /** Every open or failed job, and done jobs whose landing is open, across every project. */
   readonly allJobs: Cell<BrainJobView[]> = cell<BrainJobView[]>([]);
   private readonly projects = new Map<string, PanelCells>();
   private readonly lanes = new Map<string, PanelCells>();
@@ -140,11 +126,20 @@ export class BrainViews {
     for (const [laneId, cells] of this.lanes) this.fillLane(laneId, cells);
     this.dispatcher.set(this.dispatcherState());
     try {
-      this.allJobs.set(
-        this.brain
-          .listJobs(APP_IDENTITY, { states: OPEN_JOB_STATES, limit: ALL_JOBS_LIMIT })
-          .map(jobView)
-      );
+      const open = this.brain.listJobs(APP_IDENTITY, {
+        states: OPEN_JOB_STATES,
+        limit: ALL_JOBS_LIMIT,
+      });
+      // ponytail: reads every closed job to keep the few that still need attention, and applies
+      // no limit (oldest-first would drop the newest). Filter in the store if history gets slow.
+      const closed = this.brain
+        .listJobs(APP_IDENTITY, { states: ['done', 'failed'] })
+        .filter(
+          (job) =>
+            job.state === 'failed' ||
+            (job.landing && job.landing.state !== 'landed' && job.landing.state !== 'closed')
+        );
+      this.allJobs.set([...open, ...closed].map(jobView));
     } catch (error) {
       // Cross-project and unscoped: keep the last-known list rather than let one bad
       // record (or a closed DB mid-shutdown) abort the rest of this refresh, which
