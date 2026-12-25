@@ -4,7 +4,11 @@ import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { powerMonitor } from 'electron';
 import { APP_IDENTITY } from '@core/features/brain/node/dispatcher';
 import { createLiveChildProbe } from '@core/features/escalations/node/live-child';
-import { LocalSignalsService } from '@core/features/escalations/node/local-signals-service';
+import {
+  LocalSignalsService,
+  stuckJobs,
+} from '@core/features/escalations/node/local-signals-service';
+import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import type { AppDb } from '@core/services/app-db/node/db';
 import { conversations, tasks } from '@core/services/app-db/node/schema';
 import type { PublishNotification } from '@core/services/notifications/api/schemas';
@@ -63,14 +67,15 @@ export function createLocalSignals(deps: {
         .filter((s) => s.pendingPermissionCount > 0)
         .map((s) => s.conversationId),
     hasLiveChild: createLiveChildProbe(),
-    // The task comes from lane state in main, never from the job record (SEC-18).
     blockedJobs: () =>
-      deps.ninebrains.brain.brain.listJobs(APP_IDENTITY, { states: ['blocked'] }).flatMap((job) => {
-        const lane = job.laneId ? deps.ninebrains.lanes.getLane(job.laneId) : undefined;
-        if (!lane) return [];
-        const { projectId, taskId, conversationId } = lane;
-        return [{ projectId, taskId, conversationId, title: job.title }];
-      }),
+      stuckJobs(
+        // Factory jobs also wait in other states. Without the factory only blocked jobs are read.
+        deps.ninebrains.brain.brain.listJobs(
+          APP_IDENTITY,
+          FACTORY_ENABLED ? {} : { states: ['blocked'] }
+        ),
+        (laneId) => deps.ninebrains.lanes.getLane(laneId)
+      ),
     isAppFocused,
     publish: deps.publish,
     onError: (error) => log.warn('local signals failed', { error: String(error) }),
