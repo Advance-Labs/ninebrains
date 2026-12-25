@@ -44,7 +44,8 @@ export function createFactoryController(
   runtime: FactoryRuntime,
   session: FactorySession
 ): Controller {
-  const { escalations, devices, fleet, heartbeat, delivery, monitor, proposals, live } = runtime;
+  const { escalations, devices, fleet, heartbeat, delivery, monitor, proposals, push, live } =
+    runtime;
   const deviceId = () => session.deviceId!;
 
   const checkAssertion = async (proof: VerdictProof, challenge: Uint8Array) => {
@@ -142,6 +143,7 @@ export function createFactoryController(
       register: (input) => devices.register(input),
       list: () => ok(devices.list()),
       revoke: ({ id }) => devices.revoke(id),
+      pushKey: async () => ok({ applicationServerKey: await push.applicationServerKey() }),
       setPushSubscription: (sub) => devices.setPushSubscription(deviceId(), sub),
     },
     heartbeat: live.beat.host,

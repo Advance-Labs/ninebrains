@@ -79,6 +79,7 @@ function job(id: string, title: string, state: BrainJobView['state']): BrainJobV
     createdByBrain: 'b1',
     updatedAt: 1,
     proposed: false,
+    taskId: null,
     landing: null,
   };
 }

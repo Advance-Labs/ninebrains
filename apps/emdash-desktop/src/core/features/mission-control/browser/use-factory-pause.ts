@@ -1,4 +1,4 @@
-/** Ninebrains: the factory's Pause as main publishes it, and the Resume call (J-02). */
+/** Ninebrains: the factory's Pause as main publishes it, and the Pause and Resume calls (J-02). */
 import { toast } from '@emdash/ui/react/primitives';
 import { remote, type RemoteModel } from '@emdash/wire/state';
 import { brainContract } from '@core/features/brain/api';
@@ -18,7 +18,20 @@ async function resume(): Promise<void> {
   if (!result.success) toast.error(result.error.message);
 }
 
-export function useFactoryPause(): { reasons: string[] | null; resume: () => void } {
+async function pause(): Promise<void> {
+  const result = await (
+    await getBrainClient()
+  ).pauseFactory({ reason: 'Paused from Mission Control' });
+  if (!result.success) toast.error(result.error.message);
+}
+
+export function useFactoryPause(): {
+  /** Undefined until main has published the state. */
+  paused: boolean | undefined;
+  reasons: string[] | null;
+  pause: () => void;
+  resume: () => void;
+} {
   const dispatcher = useRemoteModelState(
     brainContract.overview,
     getOverviewRemote,
@@ -26,7 +39,9 @@ export function useFactoryPause(): { reasons: string[] | null; resume: () => voi
     'dispatcher'
   );
   return {
+    paused: dispatcher.value && dispatcher.value.factoryPause != null,
     reasons: dispatcher.value?.factoryPause?.reasons ?? null,
+    pause: () => void pause(),
     resume: () => void resume(),
   };
 }
