@@ -3,6 +3,7 @@ import { fileTreeScope } from '@core/features/editor/contributions/scopes';
 import { GATES_WINDOW_COMMAND_DEFS } from '@core/features/gates/contributions/commands';
 import { LANES_WINDOW_COMMAND_DEFS } from '@core/features/lanes/contributions/commands';
 import { lanesViewScope } from '@core/features/lanes/contributions/scopes';
+import { MISSION_CONTROL_COMMAND_DEFS } from '@core/features/mission-control/contributions/commands';
 import { PLANNER_WINDOW_COMMAND_DEFS } from '@core/features/planner/contributions/commands';
 import { settingsScope } from '@core/features/settings/contributions/scopes';
 import { taskListScope, taskViewScope } from '@core/features/tasks/contributions/scopes';
@@ -21,6 +22,7 @@ export const windowScope = defineWindowScope([
   ...LANES_WINDOW_COMMAND_DEFS,
   ...GATES_WINDOW_COMMAND_DEFS,
   ...PLANNER_WINDOW_COMMAND_DEFS,
+  ...MISSION_CONTROL_COMMAND_DEFS,
 ]);
 
 export const SCOPE_CATALOG = [
