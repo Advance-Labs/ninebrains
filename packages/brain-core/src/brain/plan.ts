@@ -6,9 +6,9 @@ import type { GateSpec, Identity, ProjectId, Job, JobHints, JobId } from '../typ
 import { addressOf } from '../types';
 import { requireBrain } from './authz';
 import { type BrainContext, type Tx, checkText, checkTitle, touch, withGateFloor } from './context';
-import { settle } from './jobs';
+import { type FactoryJobInput, factoryFields, findJobBySource, settle } from './jobs';
 
-export interface PlanNode {
+export interface PlanNode extends FactoryJobInput {
   /** Stable id from the planner canvas. The upsert key. */
   id: string;
   title: string;
@@ -39,7 +39,9 @@ export interface CompileResult {
 /**
  * Upserts a plan into jobs + edges, idempotently:
  * - Jobs are keyed by (planId, node id). Re-running never duplicates; it
- *   updates title/body/gate/hints in place and never touches job state.
+ *   updates title/body/gate/hints/factory fields in place and never touches
+ *   job state. A node whose source another job already holds maps to that job,
+ *   which is left as it is.
  * - Nodes missing from the new plan are archived (kept, not deleted) and
  *   their plan edges removed. A node that comes back is unarchived.
  * - Plan edges are replaced by the new set. Edges added by `link_jobs`
@@ -72,10 +74,16 @@ export function compilePlan(
     edgesRemoved: 0,
   };
   const now = ctx.now();
-  const touched: Job[] = [];
 
   for (const node of input.nodes) {
     const existing = ctx.store.findJobByPlanNode(input.planId, node.id);
+    const factory = factoryFields(node);
+    const holder = findJobBySource(ctx, input.projectId, factory.source ?? existing?.source);
+    if (holder && holder.id !== existing?.id) {
+      result.jobIds[node.id] = holder.id;
+      result.unchanged.push(holder.id);
+      continue;
+    }
     const content = {
       title: node.title,
       body: node.body ?? '',
@@ -86,6 +94,7 @@ export function compilePlan(
         node.gateSpec ?? null
       ),
       hints: node.hints ?? {},
+      ...factory,
     };
     if (!existing) {
       const job: Job = {
@@ -107,7 +116,7 @@ export function compilePlan(
       ctx.store.insertJob(job);
       tx.raise({ type: 'jobChanged', payload: { job, previousState: null } });
       result.created.push(job.id);
-      touched.push(job);
+      result.jobIds[node.id] = job.id;
     } else {
       if (existing.projectId !== input.projectId) {
         throw new InvalidInputError(
@@ -119,12 +128,15 @@ export function compilePlan(
         existing.title !== content.title ||
         existing.body !== content.body ||
         JSON.stringify(existing.gateSpec) !== JSON.stringify(content.gateSpec) ||
-        JSON.stringify(existing.hints) !== JSON.stringify(content.hints);
+        JSON.stringify(existing.hints) !== JSON.stringify(content.hints) ||
+        Object.entries(factory).some(
+          ([key, value]) =>
+            JSON.stringify(existing[key as keyof FactoryJobInput]) !== JSON.stringify(value)
+        );
       const job = changed ? touch(ctx, tx, existing, { ...content, archivedAt: null }) : existing;
       (changed ? result.updated : result.unchanged).push(job.id);
-      touched.push(job);
+      result.jobIds[node.id] = job.id;
     }
-    result.jobIds[node.id] = touched[touched.length - 1]!.id;
   }
 
   const keep = new Set(Object.values(result.jobIds));

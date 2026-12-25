@@ -27,6 +27,7 @@ This directory is the system of record for agent-facing repo guidance. Keep topi
   - [`detached-sessions.md`](plans/detached-sessions.md) — agents keep working while the app is closed or updating: what already works, the tmux availability gate, and the task sequence
   - [`cross-machine-handoff.md`](plans/cross-machine-handoff.md) — continue a task on another machine (handoff bundle over git) and shared, searchable memory of past agent work
   - [`shared-host/`](plans/shared-host/README.md) — run everything on one always-on host and work on the same sessions from several computers: design, contracts, job graph and lane briefs
+  - [`software-factory/`](plans/software-factory/README.md) — intake to PR, gate hardening, proactive monitor, phone, host image and Mission Control: design, contracts, job graph and lane briefs
   - [`pane-ui-adoptions.md`](plans/pane-ui-adoptions.md) — UI audit of Pane (AGPL: ideas only, no code) and the ranked list of what to adopt
 - `risky-areas/`
   - places where incorrect changes are expensive

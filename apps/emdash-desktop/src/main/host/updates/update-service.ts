@@ -5,6 +5,7 @@ import { runWithTimeout } from '@emdash/shared/scheduling';
 import { app, net, powerMonitor } from 'electron';
 import { updateEvents } from '@core/features/updates/node';
 import { UPDATE_CHANNEL } from '@core/primitives/app-identity/api/app-identity';
+import { IS_PROFILING } from '@core/primitives/app-identity/api/app-identity';
 import { UPDATES_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import { resolveAppVersion } from '@main/core/app/utils';
 import { log } from '@main/lib/logger';
@@ -85,6 +86,8 @@ export class UpdateService implements Disposable {
     this.updateState.currentVersion = await resolveAppVersion();
 
     if (import.meta.env.DEV || !app.isPackaged || !UPDATES_ENABLED) return;
+    // Ninebrains: the profiling build is never auto-updated.
+    if (IS_PROFILING) return;
 
     this.active = true;
 

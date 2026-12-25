@@ -37,6 +37,8 @@
     // `api/**` is isomorphic except its browser-only subtree.
     "src/core/**/api/browser/**",
     // Runs browser code too; see tsconfig.shared-host-e2e.json.
-    "src/main/bootstrap/boot/shared-host-e2e/**"
+    "src/main/bootstrap/boot/shared-host-e2e/**",
+    // Ninebrains: renders renderer components; tsconfig.browser.json checks it.
+    "tooling/factory-harness/*.browser.test.tsx"
   ]
 }

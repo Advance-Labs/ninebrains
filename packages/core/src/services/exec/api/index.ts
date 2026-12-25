@@ -1,4 +1,6 @@
 export { createBoundExec, type CreateBoundExecOptions } from './bound-exec';
+// Ninebrains: K-02 pushes from a main-owned repository through the T36 hardening.
+export { hardenGitExec } from './hardened-git';
 export {
   planExecutableLaunch,
   type ExecutableLaunchDiagnostic,

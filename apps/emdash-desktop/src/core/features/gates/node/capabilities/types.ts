@@ -36,6 +36,8 @@ export type ReviewerMcpServers =
 
 export interface SpawnReviewerOptions extends CoreSpawnReviewerOptions {
   mcpServers?: ReviewerMcpServers;
+  /** Set by the gate runner, so the run's cost is counted against its job. */
+  jobId?: string;
 }
 
 export type SpawnReviewer = (

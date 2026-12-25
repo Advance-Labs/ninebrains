@@ -116,6 +116,11 @@ export class AcpAgentStatusBridge {
     if (this.attachments.get(key) !== attachment) await scope.dispose();
   }
 
+  /** Ninebrains: latest session summaries of the local host, for the local signals (E-05). */
+  localSessions(): SessionSummary[] {
+    return [...(this.attachments.get(formatHostRef(LOCAL_HOST_REF))?.summaries.values() ?? [])];
+  }
+
   detachHost(host: HostRef): void {
     const key = formatHostRef(host);
     const attachment = this.attachments.get(key);
