@@ -554,6 +554,37 @@ describe('K-03 landing state', () => {
     expect(f.sync.baseCi.get('o/r', 'dev')).toBe('unknown');
   });
 
+  it('polls as soon as it starts', async () => {
+    const f = await setup();
+    f.pr.checks = 'FAILURE';
+    const stop = f.sync.start();
+    await vi.waitFor(() => expect(f.sync.baseCi.get('o/r', 'main')).toBe('red'));
+    await f.sync.poll();
+    stop();
+  });
+
+  it('reads the base of a job no poll has seen yet, once, and says when it is known', async () => {
+    const f = await setup();
+    const job = { projectId: f.job.projectId, repo: 'o/r', baseBranch: 'dev' };
+    expect(f.sync.baseRead(job)).toBe(false);
+    expect(f.sync.baseRead(job)).toBe(false);
+    await vi.waitFor(() => expect(f.sync.baseRead(job)).toBe(true));
+    expect(f.sync.baseCi.get('o/r', 'dev')).toBe('red');
+    expect(f.calls.filter((c) => c.url.includes('/commits/dev/check-runs'))).toHaveLength(1);
+    // A job without a base branch has nothing to wait for.
+    expect(f.sync.baseRead({ ...job, baseBranch: undefined })).toBe(true);
+  });
+
+  it('forgets a base no job waits on, so the next job reads it again', async () => {
+    const f = await setup();
+    const job = { projectId: f.job.projectId, repo: 'o/r', baseBranch: 'dev' };
+    f.sync.baseRead(job);
+    await vi.waitFor(() => expect(f.sync.baseRead(job)).toBe(true));
+    await f.sync.poll();
+    expect(f.sync.baseRead(job)).toBe(false);
+    await vi.waitFor(() => expect(f.sync.baseRead(job)).toBe(true));
+  });
+
   it('reads the base CI of a factory job that has not started', async () => {
     const f = await setup();
     f.fixture.brain.createJob(BRAIN, {
