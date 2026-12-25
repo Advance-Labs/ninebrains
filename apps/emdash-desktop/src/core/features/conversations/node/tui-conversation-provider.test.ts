@@ -298,6 +298,7 @@ function createProvider(
         (() => Promise.resolve({ autoTrustWorktrees: overrides.autoTrustWorktrees ?? false })),
       getTerminalColorEnv: () => Promise.resolve({}),
       resolveSessionGitCredentials: () => Promise.resolve(undefined),
+      getProjectRemoteUrls: () => Promise.resolve([]),
     }
   );
 }

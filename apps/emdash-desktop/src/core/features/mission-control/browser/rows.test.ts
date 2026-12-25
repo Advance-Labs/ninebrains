@@ -1,6 +1,7 @@
 import { Brain, InMemoryBrainStore, type Job } from '@ninebrains/brain-core';
 import { describe, expect, it } from 'vitest';
 import { jobView } from '@core/features/brain/api/job-view';
+import type { LocalTaskSignal } from '@core/features/escalations/api/schemas';
 import {
   buildMissionRows,
   checksCi,
@@ -10,6 +11,7 @@ import {
   type MissionInput,
   type MissionJob,
   type RowMemory,
+  toMissionJobs,
 } from './rows';
 
 const NOW = 1_000_000;
@@ -44,13 +46,21 @@ const job = (over: Partial<MissionJob> = {}): MissionJob => ({
   ...over,
 });
 
+const signal = (over: Partial<LocalTaskSignal>): LocalTaskSignal => ({
+  projectId: 'p1',
+  taskId: 't1',
+  stall: null,
+  stalledConversationIds: [],
+  permissionConversationIds: [],
+  ...over,
+});
+
 const build = (input: Partial<MissionInput>, memory: RowMemory = new Map(), now = NOW) =>
   buildMissionRows(
     {
       tasks: [],
       jobs: [],
-      stalls: new Map(),
-      escalations: new Map(),
+      signals: new Map(),
       loaded: true,
       ...input,
     },
@@ -88,15 +98,32 @@ describe('mission control rows', () => {
   it('puts errors and second-window stalls in Needs you, not first-window stalls', () => {
     expect(agent({ status: 'error' }).group).toBe('needs_you');
     const tasks = [task('t1', conversation())];
-    expect(only({ tasks, stalls: new Map([['t1', 'second']]) }).group).toBe('needs_you');
-    expect(only({ tasks, stalls: new Map([['t1', 'first']]) }).group).toBe('working');
+    expect(only({ tasks, signals: new Map([['t1', signal({ stall: 'second' })]]) }).group).toBe(
+      'needs_you'
+    );
+    expect(only({ tasks, signals: new Map([['t1', signal({ stall: 'first' })]]) }).group).toBe(
+      'working'
+    );
   });
 
   it('puts a row with an open permission escalation in Needs you', () => {
-    const escalations: MissionInput['escalations'] = new Map([
-      ['t1', [{ kind: 'permission', state: 'open', urgency: 'normal' }]],
+    const signals = new Map([['t1', signal({ permissionConversationIds: ['c1'] })]]);
+    expect(only({ tasks: [task('t1', conversation())], signals }).group).toBe('needs_you');
+  });
+
+  it('carries the stalled and the asking conversations, whichever one decides the row', () => {
+    const tasks = [
+      task('t1', conversation({ id: 'a' }), conversation({ id: 'b' })),
+      task('t2', conversation({ id: 'c', status: 'error' }), conversation({ id: 'd' })),
+    ];
+    const signals = new Map([
+      ['t1', signal({ stall: 'second', stalledConversationIds: ['b'] })],
+      ['t2', signal({ taskId: 't2', permissionConversationIds: ['d'] })],
     ]);
-    expect(only({ tasks: [task('t1', conversation())], escalations }).group).toBe('needs_you');
+    expect(build({ tasks, signals })).toMatchObject([
+      { conversationId: 'a', stalledConversationIds: ['b'], permissionConversationIds: [] },
+      { conversationId: 'c', stalledConversationIds: [], permissionConversationIds: ['d'] },
+    ]);
   });
 
   it('marks a task with nothing to report as done with no signal', () => {
@@ -145,11 +172,11 @@ describe('mission control rows', () => {
   it('digests blocked jobs and first-window stalls, one line per subject', () => {
     const tasks = [task('t1', conversation()), task('t2', conversation())];
     const jobs = [job({ taskId: 't1', state: 'blocked', reason: 'no tests' })];
-    const stalls = new Map([
-      ['t1', 'first' as const],
-      ['t2', 'first' as const],
+    const signals = new Map([
+      ['t1', signal({ stall: 'first' })],
+      ['t2', signal({ taskId: 't2', stall: 'first' })],
     ]);
-    expect(digestLines(build({ tasks, jobs, stalls }), jobs)).toEqual([
+    expect(digestLines(build({ tasks, jobs, signals }), jobs)).toEqual([
       { id: 't1', kind: 'blocked', title: 'Task t1', detail: 'no tests' },
       { id: 't2', kind: 'stall', title: 'Task t2', detail: null },
     ]);
@@ -159,7 +186,7 @@ describe('mission control rows', () => {
     const jobs = [
       job({ state: 'done', landing: { state: 'ready', ci: 'green', tier: 'low', reason: null } }),
     ];
-    const rows = build({ jobs, stalls: new Map([['job:j1', 'first']]) });
+    const rows = build({ jobs, signals: new Map([['job:j1', signal({ stall: 'first' })]]) });
     expect(rows[0]?.group).toBe('ready_for_review');
     expect(digestLines(rows, jobs)).toEqual([]);
   });
@@ -247,6 +274,94 @@ describe('mission control rows', () => {
     expect(digestLines(rows, jobs).map((l) => [l.kind, l.title, l.detail])).toEqual([
       ['proposal', 'proposal', null],
       ['blocked', 'stuck', 'merge conflict'],
+    ]);
+  });
+});
+
+describe('a factory job on a lane with its own attended task', () => {
+  const brain = new Brain({ store: new InMemoryBrainStore() });
+  const created = brain.createJob(
+    { role: 'brain', brainId: 'app' },
+    {
+      projectId: 'p1',
+      title: 'Fix #7',
+      source: {
+        kind: 'github-issue',
+        externalId: 'o/r#7',
+        url: 'https://github.com/o/r/issues/7',
+        trusted: true,
+        trustedLabelAt: 1,
+        trustedContentHash: 'x',
+      },
+    }
+  );
+  const factoryJob: Job = {
+    ...created,
+    state: 'done',
+    laneId: 'A',
+    landing: {
+      state: 'ready',
+      tier: 'low',
+      repo: 'o/r',
+      branch: 'factory/j',
+      baseBranch: 'main',
+      prNumber: 12,
+      prHeadSha: null,
+      ci: 'green',
+      mergeable: true,
+      lastFactoryPushSha: null,
+      baseSyncSha: null,
+      mergedSha: null,
+      mergedHeadSha: null,
+      mergedTreeMatches: null,
+      mergedBy: null,
+      mergedAt: null,
+      reason: null,
+      updatedAt: 1,
+    },
+  };
+  const lanes = new Map([['A', 'attended']]);
+  const pr = { number: 12, url: 'https://github.com/o/r/pull/12' };
+
+  it('gives the lane and the job a row each, with the PR on the job’s', () => {
+    const jobs = toMissionJobs([jobView(factoryJob)], lanes);
+    const attended = task('attended', conversation());
+    const own = task(`factory-${created.id}`);
+    expect(
+      build({ tasks: [attended, own], jobs }).map((r) => [r.id, r.group, r.jobId, r.pr])
+    ).toEqual([
+      ['attended', 'working', null, null],
+      [`factory-${created.id}`, 'ready_for_review', created.id, pr],
+    ]);
+    // Its Task is gone or not loaded: a job row carries the PR.
+    expect(build({ tasks: [attended], jobs }).map((r) => [r.id, r.taskId, r.pr])).toEqual([
+      ['attended', 'attended', null],
+      [`job:${created.id}`, null, pr],
+    ]);
+  });
+
+  it('keeps the user’s own job on the task of its lane', () => {
+    const own = jobView({ ...factoryJob, source: undefined, landing: undefined });
+    expect(toMissionJobs([own], lanes)[0]?.taskId).toBe('attended');
+    expect(toMissionJobs([{ ...own, laneId: null }], lanes)[0]?.taskId).toBeNull();
+  });
+});
+
+describe('E-05 local signals', () => {
+  it('reach the row of their task', () => {
+    const signals = new Map([
+      ['t1', signal({ taskId: 't1', stall: 'second', stalledConversationIds: ['c2'] })],
+      ['t2', signal({ taskId: 't2', stall: 'first' })],
+      ['t3', signal({ taskId: 't3', permissionConversationIds: ['c1'] })],
+    ]);
+    const tasks = ['t1', 't2', 't3', 't4'].map((id) => task(id, conversation()));
+    expect(
+      build({ tasks, signals }).map((r) => [r.id, r.group, r.stall, r.stalledConversationIds])
+    ).toEqual([
+      ['t1', 'needs_you', 'second', ['c2']],
+      ['t2', 'working', 'first', []],
+      ['t3', 'needs_you', null, []],
+      ['t4', 'working', null, []],
     ]);
   });
 });
