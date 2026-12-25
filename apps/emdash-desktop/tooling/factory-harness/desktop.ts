@@ -33,7 +33,6 @@ import { vi } from 'vitest';
 import {
   buildMissionRows,
   groupRows,
-  signalMaps,
   type MissionConversation,
   type MissionJob,
   type MissionRow,
@@ -214,7 +213,7 @@ export async function startDesktop(options: { missionControl?: boolean } = {}) {
           conversations: [data],
         })),
         jobs,
-        ...signalMaps(signals ? peek(signals.tasks) : {}),
+        signals: new Map(Object.entries(signals ? peek(signals.tasks) : {})),
         loaded: true,
       },
       memory,

@@ -40,7 +40,9 @@ vi.mock('@core/features/tasks/api/browser/task-state/task-selectors', () => ({
 }));
 
 const Rows = observer(function Rows() {
-  return useMissionRows().rows.map((r) => `${r.id} ${r.group} ${r.stall}`);
+  return useMissionRows().rows.map((r) =>
+    [r.id, r.group, r.stall, ...r.stalledConversationIds].join(' ')
+  );
 });
 
 beforeAll(() => {
@@ -57,14 +59,21 @@ it('shows a stall from the escalations live model on the row of its task', async
   const host = document.createElement('div');
   const root = createRoot(host);
   await act(async () => root.render(<Rows />));
-  expect(host.textContent).toBe('t1 working null');
+  expect(host.textContent).toBe('t1 working ');
 
   tasks.set({
-    t1: { projectId: 'p1', taskId: 't1', stall: 'second', permissionConversationIds: [] },
+    t1: {
+      projectId: 'p1',
+      taskId: 't1',
+      stall: 'second',
+      // Not the conversation that decides the row's state.
+      stalledConversationIds: ['c2'],
+      permissionConversationIds: [],
+    },
   });
   await vi.waitFor(async () => {
     await act(async () => {});
-    expect(host.textContent).toBe('t1 needs_you second');
+    expect(host.textContent).toBe('t1 needs_you second c2');
   });
   act(() => root.unmount());
 });

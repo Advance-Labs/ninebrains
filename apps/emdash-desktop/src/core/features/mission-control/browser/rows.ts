@@ -5,11 +5,10 @@
 import {
   deriveFleetGroup,
   type FleetGroup,
-  type FleetInput,
   type FleetSignals,
 } from '@emdash/core/runtimes/factory/api';
 import type { BrainJobView } from '@core/features/brain/api';
-import { localFleetInput, type LocalSignals } from '@core/features/escalations/api/schemas';
+import { localFleetInput, type LocalTaskSignal } from '@core/features/escalations/api/schemas';
 import { computeCheckRunsSummary, type CheckRun } from '@core/features/github/api/browser/checks';
 import type { AgentStatus } from '@core/primitives/agents/api';
 
@@ -60,25 +59,11 @@ export function toMissionJobs(
   }));
 }
 
-/** E-05's live model as the deriver's per-row inputs. A task's row id is its task id. */
-export function signalMaps(signals: LocalSignals): Pick<MissionInput, 'stalls' | 'escalations'> {
-  const stalls = new Map<string, 'first' | 'second'>();
-  const escalations = new Map<string, FleetInput['escalations']>();
-  for (const [taskId, signal] of Object.entries(signals)) {
-    const input = localFleetInput(signal);
-    if (input.stall) stalls.set(taskId, input.stall);
-    escalations.set(taskId, input.escalations);
-  }
-  return { stalls, escalations };
-}
-
 export type MissionInput = {
   tasks: MissionTask[];
   jobs: MissionJob[];
-  /** Row id → E-05's stall window. */
-  stalls: ReadonlyMap<string, 'first' | 'second'>;
-  /** Row id → pending ACP permissions (stages A and B). */
-  escalations: ReadonlyMap<string, FleetInput['escalations']>;
+  /** Row id → E-05's stall window and pending ACP permissions (stages A and B). */
+  signals: ReadonlyMap<string, LocalTaskSignal>;
   /** False while jobs, lanes or signals are still loading: `memory` is then neither read nor written. */
   loaded: boolean;
 };
@@ -97,6 +82,10 @@ export type MissionRow = {
   since: number;
   tier: string | null;
   stall: 'first' | 'second' | null;
+  /** The conversations `stall` is about: not always `conversationId`. */
+  stalledConversationIds: string[];
+  /** Conversations with a pending ACP permission: not always `conversationId`. */
+  permissionConversationIds: string[];
   ci: NonNullable<FleetSignals['landing']>['ci'] | null;
   /** The factory job's pull request, from its landing. */
   pr: { number: number; url: string } | null;
@@ -150,7 +139,8 @@ function toRow(
   now: number
 ): MissionRow | null {
   const conversation = [...conversations].sort((a, b) => rank(a) - rank(b))[0];
-  const stall = input.stalls.get(base.id) ?? null;
+  const signal = input.signals.get(base.id);
+  const { stall, escalations } = localFleetInput(signal);
   const previous = memory.get(base.id);
   const derived = deriveFleetGroup({
     job: job ? { state: job.state, proposed: job.proposed } : null,
@@ -166,7 +156,7 @@ function toRow(
     now,
     previousGroup: previous?.group ?? null,
     receivedAt: null,
-    escalations: input.escalations.get(base.id) ?? [],
+    escalations,
   });
   if (!derived) return null;
 
@@ -188,6 +178,8 @@ function toRow(
     activity: activityFor(derived.group, conversation, job, stall).slice(0, 120),
     since,
     stall,
+    stalledConversationIds: signal?.stalledConversationIds ?? [],
+    permissionConversationIds: signal?.permissionConversationIds ?? [],
     tier: job?.landing?.tier ?? null,
     ci: job?.landing?.ci ?? null,
     pr:

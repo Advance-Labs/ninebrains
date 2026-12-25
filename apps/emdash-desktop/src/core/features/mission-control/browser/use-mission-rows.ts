@@ -13,7 +13,6 @@ import { useRemoteModelState } from '@core/primitives/wire/browser/use-remote-mo
 import {
   buildMissionRows,
   digestLines,
-  signalMaps,
   toMissionJobs,
   type DigestLine,
   type MissionRow,
@@ -96,7 +95,7 @@ export function useMissionRows(): { rows: MissionRow[]; digest: DigestLine[] } {
     {
       tasks: readTasks(),
       jobs,
-      ...signalMaps(signals.value ?? NO_SIGNALS),
+      signals: new Map(Object.entries(signals.value ?? NO_SIGNALS)),
       loaded: jobViews.ready && board.ready && signals.ready,
     },
     memory,

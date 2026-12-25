@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MissionControlList } from './mission-control-list';
+import { PeekDrawer } from './peek-drawer';
 import { PermissionList } from './permission-list';
 import { RowChips } from './row-chips';
 import type { MissionRow } from './rows';
@@ -18,6 +19,37 @@ const openExternal = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('@core/primitives/desktop-host/browser/host-client', async (original) => ({
   ...(await original<object>()),
   openExternal,
+}));
+
+const killSession = vi.hoisted(() => vi.fn(async (_id: string) => {}));
+
+/** Every task holds two ACP conversations, `a` and `b`. */
+vi.mock('@core/features/conversations/api/browser/stores/conversation-registry', () => ({
+  conversationRegistry: {
+    get: () => ({
+      conversations: new Map(['a', 'b'].map((id) => [id, { data: { id, type: 'acp' } }])),
+      killSession,
+    }),
+  },
+}));
+vi.mock('@core/primitives/navigation/browser/navigation-hooks', () => ({
+  useNavigate: () => ({ navigate: () => {} }),
+}));
+vi.mock('@core/primitives/wire/browser/use-remote-model-state', () => ({
+  useRemoteModelState: (_c: unknown, _r: unknown, key: { conversationId: string }) => ({
+    value: {
+      pendingPermissions:
+        key.conversationId === 'b'
+          ? [
+              {
+                requestId: 'rb',
+                toolCall: { title: 'Run' },
+                options: [{ optionId: 'allow', name: 'Allow b', kind: 'allow_once' }],
+              },
+            ]
+          : [],
+    },
+  }),
 }));
 
 beforeAll(() => {
@@ -39,6 +71,8 @@ const row = (id: string, over: Partial<MissionRow> = {}): MissionRow => ({
   since: Date.now(),
   tier: null,
   stall: null,
+  stalledConversationIds: [],
+  permissionConversationIds: [],
   ci: null,
   pr: null,
   ...over,
@@ -53,6 +87,7 @@ describe('mission control', () => {
 
   beforeEach(() => {
     resolvePermission.mockClear();
+    killSession.mockClear();
     host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);
@@ -114,6 +149,32 @@ describe('mission control', () => {
     expect(resolvePermission).toHaveBeenCalledWith({
       conversationId: 'c1',
       requestId: 'r1',
+      optionId: 'allow',
+    });
+  });
+
+  /** The drawer renders in a portal, outside `host`. */
+  const drawerButton = (name: string) =>
+    [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === name);
+
+  it('stops the stalled conversation, not the one that decides the row', async () => {
+    const stalled = row('t1', {
+      conversationId: 'a',
+      stall: 'second',
+      stalledConversationIds: ['b'],
+    });
+    await render(<PeekDrawer row={stalled} onClose={() => {}} />);
+    await act(async () => drawerButton('Stop')!.click());
+    expect(killSession.mock.calls).toEqual([['b']]);
+  });
+
+  it('answers a permission of a conversation that does not decide the row', async () => {
+    const asking = row('t1', { conversationId: 'a', permissionConversationIds: ['b'] });
+    await render(<PeekDrawer row={asking} onClose={() => {}} />);
+    await act(async () => drawerButton('Allow b')!.click());
+    expect(resolvePermission).toHaveBeenCalledWith({
+      conversationId: 'b',
+      requestId: 'rb',
       optionId: 'allow',
     });
   });
