@@ -125,7 +125,7 @@ The Solarized themes keep their colour: only the default light and dark themes a
 
 | File | What | Why |
 |---|---|---|
-| `packages/core/package.json`, `packages/core/tsdown.config.ts` | New export and build entry `./primitives/agent-env/api` (additive) | The `exec-runs` slice builds the allowlisted agent env (`buildAllowlistedAgentEnv`, `mergeAgentEnvLayers`) for `claude -p` / `codex exec` spawns (SEC-13). Upstream has no print path, so nothing outside core imported it before |
+| `packages/core/package.json`, `packages/core/tsdown.config.ts`, `pnpm-lock.yaml` | New export and build entry `./primitives/agent-env/api` (additive) | The `exec-runs` slice builds the allowlisted agent env (`buildAllowlistedAgentEnv`, `mergeAgentEnvLayers`) for `claude -p` / `codex exec` spawns (SEC-13). Upstream has no print path, so nothing outside core imported it before |
 
 ## 6. Lanes (W1 `lanes`, Phase 1)
 
@@ -1536,7 +1536,7 @@ Nothing changes for users yet: every new field is optional and the new procedure
 | `packages/core/src/workspace-server/index.ts`, `packages/core/src/workspace-server/wire/{contract,schemas,contract.test}.ts` | `catalog` mounted beside `portForwards`; health gains optional `connectedClients` | Server-only, so local desktop workers never carry the catalog |
 | `packages/core/src/runtimes/terminals/api/{contract,schemas,index,schemas.test}.ts`, `packages/core/src/runtimes/tui-agents/api/{contract,schemas}.ts` | Optional `viewer` and `controller`; new `takeControl` and `uploadImage`; `session-key.ts` and tests (new); `viewer` left out of persisted TUI intents | Two desktops on one session must agree on who owns its size and keyboard |
 | `packages/core/src/runtimes/{terminals,tui-agents}/node/api/controller.ts`, `packages/core/src/runtimes/tui-agents/node/runtime/runtime.ts` | Typed-error stubs for the two procedures; `viewer` dropped when an intent is stored | The host implementation is separate work |
-| `packages/core/package.json`, `packages/core/tsdown.config.ts` | Exports and build entries for the catalog and session control | The server and desktop import them |
+| `packages/core/package.json`, `packages/core/tsdown.config.ts`, `pnpm-lock.yaml` | Exports and build entries for the catalog and session control | The server and desktop import them |
 | `apps/workspace-server/src/gateway/{worker-manifest,worker-manifest.test,workspace-workers}.ts`, `apps/workspace-server/src/runtime/{paths,paths.test}.ts`, `apps/workspace-server/src/api/{controller,controller.test}.ts`, `apps/workspace-server/src/testing/controller.ts` | Catalog worker spawned, forwarded and given `catalog.db` in the state directory | Runs the host catalog |
 | `src/core/services/hosts/api/node/host-runtime.ts`, `src/core/services/hosts/node/{host-service,hosts.test}.ts`, `src/main/gateway/host-availability.test.ts` | `HostRuntimeAccess.agreedMinor()` | The desktop must know per host what the server supports |
 | `src/core/primitives/desktop-host/api/host-contract.ts`, `src/main/bootstrap/boot/wiring.ts` | `getViewerIdentity`, from `src/main/core/runtime/viewer-identity.ts` (new) | The renderer says who is viewing |
@@ -1853,3 +1853,35 @@ failed: three suites open Lanes from the command palette.
 |---|---|---|
 | `apps/emdash-desktop/src/core/primitives/app-identity/api/fork-flags.ts` | `BRAIN_UI_ENABLED` is on when localStorage `ninebrains.brainUi` is `on` | A switch the harness can set at runtime; also lets a user bring the Brain back |
 | `apps/emdash-desktop/e2e/harness.mjs` | `launchApp` sets that key and reloads | Every suite launches through it |
+
+## 128. Software factory C0-A: flags, job types, fleet, budgets, stub slices (`sf/c0-a`)
+
+Stage A contracts. Everything ships dark behind `MISSION_CONTROL_ENABLED` and `FACTORY_ENABLED`
+(both off). Only files inherited from Emdash are listed.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/package.json`, `packages/core/tsdown.config.ts`, `pnpm-lock.yaml` | `@ninebrains/brain-core` dependency; `./runtimes/factory/api` entry | `fleet.ts` reads job and landing states |
+| `packages/core/src/primitives/sqlite-store/node/brain-core-store.test.ts` | Moved here from brain-core | brain-core's `@emdash/core` devDependency would make the workspace graph circular |
+| `packages/core/src/runtimes/factory/api/` *(new)* | `deriveFleetGroup`, `fleetRowSchema`, escalation enums | Contracts §3.3 |
+| `src/core/primitives/app-identity/api/fork-flags.ts` | `MISSION_CONTROL_ENABLED`, `FACTORY_ENABLED` | Contracts §7; the Brain UI keeps `BRAIN_UI_ENABLED` |
+| `src/core/features/settings/contributions/{views,settings-pages}.ts`, `src/core/features/settings/browser/{components/SettingsPage.tsx,search/settings-search.ts}`, `src/core/features/settings/browser/factory` | `factory` settings tab, registered only with `FACTORY_ENABLED` | Placeholder so V-04 needs no manifest edit |
+| `src/core/manifests/browser/{browser-contributions,view-catalog,scope-catalog,settings-page-contributions,settings-page-contributions.test}.ts`, `src/core/manifests/shared/{command-catalog,domain-contracts}.ts`, `src/core/manifests/node/controllers.ts` | Register the empty `intake`, `landing`, `mission-control`, `escalations` slices and the `landing` wire domain | Later lanes only edit their own slice |
+
+## 129. Software factory E-05: local needs-you signals (`sf/e-05`)
+
+Stall watchdog, pending ACP permissions and Mission Control's needs-you notification. Dark behind
+`MISSION_CONTROL_ENABLED`; with it off no timer runs and notifications behave as before. Only files
+inherited from Emdash are listed.
+
+| File | Change | Why |
+|---|---|---|
+| `src/main/core/acp/agent-status-bridge.ts`, `src/main/core/agent-status/tui-agent-status-bridge.ts` | `localSessions()` accessor | The watchdog reads last output, pid and pending permission counts |
+| `src/main/core/acp/agent-status-transition.{ts,test.ts}` | `start` when the last pending permission is answered mid-turn (not flag-gated) | The conversation stayed `awaiting-input` until the turn ended |
+| `src/main/bootstrap/boot/ninebrains/create-local-signals.ts` *(new)* | Wires the service to the DB, bridges, window focus and `powerMonitor` | Main-process adapter |
+| `src/main/bootstrap/boot/{phases/services,wiring}.ts` | Creates the service with Mission Control on | Boot wiring |
+| `src/core/manifests/{shared/domain-contracts,node/controllers}.ts` | `escalations` wire domain | Live model of local signals, focused-task report |
+| `src/core/services/notifications/api/{routing,routing.test}.ts` | `mission-control.needs-you` shows while the app is focused | Its producer suppresses only the task on screen |
+| `src/core/services/notifications/node/producers/agent-status-producer.ts` | No `agent-attention` with Mission Control on | Replaced, never both; `agent-complete` unchanged |
+| `src/core/features/workbench/browser/window-scope.tsx` | Calls `useReportFocusedTask` | Main has no other view of the focused task |
+| `packages/core/src/runtimes/acp/node/session/permission-broker.test.ts` *(new)* | A pending permission never expires | The in-app band waits as before |
