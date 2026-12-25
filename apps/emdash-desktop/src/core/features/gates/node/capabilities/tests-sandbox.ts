@@ -16,6 +16,7 @@
  */
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve as resolvePath, sep } from 'node:path';
+import { defaultSlotDir } from './command-slots';
 
 export interface TestsGateSettings {
   allowNetwork?: boolean;
@@ -75,6 +76,9 @@ const literals = (paths: readonly string[]) =>
 export function buildSeatbeltProfile(input: SandboxPaths): string {
   const writable = [input.worktree, input.tempDir, '/dev'];
   const denied = effectiveDenied(input.worktree, input.deniedPaths);
+  // The gate leases: the app holds this command's slot, and a `gated.mjs` inside, which cannot
+  // prove that without `ps`, must run instead of waiting on the app's own lease.
+  const leases = subpaths([real(defaultSlotDir())]);
   // Path rules: they also stop a lane creating a control file that does not exist yet.
   const readOnly = [...new Set((input.readOnlyPaths ?? []).map(real))];
   const pinned = [...new Set((input.pinnedPaths ?? []).map(real))];
@@ -83,6 +87,7 @@ export function buildSeatbeltProfile(input: SandboxPaths): string {
     '(allow default)',
     ...(denied.length ? [`(deny file-read* file-write* ${subpaths(denied)})`] : []),
     `(deny file-write* (require-not (require-any ${subpaths(writable)})))`,
+    `(deny file-read* file-write* ${leases})`,
     ...(readOnly.length || pinned.length
       ? [`(deny file-write* ${[subpaths(readOnly), literals(pinned)].filter(Boolean).join(' ')})`]
       : []),

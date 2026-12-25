@@ -3,6 +3,7 @@ import {
   type SettingsPageContribution,
 } from '@core/primitives/settings/api/page-contribution';
 import { AgentsSettingsPage } from '../browser/agents-page/AgentsSettingsPage';
+import { FactorySettingsPage } from '../browser/factory/factory-settings-page';
 import { BrowserSettingsPage } from '../browser/pages/browser-settings-page';
 import { GeneralSettingsPage } from '../browser/pages/general-settings-page';
 import { IntegrationsSettingsPage } from '../browser/pages/integrations-settings-page';
@@ -50,4 +51,12 @@ export const agentsSettingsPage = defineSettingsPageContribution({
   label: 'Agents',
   icon: 'bot',
   component: AgentsSettingsPage,
+} satisfies SettingsPageContribution<SettingsPageTab>);
+
+/** Ninebrains: placeholder, registered only with FACTORY_ENABLED. */
+export const factorySettingsPage = defineSettingsPageContribution({
+  id: 'factory',
+  label: 'Factory',
+  icon: 'workflow',
+  component: FactorySettingsPage,
 } satisfies SettingsPageContribution<SettingsPageTab>);

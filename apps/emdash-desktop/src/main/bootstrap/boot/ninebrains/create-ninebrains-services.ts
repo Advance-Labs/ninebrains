@@ -19,6 +19,7 @@ import type { ExecProvider } from '@core/features/exec-runs/api/node/types';
 import {
   gateCommandSlots,
   limitShellCommands,
+  startGateBroker,
 } from '@core/features/gates/node/capabilities/command-slots';
 import { createFetchText } from '@core/features/gates/node/capabilities/fetch-text';
 import { isBlockedAddress } from '@core/features/gates/node/capabilities/ip-policy';
@@ -199,6 +200,8 @@ export async function createNinebrainsServices(
   // <userData> to gate commands. A new mkdtemp root per boot (T34), removed on shutdown.
   const reviewRoot = createReviewRoot();
   deps.scope.add(() => reviewRoot.dispose());
+  // #158: sandboxed workers cannot write the gate leases, so the app takes their slots.
+  deps.scope.add(startGateBroker(gateCommandSlots()));
   const checkoutRoot = reviewRoot.path;
 
   const supervisor = new ExecRunSupervisor({
