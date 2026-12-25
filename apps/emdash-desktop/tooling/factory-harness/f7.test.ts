@@ -102,4 +102,55 @@ describe.skipIf(process.platform === 'win32')('F7 budgets and restarts', () => {
     expect(world.job(job.id).state).toBe('ready');
     expect(world.runs).toEqual([]);
   });
+
+  it('starts nothing on a base that is already red when the issue is filed', async () => {
+    world = await startFactoryWorld();
+    world.pr.baseCi = 'failure';
+    const job = await world.file(1);
+    await world.until(() => pause().paused);
+
+    expect(pause().reason).toBe(`CI is red on ${REPO} main`);
+    expect(world.job(job.id).state).toBe('ready');
+    expect(world.runs).toEqual([]);
+  });
+
+  it.each(['close', 'unlabel'] as const)(
+    'archives a waiting job on %s during a Pause, and Resume starts no run',
+    async (change) => {
+      world = await startFactoryWorld();
+      // Paused by a rule, so the job is on record: intake itself is idle during a Pause.
+      world.control.budgets.maxOpenFactoryPrs = 0;
+      const job = await world.file(1);
+      await world.until(() => pause().paused);
+      world.control.budgets.maxOpenFactoryPrs = 3;
+
+      world.issues[change](1);
+      expect(await world.app.service.resumeFactory()).toMatchObject({ success: true });
+      await world.until(() => world.job(job.id).archivedAt !== null || world.runs.length > 0);
+      // A job filed now runs, so the dispatcher had its turn at the archived one too.
+      const next = await world.file(2);
+      await world.opened(next.id);
+
+      expect(world.job(job.id).archivedAt).not.toBeNull();
+      expect(world.runs.map((run) => run.jobId)).toEqual([next.id]);
+    }
+  );
+
+  it('reads the issues again after a restart before it starts a job', async () => {
+    world = await startFactoryWorld({ budgets: { maxOpenFactoryPrs: 0 } });
+    const job = await world.file(1);
+    await world.until(() => pause().paused);
+    world.control.budgets.maxOpenFactoryPrs = 3;
+    await world.restart(() => {
+      // Resumed and closed as the app went down: the stored record is no longer a Pause.
+      world.clearStoredPause();
+      world.issues.close(1);
+      // The dispatcher has its first rounds before intake knows.
+      world.control.issuesDelayMs = 1_000;
+    });
+    await world.until(() => world.job(job.id).archivedAt !== null || world.runs.length > 0);
+
+    expect(world.job(job.id).archivedAt).not.toBeNull();
+    expect(world.runs).toEqual([]);
+  });
 });

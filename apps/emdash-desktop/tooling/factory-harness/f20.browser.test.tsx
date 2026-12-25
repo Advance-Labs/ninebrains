@@ -49,6 +49,8 @@ const row: MissionRow = {
   since: Date.now(),
   tier: null,
   stall: null,
+  stalledConversationIds: [],
+  permissionConversationIds: [],
   ci: null,
   pr: null,
 };

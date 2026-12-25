@@ -26,7 +26,7 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
 | F3, stage B: real git diffs read and tiered as K-03 does | `9bd59222b` | Passed |
 | F5, stage B: intake to one PR marked ready, others only proposals | `9bd59222b` | Passed |
 | F6, stage B: one job, archived on close | `9bd59222b` | Passed |
-| F7, stage B | `f78095122` + review fixes | Passed |
+| F7, stage B, with a base already red when the issue is filed and an issue withdrawn during a Pause or a restart | local merge of `sf/j-02`, `sf/j-03`, `sf/k-01`, `sf/k-03`, `sf/v-04` | Passed |
 | F8, stage B: landing verdicts over K-02's own push | `9bd59222b` | Passed |
 | F20, stage B desktop: **not passed** ("Open PR" has no confirm); what exists renders inert in Chromium | `f78095122` | Done-when not met; the gap is asserted as it behaves |
 | F22, stage B: the factory only reads, pushes factory branches and opens draft/ready PRs; the six attempts are refused or dismissed by a replay | `f78095122` | Passed against the replay; live is R-B |

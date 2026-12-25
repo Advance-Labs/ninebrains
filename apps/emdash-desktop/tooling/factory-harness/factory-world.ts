@@ -44,6 +44,7 @@ import { createLandingSync, type PullRequestReads } from '@core/features/landing
 import { createJobWorktrees } from '@core/features/lanes/node/job-worktrees';
 import type { LaneTasksPort } from '@core/features/lanes/node/lane-ports';
 import type { PullRequest } from '@core/services/pull-requests/api';
+import { createFactoryReadiness } from '@main/bootstrap/boot/ninebrains/factory-readiness';
 
 export const REPO = 'acme/widgets';
 export const PAT = 'github_pat_' + 'a1'.repeat(20);
@@ -198,6 +199,7 @@ function fakeIssues() {
       });
     },
     close: (n: number) => (of(n).open = false),
+    unlabel: (n: number) => (of(n).labeled = false),
   };
 }
 
@@ -219,11 +221,11 @@ export async function startFactoryWorld(options: WorldOptions = {}) {
 
   const issues = fakeIssues();
   const realFetch = globalThis.fetch;
-  vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) =>
-    String(input).startsWith('https://api.github.com')
-      ? issues.handle(String(input), init)
-      : realFetch(input, init)
-  );
+  vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    if (!String(input).startsWith('https://api.github.com')) return realFetch(input, init);
+    await new Promise((resolve) => setTimeout(resolve, control.issuesDelayMs));
+    return issues.handle(String(input), init);
+  });
 
   // GitHub's pull requests, as main's REST calls and PR sync see them.
   const pr = {
@@ -347,6 +349,8 @@ export async function startFactoryWorld(options: WorldOptions = {}) {
     worker: options.worker ?? commitAndComplete,
     freeDiskGb: 100,
     present: true,
+    /** How long GitHub takes to answer about issues. */
+    issuesDelayMs: 0,
     maintainers: ['lucas', 'writer'],
     budgets: factoryBudgetsSchema.parse(options.budgets ?? {}),
   };
@@ -412,6 +416,7 @@ export async function startFactoryWorld(options: WorldOptions = {}) {
       pullRequests,
       onError,
     });
+    const readiness = createFactoryReadiness();
     const gate = new FactoryBudgetGate({
       brain,
       budgets: async () => control.budgets,
@@ -421,6 +426,7 @@ export async function startFactoryWorld(options: WorldOptions = {}) {
       },
       freeDiskGb: async () => control.freeDiskGb,
       baseCi: sync.baseCi,
+      ready: readiness.ready,
     });
     const gates = ['tests', 'reviewer', 'security-review'].map((id) => ({
       ...scriptedGate(id, [true]),
@@ -487,7 +493,11 @@ export async function startFactoryWorld(options: WorldOptions = {}) {
       },
       supervisor,
       verification: 'external',
-      factory: { gate, confirmPresence: async () => control.present },
+      factory: {
+        gate,
+        confirmPresence: async () => control.present,
+        onResume: readiness.onResume,
+      },
       jobWorktrees: { ...jobWorktrees, slotDir: join(root, 'slots') },
       onError,
       dispatch: { intervalMs: 200, debounceMs: 1 },
@@ -500,7 +510,7 @@ export async function startFactoryWorld(options: WorldOptions = {}) {
       brain,
       identity: USER_IDENTITY,
       enabled: true,
-      paused: () => gate.paused(),
+      pause: () => gate.load(),
       settings: {
         get: async () => ({
           ...intakeSettings,
@@ -518,6 +528,10 @@ export async function startFactoryWorld(options: WorldOptions = {}) {
     });
     runner.start();
     service.start();
+    readiness.bind({ intake, landing: sync });
+    const stopIntake = intake.start();
+    const stopSync = sync.start();
+    let stopped = false;
     return {
       brain,
       gate,
@@ -525,6 +539,12 @@ export async function startFactoryWorld(options: WorldOptions = {}) {
       intake,
       sync,
       async stop() {
+        if (stopped) return;
+        stopped = true;
+        stopIntake();
+        stopSync();
+        // A pass still running would write to the closed Brain.
+        await Promise.all([intake.sync(), sync.poll()]);
         await service.dispose();
         runner.stop();
         await endpoint.close();
@@ -552,6 +572,8 @@ export async function startFactoryWorld(options: WorldOptions = {}) {
     get app() {
       return app;
     },
+    /** What a Resume stores. */
+    clearStoredPause: () => writeFileSync(statePath, JSON.stringify(DEFAULT_FACTORY_STATE)),
     jobs,
     job: (id: string) => app.brain.getJob(USER_IDENTITY, id),
     jobOf: (issue: number) =>
@@ -584,8 +606,9 @@ export async function startFactoryWorld(options: WorldOptions = {}) {
       });
     },
     /** Quit and launch again: only the Brain DB, the settings and the worktrees survive. */
-    async restart() {
+    async restart(whileDown?: () => void) {
       await app.stop();
+      whileDown?.();
       app = await boot();
     },
     async dispose() {
