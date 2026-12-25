@@ -57,7 +57,13 @@ export function makeBrain(store: BrainStore, options: { lanes?: boolean } = {}):
 
 /** Drives a ready job all the way to done through lane `lane`. */
 export function finish(brain: Brain, lane: Identity, jobId: string): void {
-  brain.claimJob(lane, jobId, { start: true });
+  if (lane.role === 'lane' && brain.getJob(BRAIN, jobId).source) {
+    // A factory job is never claimed: the app assigns it (J-02).
+    brain.assignJob(BRAIN, jobId, lane.laneId);
+    brain.startRun(BRAIN, { jobId, laneId: lane.laneId, mode: 'unattended' });
+  } else {
+    brain.claimJob(lane, jobId, { start: true });
+  }
   brain.completeJob(lane, jobId, { summary: `did ${jobId}` });
   brain.recordGateResult(BRAIN, jobId, { pass: true });
 }

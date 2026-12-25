@@ -6,7 +6,9 @@
  * here and nowhere else; `dispatchTick` and the dispatcher only call it.
  *
  * Default policy, in priority order:
- *   1. Eligibility: only `idle` lanes in the job's project.
+ *   1. Eligibility: only `idle` lanes in the job's project. A factory job (one
+ *      with a `source`) only goes to a Claude lane: its worktree is refused for
+ *      any other provider, which would block the job instead of leaving it ready.
  *   2. Independence (review jobs only): if any eligible lane runs a
  *      different provider from the author, only those lanes are considered.
  *      A reviewer on the same model tends to agree with itself.
@@ -28,7 +30,7 @@ export interface RoutingHistory {
   edges?: readonly JobEdge[];
 }
 
-export type RoutableJob = Pick<Job, 'id' | 'projectId' | 'hints'>;
+export type RoutableJob = Pick<Job, 'id' | 'projectId' | 'hints' | 'source'>;
 
 const FILE_OVERLAP_WEIGHT = 1;
 const DEPENDENCY_CHAIN_WEIGHT = 2;
@@ -39,7 +41,10 @@ export function pickLane(
   history: RoutingHistory
 ): LaneId | null {
   let candidates = lanes.filter(
-    (lane) => lane.status === 'idle' && lane.projectId === job.projectId
+    (lane) =>
+      lane.status === 'idle' &&
+      lane.projectId === job.projectId &&
+      (!job.source || lane.provider === 'claude')
   );
   if (candidates.length === 0) return null;
 
