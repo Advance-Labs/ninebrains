@@ -18,7 +18,10 @@ import type { NinebrainsServices } from './create-ninebrains-services';
 export function createIntake(deps: {
   db: AppDb;
   scope: Scope;
-  ninebrains: Pick<NinebrainsServices, 'brain'>;
+  ninebrains: Pick<NinebrainsServices, 'brain'> & {
+    /** J-02's persisted Pause. */
+    factoryGate?: { paused(): Promise<boolean> };
+  };
   github: FactoryIssueReaderDependencies;
   resolveProjectRepositoryUrls(projectId: string): Promise<string[]>;
 }): IntakeService {
@@ -31,25 +34,25 @@ export function createIntake(deps: {
     brain: deps.ninebrains.brain.brain,
     identity: USER_IDENTITY,
     enabled: true,
-    // ponytail: the dispatcher's pause; J-02's persisted Pause record replaces it.
-    paused: () => {
+    paused: async () => {
       const { paused, stopLatched } = deps.ninebrains.brain.dispatcher.state;
-      return paused || stopLatched;
+      // The stored record, read on every sync: the first one after a restart sees it too.
+      return paused || stopLatched || ((await deps.ninebrains.factoryGate?.paused()) ?? false);
     },
     settings: {
       get: async () => (await store.get('settings')) ?? { repos: [], githubMaintainers: {} },
       set: (settings) => store.setOrThrow('settings', settings),
     },
     github: createFactoryIssueReader(deps.github),
-    projectIdForRepo: async (repo) => {
+    projectForRepo: async (repo) => {
       const url = `https://github.com/${repo}`;
       const rows = await deps.db
-        .select({ id: projects.id })
+        .select({ id: projects.id, baseRef: projects.baseRef })
         .from(projects)
         .where(isNull(projects.deletedAt));
-      for (const { id } of rows) {
+      for (const { id, baseRef } of rows) {
         const urls = await deps.resolveProjectRepositoryUrls(id);
-        if (urls.some((candidate) => candidate.toLowerCase() === url)) return id;
+        if (urls.some((candidate) => candidate.toLowerCase() === url)) return { id, baseRef };
       }
       return null;
     },

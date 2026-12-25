@@ -176,13 +176,13 @@ function setup(
     brain,
     identity: USER,
     enabled: options.enabled ?? true,
-    paused: () => state.paused,
+    paused: async () => state.paused,
     settings: { get: async () => settings, set: async (next) => void (settings = next) },
     github: createFactoryIssueReader({
       listAccounts: async () => [{ accountId: 'a', login: 'nb-bot', host: 'github.com' }],
       getToken: async () => ({ success: true, data: 'github_pat_test' }),
     }),
-    projectIdForRepo: async () => 'p1',
+    projectForRepo: async () => ({ id: 'p1', baseRef: 'origin/main' }),
     confirmPresence,
     log: { warn },
   });
@@ -206,6 +206,7 @@ describe('GitHub intake trust rule', () => {
     expect(job).toMatchObject({
       state: 'ready',
       repo: 'acme/widgets',
+      baseBranch: 'main',
       source: { kind: 'github-issue', externalId: 'acme/widgets#1', trusted: true },
     });
     expect(job.source!.trustedContentHash).toMatch(/^[0-9a-f]{64}$/);
