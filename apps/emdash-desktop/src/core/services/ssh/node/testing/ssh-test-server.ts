@@ -1,3 +1,4 @@
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { connect } from 'node:net';
 import ssh2 from 'ssh2';
@@ -12,8 +13,48 @@ export type SshTestServer = {
 
 export function generateHostKey(type: 'ed25519' | 'ecdsa' = 'ed25519'): string {
   return type === 'ed25519'
-    ? ssh2.utils.generateKeyPairSync('ed25519').private
+    ? generateEd25519Key()
     : ssh2.utils.generateKeyPairSync('ecdsa', { bits: 256 }).private;
+}
+
+/**
+ * An unencrypted OpenSSH private key. Not from ssh2: its generator strips leading zero bytes from
+ * the public key, so about 1 in 256 of its ed25519 keys is "Malformed OpenSSH private key".
+ */
+function generateEd25519Key(): string {
+  const jwk = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' });
+  const publicKey = Buffer.from(jwk.x!, 'base64url');
+  const seed = Buffer.from(jwk.d!, 'base64url');
+  const uint32 = (value: number) => {
+    const buffer = Buffer.alloc(4);
+    buffer.writeUInt32BE(value);
+    return buffer;
+  };
+  const field = (value: Buffer | string) => {
+    const bytes = Buffer.from(value);
+    return Buffer.concat([uint32(bytes.length), bytes]);
+  };
+  const publicFields = Buffer.concat([field('ssh-ed25519'), field(publicKey)]);
+  const check = randomBytes(4);
+  const secret = Buffer.concat([
+    check,
+    check,
+    publicFields,
+    field(Buffer.concat([seed, publicKey])),
+    field(''),
+  ]);
+  const padding = Buffer.from([1, 2, 3, 4, 5, 6, 7]).subarray(0, -secret.length & 7);
+  const body = Buffer.concat([
+    Buffer.from('openssh-key-v1\0'),
+    field('none'),
+    field('none'),
+    field(''),
+    uint32(1),
+    field(publicFields),
+    field(Buffer.concat([secret, padding])),
+  ]).toString('base64');
+  const lines = body.match(/.{1,70}/g)!.join('\n');
+  return `-----BEGIN OPENSSH PRIVATE KEY-----\n${lines}\n-----END OPENSSH PRIVATE KEY-----\n`;
 }
 
 /** A real in-process SSH server on loopback. It can also forward, so it works as a jump host. */
