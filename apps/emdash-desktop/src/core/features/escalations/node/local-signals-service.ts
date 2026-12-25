@@ -168,10 +168,15 @@ export class LocalSignalsService {
           projectId: row.projectId,
           taskId: row.taskId,
           stall: null,
+          stalledConversationIds: [],
           permissionConversationIds: [],
         });
         if (pending) signal.permissionConversationIds.push(row.conversationId);
-        if (stall && signal.stall !== 'second') signal.stall = stall;
+        if (stall && signal.stall !== stall && signal.stall !== 'second') {
+          signal.stall = stall;
+          signal.stalledConversationIds = [];
+        }
+        if (stall && signal.stall === stall) signal.stalledConversationIds.push(row.conversationId);
       }
 
       const notificationType = this.notificationTypes.get(row.conversationId) ?? null;
