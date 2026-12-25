@@ -28,6 +28,7 @@
     "db:generate:app": "drizzle-kit generate",
     "generate:pr-schema": "tsx scripts/generate-pr-schema.ts",
     "db:fixtures": "vitest run --project fixtures",
+    "test:factory": "vitest run --project factory",
     "test:migrations": "vitest run --project migrations",
     "db:reset": "tsx scripts/db-reset.ts",
     "test": "vitest run --project \"!fixtures\"",
