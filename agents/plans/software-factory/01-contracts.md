@@ -679,8 +679,10 @@ export const pushPayloadSchema = z
   `admin` with sudo.
 - Counter rule: if the stored and received `signCount` are both 0, skip the comparison; otherwise the
   received value must be greater. The nonce is the replay control in every case.
-- VAPID JWTs carry `sub` (a `mailto:` from config). The PWA compares the host's current
-  `applicationServerKey` with the one it subscribed with and resubscribes on change.
+- VAPID JWTs carry `sub` (a `mailto:` from config). The PWA reads the host's current
+  `applicationServerKey` with `devices.pushKey`, compares it with the one it subscribed with and
+  resubscribes on change. `PushSender.applicationServerKey()` backs it: base64url of the uncompressed
+  P-256 point, or `null` until N-05 has created the key.
 - **Test-push ack** (R4-29) is not a Wire call: the service worker, inside the push event, sends
   `POST /push-ack` with body `{deviceToken, ref}` (same origin, so the gateway's Origin and Host
   checks apply). The gateway checks the token hash and that `ref` is the latest test push for that
@@ -873,6 +875,7 @@ export const authHelloSchema = z.discriminatedUnion("role", [
 | `devices.register(phoneRegistrationSchema)` → `{deviceId, token}` | none                                                           | phone role only; token inert until activated                                                      |
 | `devices.list`                                                    | desktop                                                        |                                                                                                   |
 | `devices.revoke(id)`                                              | desktop, **presence**                                          | closes open sockets                                                                               |
+| `devices.pushKey` → `{applicationServerKey}`                      | phone                                                          | VAPID public key, `null` until the host has one (§3.4)                                            |
 | `devices.setPushSubscription(sub)`                                | phone                                                          | host allowlist (§3.4)                                                                             |
 | `heartbeat` live model                                            | desktop, phone                                                 |                                                                                                   |
 
@@ -928,6 +931,7 @@ export interface TriageModel {
   >;
 }
 export interface PushSender {
+  applicationServerKey(): Promise<string | null>; // base64url, null until a key exists
   // N implements on `web-push` (declared in packages/core)
   send(
     sub: PushSubscription,
