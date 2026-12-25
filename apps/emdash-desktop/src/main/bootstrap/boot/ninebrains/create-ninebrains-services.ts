@@ -38,9 +38,12 @@ import { createProjectPrefsService } from '@core/features/gates/node/project-pre
 import { createMementoProjectPrefsStore } from '@core/features/gates/node/rigor/project-prefs';
 import type { GateLaneTarget, NotificationPublisher } from '@core/features/gates/node/runner/ports';
 import type { GatesWireService } from '@core/features/gates/node/wire-controller';
-import type { BaseCiStatus } from '@core/features/landing/api';
 import { createFactoryLanding } from '@core/features/landing/node/factory-landing';
-import { createLandingSync, type PullRequestReads } from '@core/features/landing/node/landing-sync';
+import {
+  createLandingSync,
+  type LandingSync,
+  type PullRequestReads,
+} from '@core/features/landing/node/landing-sync';
 import type { LandingWireService } from '@core/features/landing/node/wire-controller';
 import { createJobWorktrees } from '@core/features/lanes/node/job-worktrees';
 import type { LaneService } from '@core/features/lanes/node/lane-service';
@@ -84,6 +87,7 @@ import { createElectronCdpGateHost } from '@main/host/ninebrains/electron-gate-h
 import { confirmPresence } from '@main/host/presence';
 import { encryptedAppSecretsStore } from '@main/host/secrets/encrypted-app-secrets-store';
 import { resolveBrainMcpBin } from './brain-mcp-bin';
+import { createFactoryReadiness, type FactoryInputs } from './factory-readiness';
 import {
   createKeychainSecretResolver,
   createKeychainSecretStore,
@@ -130,6 +134,11 @@ export type NinebrainsServices = {
   readonly landing: LandingWireService | undefined;
   /** Software factory: the persisted budgets and Pause. Undefined with FACTORY_ENABLED off. */
   readonly factoryGate: FactoryBudgetGate | undefined;
+  /**
+   * Starts following PRs and base CI, and lets factory jobs run once `intake` has read their issues.
+   * Called last: the first poll already needs the project's GitHub account.
+   */
+  startFactory(intake: FactoryInputs['intake']): void;
   resolveLaneLaunch(
     conversationId: string,
     upstream: NinebrainsLaunchInput
@@ -327,14 +336,14 @@ export async function createNinebrainsServices(
   };
 
   // Software factory (J-02): budgets and the persistent Pause. Dark without FACTORY_ENABLED.
-  // The landing sync below fills this in; until its first poll every base is `unknown`.
-  let landingBaseCi: BaseCiStatus | undefined;
+  // Intake and landing sync are built later; until `startFactory` binds them no factory job starts.
+  const readiness = createFactoryReadiness();
   const factoryProfiles = createProfilesRepo(opened.connection);
   const factory = FACTORY_ENABLED
     ? {
         gate: new FactoryBudgetGate({
           brain,
-          baseCi: { get: (repo, branch) => landingBaseCi?.get(repo, branch) ?? 'unknown' },
+          ready: readiness.ready,
           budgets: () => deps.appSettings.get('ninebrains.factoryBudgets'),
           state: {
             get: () => deps.appSettings.get('ninebrains.factoryState'),
@@ -344,9 +353,10 @@ export async function createNinebrainsServices(
             const disk = await statfs(userDataDir);
             return (disk.bavail * disk.bsize) / 1e9;
           },
-          // K binds `gate.baseCi` once its landing sync exists.
+          // `baseCi` is bound below, once the landing sync exists.
         }),
         confirmPresence: (reason: string) => confirmPresence(reason),
+        onResume: readiness.onResume,
         priceOf: (profileId: string) => factoryProfiles.get(profileId)?.price,
       }
     : undefined;
@@ -466,8 +476,9 @@ export async function createNinebrainsServices(
     : undefined;
 
   // Software factory (K-03): follow the PR until it is merged or closed. Dark with `landing`.
+  let landingSync: LandingSync | undefined;
   if (landing) {
-    const sync = createLandingSync({
+    landingSync = createLandingSync({
       brain,
       git: landingGit,
       builderToken: deps.builderToken,
@@ -479,8 +490,7 @@ export async function createNinebrainsServices(
       pullRequests: deps.pullRequests,
       onError,
     });
-    landingBaseCi = sync.baseCi;
-    deps.scope.add(sync.start());
+    if (factory) factory.gate.baseCi = landingSync.baseCi;
   }
 
   const gates = createGatesServices({
@@ -610,6 +620,11 @@ export async function createNinebrainsServices(
     routing,
     landing,
     factoryGate: factory?.gate,
+    startFactory(intake) {
+      if (!landingSync) return;
+      readiness.bind({ intake, landing: landingSync });
+      deps.scope.add(landingSync.start());
+    },
     resolveLaneLaunch: (conversationId, upstream) =>
       brainService.resolveSessionLaunch(conversationId, upstream) ??
       laneService.resolveLaneLaunch(conversationId, upstream),
