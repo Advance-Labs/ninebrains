@@ -19,6 +19,7 @@ import type { ProjectPrefsStore } from './rigor/project-prefs';
 import { RigorResolver, type GatesSettingsSource } from './rigor/rigor';
 import { GateRunnerService, type GateRunnerBrain } from './runner/gate-runner';
 import type {
+  FactoryGates,
   GateLaneResolver,
   GateRunnerCapabilities,
   NotificationPublisher,
@@ -42,6 +43,8 @@ export interface GatesServicesDeps {
   lanes: GateLaneResolver;
   capabilities: GateRunnerCapabilities;
   screenshots?: ScreenshotHost;
+  /** Software factory K-02. */
+  factory?: FactoryGates;
   /** `packs.createGates()`. */
   extraGates?: () => Gate[];
   /** `app.getPath('userData')`. Evidence lives in `<userData>/ninebrains/evidence`. */
@@ -73,6 +76,7 @@ export function createGatesServices(deps: GatesServicesDeps): GatesServices {
     rigor: deps.rigor,
     capabilities: deps.capabilities,
     screenshots: deps.screenshots,
+    factory: deps.factory,
     extraGates: deps.extraGates,
     evidenceRoot,
     onError,

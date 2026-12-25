@@ -6,6 +6,7 @@ import { err, ok, type Result } from '@emdash/shared';
 import { eq } from 'drizzle-orm';
 import { storedGitSettingsFromRow } from '@core/features/projects/api/node/settings/effective-settings';
 import type { WorkspaceIdentity } from '@core/features/workspaces/api/node/workspace-identity-service';
+import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import type { Automation, AutomationDefinitionError } from '@core/primitives/automations/api';
 import { getLocalTimeZone } from '@core/primitives/automations/api';
 import { hostPathFromNative } from '@core/primitives/desktop-runtime/api';
@@ -179,7 +180,9 @@ async function buildAutomationDeploymentOnce(
   return ok({
     automationId: automation.id,
     revision: automation.revision,
-    enabled: automation.enabled,
+    // Ninebrains: H-05. No limit reaches an automation's session, so with the factory on it
+    // deploys disabled. This covers remote hosts; the local runtime is also started off.
+    enabled: FACTORY_ENABLED ? false : automation.enabled,
     name: automation.name.trim(),
     schedule: {
       expr: automation.triggerConfig.expr.trim(),

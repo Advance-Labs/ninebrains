@@ -1,6 +1,6 @@
 /**
- * The merge path for Ninebrains (`pnpm run merge <pr>`). Branch protection is not available on
- * this private free-plan repo, so this script is where the merge rules live:
+ * The merge path for Ninebrains (`pnpm run merge <pr>`). This script holds the merge rules; a
+ * GitHub ruleset can enforce some of them server-side, but not all:
  * - the PR is open and not a draft, and its title is a Conventional Commit;
  * - `ci-ok` is green on the PR's exact head commit (require-green.mjs);
  * - the branch is 0 commits behind its base, so what CI tested is what lands;

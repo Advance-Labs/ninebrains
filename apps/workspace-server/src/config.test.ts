@@ -17,6 +17,40 @@ describe('loadWorkspaceServerConfig', () => {
     });
   });
 
+  // Ninebrains: software-factory keys.
+  it('leaves unset factory keys out and reads them from EMDASH_WS_', () => {
+    const config = expectLoaded(
+      loadWorkspaceServerConfig(['factory'], {
+        EMDASH_WS_FACTORY_ENABLED: 'true',
+        EMDASH_WS_AUDIT_LOG_PATH: '/var/log/ninebrains-audit/audit.log',
+        EMDASH_WS_GATEWAY_LISTEN: '127.0.0.1:443',
+        EMDASH_WS_PINNED_SERVER_SHA256: 'a'.repeat(64),
+      })
+    );
+
+    expect(config).toEqual({
+      command: 'factory',
+      appVersion: '0.0.0',
+      serve: { kind: 'socket', path: undefined },
+      factory: {
+        enabled: true,
+        auditLogPath: '/var/log/ninebrains-audit/audit.log',
+        gatewayListen: '127.0.0.1:443',
+        pinnedServerSha256: 'a'.repeat(64),
+      },
+    });
+  });
+
+  // Ninebrains: factory commands parse their own argv.
+  it.each([
+    ['authorize-desktop', 'abc'],
+    ['doctor', '--audit'],
+  ] as const)('passes %s %s through to the command', (command, arg) => {
+    const config = expectLoaded(loadWorkspaceServerConfig([command, arg], {}));
+
+    expect(config).toMatchObject({ command, args: [arg] });
+  });
+
   it('preserves legacy socket serving args', () => {
     const config = expectLoaded(loadWorkspaceServerConfig(['--socket', '/tmp/workspace.sock'], {}));
 
