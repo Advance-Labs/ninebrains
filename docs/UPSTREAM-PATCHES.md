@@ -1932,7 +1932,9 @@ All of it is off unless `FACTORY_ENABLED` is on (SEC-49), except the longer secr
 |---|---|
 | `src/core/features/github/node/services/git-credential-server.ts` | An agent session's channel is served only a fine-grained PAT. The user's terminals and the app's own git operations are unchanged. |
 | `src/core/features/github/api/node/services/git-credentials-service.ts` | `resolveSessionSpec` takes `agent`; an agent session with no account, or on "system", gets credential helpers scrubbed. |
-| `src/core/features/conversations/node/tui-conversation-provider.ts` | Asks as an agent; gives the session `gh` with the fine-grained PAT or no login (an empty `GH_CONFIG_DIR`, placeholder `GH_TOKEN`); lets a lane launch replace the git credential spec; and starts a plain Claude task in ninebrains with no MCP servers or claude.ai connectors. |
+| `src/core/features/conversations/node/tui-conversation-provider.ts` | Asks as an agent; gives the session `gh` with the fine-grained PAT or no login (an empty `GH_CONFIG_DIR`, placeholder `GH_TOKEN`); lets a lane launch replace the git credential spec; and starts a plain Claude task in ninebrains with no MCP servers or claude.ai connectors. On another host the project's remote URLs decide, and unreadable ones count as ninebrains. |
+| `src/main/bootstrap/boot/phases/services.ts` | `getProjectRemoteUrls` reads the project's remotes on its own host for that check. |
+| `src/core/features/conversations/node/tui-conversation-provider.test.ts` | Supplies `getProjectRemoteUrls`. |
 | `src/core/features/automations/node/deployment-builder.ts` | Automations deploy disabled. |
 | `src/main/gateway/desktop-workers.ts` | Starts the local automations runtime with `sessionsOff`. |
 | `packages/core/src/runtimes/automations/node/{runtime,component,worker-spec}.ts` | `sessionsOff`: deployments are stored, nothing runs. |
