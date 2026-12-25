@@ -9,6 +9,12 @@ import { resolveGitHubRepository } from '../../../integrations/impl/github/repo-
 import { clampIssueLimit, normalizeSearchTerm } from '../../helpers/provider-inputs';
 import { defineIssuesPlugin, registerIssuesPluginBehavior } from '../../plugin';
 import type { IssueListResult, IssueQueryOpts, IssueSearchOpts } from '../../types';
+import {
+  getCollaboratorPermission,
+  getIssueHistory,
+  listIssuesByLabel,
+  listRepositoryAdmins,
+} from './intake';
 import { toIssueData } from './mapper';
 
 export async function listIssues(
@@ -77,5 +83,12 @@ const plugin = defineIssuesPlugin(
 );
 
 export const provider = registerIssuesPluginBehavior(plugin, {
-  issues: { listIssues, searchIssues },
+  issues: {
+    listIssues,
+    searchIssues,
+    listIssuesByLabel,
+    getIssueHistory,
+    getCollaboratorPermission,
+    listRepositoryAdmins,
+  },
 });

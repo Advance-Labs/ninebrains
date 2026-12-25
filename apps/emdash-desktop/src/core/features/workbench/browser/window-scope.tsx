@@ -1,7 +1,9 @@
 import { toast } from '@emdash/ui/react/primitives';
 import { useLayoutEffect, type ReactNode } from 'react';
 import { captureDevPerfTrace } from '@core/features/dev-perf/api/browser/capture-trace';
+import { useReportFocusedTask } from '@core/features/escalations/contributions/use-report-focused-task';
 import { lanesViewDef } from '@core/features/lanes/contributions/views';
+import { toggleMissionControl } from '@core/features/mission-control/contributions/navigation';
 import { plannerViewDef } from '@core/features/planner/contributions/views';
 import { getProjectManagerStore } from '@core/features/projects/api/browser/stores/project-selectors';
 import { projectViewDef } from '@core/features/projects/contributions/views';
@@ -13,6 +15,7 @@ import {
 import { taskViewDef } from '@core/features/tasks/contributions/views';
 import { applyHistoryEntry } from '@core/features/workbench/browser/nav-buttons';
 import { useWorkspaceLayoutContext } from '@core/features/workbench/contributions/browser/layout-provider';
+import { homeViewDef } from '@core/features/workbench/contributions/views';
 import { openModal } from '@core/manifests/browser/modal-api';
 import { projectAvailabilityUi } from '@core/manifests/browser/project-availability-ui';
 import { windowScope } from '@core/manifests/browser/scope-catalog';
@@ -47,10 +50,15 @@ export function WindowScope({ children }: { readonly children: ReactNode }) {
         ? projectParams?.projectId
         : undefined;
   const currentTaskId = currentView === 'task' ? taskParams?.taskId : undefined;
+  useReportFocusedTask(currentTaskId); // Ninebrains: E-05
 
   const implementation = {
     'app.settings': () => ({
       execute: () => toggleSettingsView(),
+    }),
+    // Ninebrains: only in the window scope while MISSION_CONTROL_ENABLED is on.
+    'app.toggleMissionControl': () => ({
+      execute: () => toggleMissionControl(getNavigation(), getNavigationHistory(), homeViewDef()),
     }),
     'app.newProject': () => ({
       execute: () => {
