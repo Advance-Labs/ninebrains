@@ -37,6 +37,11 @@ export interface TriageModel {
 
 /** N implements on `web-push`. */
 export interface PushSender {
+  /**
+   * The VAPID public key as base64url of the uncompressed P-256 point (65 bytes); `null` until one
+   * exists. The phone resubscribes when it changes.
+   */
+  applicationServerKey(): Promise<string | null>;
   send(
     sub: PushSubscription,
     payload: PushPayload,
