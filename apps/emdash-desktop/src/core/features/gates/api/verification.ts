@@ -49,6 +49,9 @@ export const attemptVerdictSchema = z.object({
   gates: z.array(gateVerdictSchema),
   skipped: z.array(z.string()),
   at: z.number(),
+  /** Factory jobs: the commit the gates ran on, and the base main computed for it. */
+  headSha: z.string().optional(),
+  baseSha: z.string().optional(),
 });
 export type AttemptVerdict = z.infer<typeof attemptVerdictSchema>;
 

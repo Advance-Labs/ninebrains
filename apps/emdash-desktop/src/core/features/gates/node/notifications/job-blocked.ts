@@ -5,6 +5,7 @@
  * (SEAMS §3.11).
  */
 import type { BrainEmitter, Job } from '@ninebrains/brain-core';
+import { MISSION_CONTROL_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import type { NotificationTarget, PublishNotification } from '@core/services/notifications/api';
 import type { NotificationPublisher } from '../runner/ports';
 
@@ -53,6 +54,9 @@ export function installJobBlockedNotifications(
       const target = (await deps.resolveTarget?.(job).catch(() => undefined)) ?? {
         kind: 'none' as const,
       };
+      // Mission Control's needs-you notification covers a job with a task, and every factory job
+      // (features/escalations).
+      if (MISSION_CONTROL_ENABLED && (target.kind === 'task' || job.source)) return;
       service.publish(jobBlockedNotification(job, reason, target));
     })().catch((error: unknown) => deps.onError?.('gates: blocked notification failed', error));
   });
