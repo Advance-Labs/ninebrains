@@ -166,6 +166,39 @@ describe('gate runner verdicts', () => {
   });
 });
 
+describe('reviewer runs are tied to their job', () => {
+  it('tags every spawnReviewer call with the job id, so its cost can be counted', async () => {
+    const seen: unknown[] = [];
+    const gate = scriptedGate('tests', [true]);
+    const f = await setup({
+      gates: [
+        {
+          ...gate,
+          run: async (ctx) => {
+            await ctx.capabilities.spawnReviewer('p', {
+              signal: ctx.signal,
+              cwd: ctx.worktreePath,
+              tools: 'read-only',
+              attachments: [],
+              purpose: 'reviewer',
+            });
+            return gate.run(ctx);
+          },
+        },
+      ],
+      capabilities: {
+        spawnReviewer: async (_prompt, opts) => {
+          seen.push(opts);
+          return { text: '' };
+        },
+      },
+    });
+    const job = f.createJob();
+    await f.runner.verifyJob(job.id);
+    expect(seen).toEqual([expect.objectContaining({ jobId: job.id })]);
+  });
+});
+
 describe('SEC-22 worker artifacts are not evidence', () => {
   it('gates never see the worker artifacts; the manifest holds only gate output', async () => {
     const tests = scriptedGate('tests', [true]);

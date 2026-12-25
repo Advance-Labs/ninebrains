@@ -1,6 +1,7 @@
 import type { Brain, Identity, Job, LaneStatus as BrainLaneStatus } from '@ninebrains/brain-core';
 import type { LaneRunMode } from '@core/features/lanes/api';
 import { canPaste, type LaneAgentState, type PasteOutcome } from './attended';
+import { isFactoryJob, type FactoryBudgetGate } from './budgets';
 import { buildJobPrompt } from './job-prompt';
 
 /** Main's own identity for dispatch bookkeeping. Never minted as a token. */
@@ -36,6 +37,8 @@ export interface DispatcherPorts {
   paste(lane: DispatchLane, prompt: string): Promise<PasteOutcome>;
   /** Unattended: run the job with `claude -p`. Resolves when the run has ended. */
   runUnattended(lane: DispatchLane, job: Job): Promise<void>;
+  /** Ninebrains: factory budgets and Pause. Holds factory jobs only; absent: nothing is held. */
+  factory?: Pick<FactoryBudgetGate, 'paused' | 'allow'>;
   onError(context: string, error: unknown): void;
   onChange?(): void;
 }
@@ -64,6 +67,8 @@ export class Dispatcher {
   private latched = false;
   private readonly modes = new Map<string, LaneRunMode>();
   private readonly inFlight = new Set<string>();
+  /** Ninebrains: factory jobs the budgets refused, left out of the plan until a round refuses none. */
+  private readonly refused = new Set<string>();
   private chain: Promise<unknown> = Promise.resolve();
   private scheduled: ReturnType<typeof setTimeout> | null = null;
   private interval: ReturnType<typeof setInterval> | null = null;
@@ -184,10 +189,23 @@ export class Dispatcher {
     this.parkStaleLanes(lanes);
 
     const records: DispatchRecord[] = [];
-    for (const { jobId, laneId } of brain.planDispatch(APP_IDENTITY)) {
+    // Ninebrains: a paused factory keeps its jobs out of the plan, so they take no lane.
+    const held = (await this.ports.factory?.paused()) ?? false;
+    const plan = brain.planDispatch(APP_IDENTITY, {
+      skip: (job) => isFactoryJob(job) && (held || this.refused.has(job.id)),
+    });
+    let refusals = 0;
+    for (const { jobId, laneId } of plan) {
       if (this.paused || this.latched) break;
       const lane = lanes.get(laneId);
       if (!lane) continue;
+      if (!(await this.factoryAllows(jobId))) {
+        // Its lane goes to the next job in line on the next round, not back to this one.
+        this.refused.add(jobId);
+        refusals++;
+        continue;
+      }
+      if (this.paused || this.latched) break;
       let job: Job;
       try {
         job = brain.assignJob(APP_IDENTITY, jobId, laneId);
@@ -197,7 +215,22 @@ export class Dispatcher {
       }
       records.push(await this.apply(lane, job));
     }
+    if (refusals > 0) this.schedule();
+    else this.refused.clear();
     return records;
+  }
+
+  /** Ninebrains: budgets are checked before each factory dispatch. An error holds the job. */
+  private async factoryAllows(jobId: string): Promise<boolean> {
+    const { factory, brain } = this.ports;
+    if (!factory) return true;
+    try {
+      const job = brain.getJob(APP_IDENTITY, jobId);
+      return !isFactoryJob(job) || (await factory.allow(job));
+    } catch (error) {
+      this.ports.onError('brain: factory budget check failed', error);
+      return false;
+    }
   }
 
   private async apply(lane: DispatchLane, job: Job): Promise<DispatchRecord> {

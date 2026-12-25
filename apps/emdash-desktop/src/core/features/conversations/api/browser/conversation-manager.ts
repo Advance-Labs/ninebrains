@@ -244,9 +244,9 @@ export class ConversationManagerStore implements Disposable {
       runInAction(() => {
         conversationStore.status = payload.status;
         conversationStore.seen = payload.seen;
-        if (payload.status !== 'awaiting-input') {
-          conversationStore.lastNotificationType = null;
-        }
+        // Ninebrains: keep the prompt type for Mission Control's grouping.
+        conversationStore.lastNotificationType =
+          payload.status === 'awaiting-input' ? (payload.notificationType ?? null) : null;
       });
     });
   }

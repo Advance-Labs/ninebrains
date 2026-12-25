@@ -1,3 +1,4 @@
+import { jobLandingSchema } from '@ninebrains/brain-core/types';
 import { z } from 'zod';
 import { laneRunModeSchema } from '@core/features/lanes/api';
 
@@ -57,6 +58,10 @@ export const brainJobViewSchema = z.object({
   /** The Brain session that created the job, if one did. Lane replies go there. */
   createdByBrain: z.string().nullable(),
   updatedAt: z.number(),
+  /** A `proposed` job from an untrusted source: waiting for the user's Start, not on a dependency. */
+  proposed: z.boolean(),
+  /** Factory jobs only. */
+  landing: jobLandingSchema.pick({ state: true, ci: true, tier: true, reason: true }).nullable(),
 });
 export type BrainJobView = z.infer<typeof brainJobViewSchema>;
 
@@ -120,6 +125,14 @@ export type BrainRunBudgetsView = z.infer<typeof brainRunBudgetsViewSchema>;
 
 export const brainDispatcherViewSchema = z.object({
   paused: z.boolean(),
+  /** Ninebrains: the software factory's persisted Pause, when it is on. */
+  factoryPause: z
+    .object({
+      reasons: z.array(z.string()),
+      source: z.enum(['user', 'budget', 'host']).nullable(),
+    })
+    .nullable()
+    .optional(),
   /** Global STOP latched: no dispatch and no runs until cleared. */
   stopLatched: z.boolean(),
   laneModes: z.record(z.string(), laneRunModeSchema),

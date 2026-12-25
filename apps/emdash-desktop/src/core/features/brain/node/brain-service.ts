@@ -18,10 +18,13 @@ import type {
 import type { LaneConfig, LaneRunMode } from '@core/features/lanes/api';
 import type { PackLaunch } from '@core/features/packs/api/launch';
 import type { LaunchRouting } from '@core/features/routing/api/node/launch-env';
+import { usd } from '@core/features/routing/api/node/price';
+import type { ProfilePrice } from '@core/features/routing/api/profile';
 import type { BrainAddress, BrainDispatcherView, BrainError } from '../api';
 import { pastePrompt, type LaneAgentState } from './attended';
 import { BrainSessions, type BrainSessionPorts } from './brain-sessions';
 import { BrainViews, doneView, noteView } from './brain-views';
+import { isFactoryJob, type FactoryBudgetGate } from './budgets';
 import { APP_IDENTITY, Dispatcher, type DispatchLane } from './dispatcher';
 import { brainLaunchKey, laneLaunchKey, type BrainEndpoint } from './endpoint';
 import { brainEvents } from './event-host';
@@ -102,6 +105,16 @@ export interface BrainServiceDeps {
   claudeConfigDir?: string;
   /** Model routing. Without it a lane on a model profile refuses to launch. */
   routing?: BrainRoutingPort;
+  /** The software factory's budgets and Pause; wired only with `FACTORY_ENABLED`. */
+  factory?: {
+    gate: FactoryBudgetGate;
+    /** H-10's presence helper. Resume runs only after it resolves true (R5-4). */
+    confirmPresence(reason: string): Promise<boolean>;
+    /** Runs once a Resume is stored: a new intake pass, which `gate` waits for. */
+    onResume?(): Promise<void>;
+    /** The model profile's own price (SEC-43). */
+    priceOf?(profileId: string): ProfilePrice | undefined;
+  };
   onError(context: string, error: unknown): void;
   sleep?(ms: number): Promise<void>;
   dispatch?: { intervalMs?: number; debounceMs?: number; submitDelayMs?: number };
@@ -176,7 +189,7 @@ export class BrainService {
           );
         },
         runUnattended: async (lane, job) => {
-          await runJobUnattended(
+          const result = await runJobUnattended(
             {
               brain: deps.brain,
               supervisor: deps.supervisor,
@@ -190,7 +203,9 @@ export class BrainService {
             lane,
             job
           );
+          if (result) await this.recordRunSpend(job.id, lane.authProfileId, result);
         },
+        factory: deps.factory?.gate,
         onError: deps.onError,
         onChange: () => this.views.schedule(),
       },
@@ -237,8 +252,14 @@ export class BrainService {
       ),
       brain.events.on('messageSent', ({ message }) =>
         brainEvents.emit(undefined, { type: 'message', messageId: message.id, to: message.to })
-      )
+      ),
+      brain.events.on('factoryPause', () => this.views.schedule())
     );
+    // A Pause survives a restart, so the banner must show before the first factory dispatch.
+    void this.deps.factory?.gate
+      .load()
+      .then(() => this.views.schedule())
+      .catch((error: unknown) => this.deps.onError('brain: factory pause not read', error));
     void this.sessions.initialize();
     this.dispatcher.start();
     this.views.refresh();
@@ -412,6 +433,41 @@ export class BrainService {
       return err({ type: 'conflict', message: 'STOP is latched. Clear it first.' });
     }
     this.dispatcher.setPaused(paused);
+    return ok(undefined);
+  }
+
+  /** Ninebrains: clears the factory's Pause. Main asks for presence first (R5-4). */
+  async resumeFactory(): Promise<Result<void, BrainError>> {
+    const { factory } = this.deps;
+    if (!factory) return err({ type: 'unavailable', message: 'The factory is off.' });
+    if (!(await factory.confirmPresence('resume factory dispatch'))) {
+      return err({ type: 'forbidden', message: 'Resume was not confirmed.' });
+    }
+    try {
+      await factory.gate.resume();
+    } catch (error) {
+      this.deps.onError('brain: factory resume failed', error);
+      return err({ type: 'internal', message: 'The Brain could not do that.' });
+    }
+    // Not awaited: Resume answers now, and the gate holds factory jobs until the pass is over.
+    void factory
+      .onResume?.()
+      .catch((error: unknown) => this.deps.onError('brain: intake after Resume failed', error));
+    this.dispatcher.schedule();
+    return ok(undefined);
+  }
+
+  /** Holds new factory jobs until Resume. Stopping needs no presence; only starting does. */
+  async pauseFactory(reason: string): Promise<Result<void, BrainError>> {
+    const { factory } = this.deps;
+    if (!factory) return err({ type: 'unavailable', message: 'The factory is off.' });
+    try {
+      await factory.gate.pause('user', reason);
+    } catch (error) {
+      this.deps.onError('brain: factory pause failed', error);
+      return err({ type: 'internal', message: 'The Brain could not do that.' });
+    }
+    this.dispatcher.schedule();
     return ok(undefined);
   }
 
@@ -626,6 +682,25 @@ export class BrainService {
     return prepared;
   }
 
+  /**
+   * A factory job's run (worker or reviewer) at list price, toward the day's dollar budget
+   * (SEC-43). Runs of the user's own jobs are not counted.
+   */
+  async recordRunSpend(
+    jobId: string,
+    profileId: string | null | undefined,
+    result: Pick<ExecRunResult, 'usage' | 'costUsd'>
+  ): Promise<void> {
+    const { factory } = this.deps;
+    const job = this.deps.brain.store.getJob(jobId);
+    if (!factory || !job || !isFactoryJob(job)) return;
+    const price = profileId ? factory.priceOf?.(profileId) : undefined;
+    const own = price ? usd(result.usage, price) : undefined;
+    // ponytail: a subscription run has no profile price, so the CLI's list-price total stands
+    // in; a run killed before reporting one adds nothing (the wall clock is its backstop).
+    await factory.gate.recordSpend(own?.priced ? own.usd : (result.costUsd ?? 0));
+  }
+
   private agentOf(laneId: string): LaneAgentState | undefined {
     return this.deps.lanes.list().find((lane) => lane.laneId === laneId)?.agent;
   }
@@ -649,10 +724,17 @@ export class BrainService {
     ];
   }
 
+  private factoryPauseView(): BrainDispatcherView['factoryPause'] {
+    const pause = this.deps.factory?.gate.current;
+    if (!pause?.paused) return null;
+    return { reasons: pause.reason?.split('\n') ?? [], source: pause.source };
+  }
+
   private dispatcherView(): BrainDispatcherView {
     const state = this.dispatcher.state;
     return {
       paused: state.paused,
+      factoryPause: this.factoryPauseView(),
       stopLatched: state.stopLatched,
       laneModes: state.laneModes,
       activeRuns: this.deps.supervisor.activeRunIds.length,

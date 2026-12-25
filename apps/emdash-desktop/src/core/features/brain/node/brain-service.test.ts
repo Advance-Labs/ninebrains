@@ -5,8 +5,13 @@ import { ok } from '@emdash/shared';
 import { peek } from '@emdash/wire/state';
 import { Brain, InMemoryBrainStore } from '@ninebrains/brain-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { emptyUsage } from '@core/features/exec-runs/api/node/types';
 import type { LaneConfig } from '@core/features/lanes/api';
-import { BrainService, type BrainLaneInfo } from './brain-service';
+import { UNPRICED } from '@core/features/routing/api/profile';
+import { factoryBudgetsSchema } from '../api/factory-budgets';
+import { DEFAULT_FACTORY_STATE } from '../contributions/settings';
+import { BrainService, type BrainLaneInfo, type BrainServiceDeps } from './brain-service';
+import { FactoryBudgetGate } from './budgets';
 import { APP_IDENTITY } from './dispatcher';
 import { startBrainEndpoint } from './endpoint';
 
@@ -15,9 +20,11 @@ afterEach(async () => {
   while (services.length > 0) await services.pop()!.dispose();
 });
 
-async function setup(extra: { verification?: 'internal' | 'external'; brainCliBin?: string } = {}) {
+async function setup(
+  extra: Partial<Pick<BrainServiceDeps, 'verification' | 'brainCliBin' | 'brain' | 'factory'>> = {}
+) {
   const userDataDir = realpathSync(mkdtempSync(join(tmpdir(), 'nb-service-')));
-  const brain = new Brain({ store: new InMemoryBrainStore() });
+  const brain = extra.brain ?? new Brain({ store: new InMemoryBrainStore() });
   const endpoint = await startBrainEndpoint({ brain, onInternalError: () => {} });
   const lane: BrainLaneInfo = {
     laneId: 'lane-1',
@@ -92,6 +99,149 @@ const laneConfig = (lane: BrainLaneInfo): LaneConfig => ({
 });
 
 describe('BrainService', () => {
+  it('resumes a paused factory only after presence, and publishes the reasons', async () => {
+    const brain = new Brain({ store: new InMemoryBrainStore() });
+    let state = DEFAULT_FACTORY_STATE;
+    const gate = new FactoryBudgetGate({
+      brain,
+      budgets: async () => factoryBudgetsSchema.parse({}),
+      state: { get: async () => state, set: async (next) => void (state = next) },
+      freeDiskGb: async () => 100,
+    });
+    await gate.pause('budget', 'disk is low\nover the dollar cap');
+    const confirmPresence = vi.fn(async () => false);
+    const { service } = await setup({ brain, factory: { gate, confirmPresence } });
+    service.start();
+    await vi.waitFor(() =>
+      expect(peek(service.views.dispatcher).factoryPause).toEqual({
+        reasons: ['disk is low', 'over the dollar cap'],
+        source: 'budget',
+      })
+    );
+
+    expect(await service.resumeFactory()).toMatchObject({
+      success: false,
+      error: { type: 'forbidden' },
+    });
+    expect(state.pause.paused).toBe(true);
+
+    confirmPresence.mockResolvedValue(true);
+    expect(await service.resumeFactory()).toEqual({ success: true, data: undefined });
+    expect(state.pause.paused).toBe(false);
+    await vi.waitFor(() => expect(peek(service.views.dispatcher).factoryPause).toBeNull());
+  });
+
+  it('syncs intake once the Pause is cleared, and not without presence', async () => {
+    const brain = new Brain({ store: new InMemoryBrainStore() });
+    let state = DEFAULT_FACTORY_STATE;
+    const gate = new FactoryBudgetGate({
+      brain,
+      budgets: async () => factoryBudgetsSchema.parse({}),
+      state: { get: async () => state, set: async (next) => void (state = next) },
+      freeDiskGb: async () => 100,
+    });
+    let present = false;
+    const pausedAtSync: boolean[] = [];
+    const { service } = await setup({
+      brain,
+      factory: {
+        gate,
+        confirmPresence: async () => present,
+        onResume: async () => void pausedAtSync.push(state.pause.paused),
+      },
+    });
+    await service.pauseFactory('stop');
+    await service.resumeFactory();
+    expect(pausedAtSync).toEqual([]);
+    present = true;
+    expect(await service.resumeFactory()).toMatchObject({ success: true });
+    expect(pausedAtSync).toEqual([false]);
+  });
+
+  it('pauses the factory without presence, across a restart, holding only factory jobs', async () => {
+    const brain = new Brain({ store: new InMemoryBrainStore() });
+    let state = DEFAULT_FACTORY_STATE;
+    const newGate = () =>
+      new FactoryBudgetGate({
+        brain,
+        budgets: async () => factoryBudgetsSchema.parse({}),
+        state: { get: async () => state, set: async (next) => void (state = next) },
+        freeDiskGb: async () => 100,
+      });
+    const confirmPresence = vi.fn(async () => true);
+    const first = await setup({ brain, factory: { gate: newGate(), confirmPresence } });
+    expect(await first.service.pauseFactory('back on Monday')).toEqual({
+      success: true,
+      data: undefined,
+    });
+    expect(confirmPresence).not.toHaveBeenCalled();
+
+    const job = brain.createJob(APP_IDENTITY, {
+      projectId: 'p1',
+      title: 'factory',
+      source: {
+        kind: 'manual',
+        externalId: 'm1',
+        url: null,
+        trusted: true,
+        trustedLabelAt: 1,
+        trustedContentHash: 'x',
+      },
+    });
+    const own = brain.createJob(APP_IDENTITY, { projectId: 'p1', title: 'mine' });
+    const { service } = await setup({ brain, factory: { gate: newGate(), confirmPresence } });
+    service.start();
+    await vi.waitFor(() =>
+      expect(peek(service.views.dispatcher).factoryPause).toEqual({
+        reasons: ['back on Monday'],
+        source: 'user',
+      })
+    );
+    await vi.waitFor(() => expect(brain.getJob(APP_IDENTITY, own.id).laneId).toBe('lane-1'));
+    expect(brain.getJob(APP_IDENTITY, job.id).state).toBe('ready');
+  });
+
+  it('counts a factory job’s run cost toward the day, priced by its profile', async () => {
+    const brain = new Brain({ store: new InMemoryBrainStore() });
+    let state = DEFAULT_FACTORY_STATE;
+    const gate = new FactoryBudgetGate({
+      brain,
+      budgets: async () => factoryBudgetsSchema.parse({}),
+      state: { get: async () => state, set: async (next) => void (state = next) },
+      freeDiskGb: async () => 100,
+    });
+    const priceOf = () => ({ ...UNPRICED, inPerMTok: 3, outPerMTok: 15 });
+    const { service } = await setup({
+      brain,
+      factory: { gate, priceOf, confirmPresence: async () => false },
+    });
+    const own = brain.createJob(APP_IDENTITY, { projectId: 'p1', title: 'mine' });
+    const factory = brain.createJob(APP_IDENTITY, {
+      projectId: 'p1',
+      title: 'factory',
+      source: {
+        kind: 'github-issue',
+        externalId: 'o/r#1',
+        url: 'https://github.com/o/r/issues/1',
+        trusted: true,
+        trustedLabelAt: 1,
+        trustedContentHash: 'hash',
+      },
+    });
+    const result = {
+      usage: { ...emptyUsage(), inputTokens: 1_000_000 },
+      costUsd: 9,
+    };
+
+    expect(brain.store.getJob(factory.id)?.source).toBeTruthy();
+    await service.recordRunSpend(own.id, undefined, result);
+    expect(state.spend.usd).toBe(0);
+    await service.recordRunSpend(factory.id, 'p1', result);
+    expect(state.spend.usd).toBe(3);
+    await service.recordRunSpend(factory.id, undefined, result);
+    expect(state.spend.usd).toBe(12);
+  });
+
   it('persists a lane run mode through the lanes port before the dispatcher uses it', async () => {
     const { service, lane } = await setup();
     service.start();

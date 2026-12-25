@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { statfs } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
 import type { Result } from '@emdash/shared';
@@ -11,6 +12,7 @@ import {
   type BrainLaneInfo,
   type BrainLanesPort,
 } from '@core/features/brain/node/brain-service';
+import { FactoryBudgetGate } from '@core/features/brain/node/budgets';
 import { createBrainHostOps } from '@core/features/brain/node/cli-host';
 import { startBrainEndpoint } from '@core/features/brain/node/endpoint';
 import { createMementoBrainSessionsPersistence } from '@core/features/brain/node/sessions-persistence';
@@ -56,7 +58,10 @@ import {
   type RoutingService,
 } from '@core/features/routing/node/routing-service';
 import { createConnectionTester } from '@core/features/routing/node/test-connection';
-import { MODEL_PROFILES_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
+import {
+  FACTORY_ENABLED,
+  MODEL_PROFILES_ENABLED,
+} from '@core/primitives/app-identity/api/fork-flags';
 import { previewServerUrl } from '@core/primitives/preview-servers/api';
 import { tasks } from '@core/services/app-db/node/schema';
 import type { AppSettingsService } from '@core/services/settings/node/app-settings-service';
@@ -65,6 +70,7 @@ import {
   registerAgentStopControls,
 } from '@main/host/ninebrains/agent-stop-controls';
 import { createElectronCdpGateHost } from '@main/host/ninebrains/electron-gate-host';
+import { confirmPresence } from '@main/host/presence';
 import { encryptedAppSecretsStore } from '@main/host/secrets/encrypted-app-secrets-store';
 import { resolveBrainMcpBin } from './brain-mcp-bin';
 import {
@@ -90,7 +96,7 @@ export type NinebrainsServicesDependencies = LaneServicesDependencies & {
     };
   };
   /** Source of the `ninebrains.gates` rigor settings. */
-  appSettings: Pick<AppSettingsService, 'get' | 'on' | 'off'>;
+  appSettings: Pick<AppSettingsService, 'get' | 'on' | 'off' | 'update'>;
   /** A lane's preview URL for the screenshot gate comes from its task workspace's servers. */
   previewServers: Pick<PreviewServerAccessOperations, 'listForWorkspace'>;
   /** Late-bound: the notification service is built after this factory runs. */
@@ -105,6 +111,8 @@ export type NinebrainsServices = {
   /** The Job verification modal plus Settings → Gates (the per-project test command). */
   readonly gates: GatesWireService;
   readonly routing: RoutingService;
+  /** Software factory: the persisted budgets and Pause. Undefined with FACTORY_ENABLED off. */
+  readonly factoryGate: FactoryBudgetGate | undefined;
   resolveLaneLaunch(
     conversationId: string,
     upstream: NinebrainsLaunchInput
@@ -279,7 +287,30 @@ export async function createNinebrainsServices(
     refresh: () => lanes?.refresh(),
   };
 
+  // Software factory (J-02): budgets and the persistent Pause. Dark without FACTORY_ENABLED.
+  const factoryProfiles = createProfilesRepo(opened.connection);
+  const factory = FACTORY_ENABLED
+    ? {
+        gate: new FactoryBudgetGate({
+          brain,
+          budgets: () => deps.appSettings.get('ninebrains.factoryBudgets'),
+          state: {
+            get: () => deps.appSettings.get('ninebrains.factoryState'),
+            set: (next) => deps.appSettings.update('ninebrains.factoryState', next),
+          },
+          freeDiskGb: async () => {
+            const disk = await statfs(userDataDir);
+            return (disk.bavail * disk.bsize) / 1e9;
+          },
+          // K binds `gate.baseCi` once its landing sync exists.
+        }),
+        confirmPresence: (reason: string) => confirmPresence(reason),
+        priceOf: (profileId: string) => factoryProfiles.get(profileId)?.price,
+      }
+    : undefined;
+
   const brainService = new BrainService({
+    ...(factory ? { factory } : {}),
     brain,
     endpoint,
     userDataDir,
@@ -415,6 +446,11 @@ export async function createNinebrainsServices(
           }),
         checkoutRoot,
         laneWorktrees,
+        // A failed budget write is reported, not turned into a failed review.
+        onSpend: (jobId, profileId, result) =>
+          brainService
+            .recordRunSpend(jobId, profileId, result)
+            .catch((error: unknown) => onError('factory: reviewer spend not recorded', error)),
       }),
       prepareReviewCheckout: createPrepareReviewCheckout({
         worktreeForJob: (job) => {
@@ -466,6 +502,7 @@ export async function createNinebrainsServices(
     planner,
     gates: { ...gates.verification, ...createProjectPrefsService(gates.rigor) },
     routing,
+    factoryGate: factory?.gate,
     resolveLaneLaunch: (conversationId, upstream) =>
       brainService.resolveSessionLaunch(conversationId, upstream) ??
       laneService.resolveLaneLaunch(conversationId, upstream),

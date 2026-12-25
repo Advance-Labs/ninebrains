@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type DispatchState, type PlannedAssignment, dispatchTick } from '../dispatch/tick';
 import { InvalidInputError, NotFoundError } from '../errors';
-import { BrainEmitter, type StoredBrainEvent } from '../events';
+import { BrainEmitter, type BrainEventMap, type StoredBrainEvent } from '../events';
 import { assertId } from '../ids';
 import type { BrainStore, JobFilter } from '../store/store';
 import type {
@@ -19,6 +19,8 @@ import type {
   RunMode,
   Job,
   JobId,
+  JobLanding,
+  RequeueReason,
 } from '../types';
 import { LANE_STATUSES, PROVIDERS } from '../types';
 import { loadVisibleJob, requireBrain, scopeProject } from './authz';
@@ -114,6 +116,21 @@ export class Brain {
 
   requeueJob(identity: Identity, jobId: JobId): Job {
     return mutate(this.ctx, (tx) => jobs.requeueJob(this.ctx, tx, identity, jobId));
+  }
+
+  updateLanding(identity: Identity, jobId: JobId, landing: JobLanding): Job {
+    return mutate(this.ctx, (tx) => jobs.updateLanding(this.ctx, tx, identity, jobId, landing));
+  }
+
+  requeueFactoryJob(
+    identity: Identity,
+    jobId: JobId,
+    reason: RequeueReason,
+    feedback?: string
+  ): Job {
+    return mutate(this.ctx, (tx) =>
+      jobs.requeueFactoryJob(this.ctx, tx, identity, jobId, reason, feedback)
+    );
   }
 
   compilePlan(identity: Identity, input: PlanInput): CompileResult {
@@ -272,8 +289,19 @@ export class Brain {
   }
 
   /** Plans (but does not apply) one dispatch round. */
-  planDispatch(identity: Identity, options: { projectId?: ProjectId } = {}): PlannedAssignment[] {
-    return dispatchTick(this.snapshot(identity, options));
+  planDispatch(
+    identity: Identity,
+    options: { projectId?: ProjectId; skip?: (job: Job) => boolean } = {}
+  ): PlannedAssignment[] {
+    const state = this.snapshot(identity, options);
+    const { skip } = options;
+    return dispatchTick(skip ? { ...state, jobs: state.jobs.filter((job) => !skip(job)) } : state);
+  }
+
+  /** Appends the factory's Pause record to the durable event log (F7). */
+  recordFactoryPause(identity: Identity, pause: BrainEventMap['factoryPause']['pause']): void {
+    requireBrain(identity, 'record_factory_pause');
+    mutate(this.ctx, (tx) => tx.raise({ type: 'factoryPause', payload: { pause } }));
   }
 
   /** Durable events after `afterSeq`, for processes that did not make the change. */

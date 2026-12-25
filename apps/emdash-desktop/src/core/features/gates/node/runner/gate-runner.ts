@@ -39,6 +39,7 @@ import {
 } from '@ninebrains/brain-core';
 import { createRedactor, type Redactor } from '@core/features/exec-runs/api/node/redact';
 import type { AttemptVerdict } from '../../api/verification';
+import type { SpawnReviewerOptions } from '../capabilities/types';
 import {
   MANIFEST_FILE,
   openAttemptEvidence,
@@ -134,6 +135,17 @@ async function assertOutsideWorktree(root: string, worktreePath: string): Promis
   if (rel === '' || (!rel.startsWith(`..${sep}`) && rel !== '..' && !isAbsolute(rel))) {
     throw new Error('the evidence root is inside the lane worktree (SEC-24)');
   }
+}
+
+/** Every review a gate starts carries its job id, for the factory's dollar budget. */
+function tagReviews(capabilities: GateCapabilities, jobId: string): GateCapabilities {
+  return {
+    ...capabilities,
+    spawnReviewer: (prompt, opts) => {
+      const tagged: SpawnReviewerOptions = { ...opts, jobId };
+      return capabilities.spawnReviewer(prompt, tagged);
+    },
+  };
 }
 
 export class GateRunnerService {
@@ -260,7 +272,10 @@ export class GateRunnerService {
           previewUrl: lane?.previewUrl,
           evidence,
           signal,
-          capabilities: lane ? this.capabilitiesFor(lane) : this.unboundCapabilities(),
+          capabilities: tagReviews(
+            lane ? this.capabilitiesFor(lane) : this.unboundCapabilities(),
+            job.id
+          ),
         },
         options
       );

@@ -69,3 +69,15 @@ describe('EncryptedAppSecretsStore', () => {
     await expect(store.getSecret('test-key')).resolves.toBeNull();
   });
 });
+
+describe('dev and profiling builds against a release profile (C11)', () => {
+  it('find none of the release secrets', async () => {
+    const release = await makeStore();
+    const dev = new EncryptedAppSecretsStore(fixture!.db, fakeSafeStorage, 'darwin', 'dev:');
+    await release.setSecret('builder-pat', secret('release-value'));
+
+    await expect(dev.getSecret('builder-pat')).resolves.toBeNull();
+    await dev.deleteSecret('builder-pat');
+    expect((await release.getSecret('builder-pat'))?.expose()).toBe('release-value');
+  });
+});
