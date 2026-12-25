@@ -4,7 +4,7 @@
  * the status bridge and service, the app database, the notification service and E-05's local
  * signals. The renderer is `buildMissionRows` over a mirror of the conversation events.
  *
- * `rows()` reads the renderer's own `localSignals` maps, as the app does. Nothing in the product
+ * `rows()` reads the renderer's own `localSignals` map, as the app does. Nothing in the product
  * fills them from `escalationsContract.localSignals` yet, so E-05's signals reach `localTasks()`
  * but no row. Once V-01 or E-05 adds that subscription, drive it here over the wire contract.
  */
@@ -215,8 +215,7 @@ export async function startDesktop(options: { missionControl?: boolean } = {}) {
           conversations: [data],
         })),
         jobs,
-        stalls: new Map(localSignals.stalls),
-        escalations: new Map(localSignals.escalations),
+        signals: new Map(localSignals),
         loaded: true,
       },
       memory,
