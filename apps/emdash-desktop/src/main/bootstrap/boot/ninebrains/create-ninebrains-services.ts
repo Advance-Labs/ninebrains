@@ -38,6 +38,7 @@ import { createProjectPrefsService } from '@core/features/gates/node/project-pre
 import { createMementoProjectPrefsStore } from '@core/features/gates/node/rigor/project-prefs';
 import type { GateLaneTarget, NotificationPublisher } from '@core/features/gates/node/runner/ports';
 import type { GatesWireService } from '@core/features/gates/node/wire-controller';
+import type { BaseCiStatus } from '@core/features/landing/api';
 import { createFactoryLanding } from '@core/features/landing/node/factory-landing';
 import { createLandingSync, type PullRequestReads } from '@core/features/landing/node/landing-sync';
 import type { LandingWireService } from '@core/features/landing/node/wire-controller';
@@ -324,11 +325,14 @@ export async function createNinebrainsServices(
   };
 
   // Software factory (J-02): budgets and the persistent Pause. Dark without FACTORY_ENABLED.
+  // The landing sync below fills this in; until its first poll every base is `unknown`.
+  let landingBaseCi: BaseCiStatus | undefined;
   const factoryProfiles = createProfilesRepo(opened.connection);
   const factory = FACTORY_ENABLED
     ? {
         gate: new FactoryBudgetGate({
           brain,
+          baseCi: { get: (repo, branch) => landingBaseCi?.get(repo, branch) ?? 'unknown' },
           budgets: () => deps.appSettings.get('ninebrains.factoryBudgets'),
           state: {
             get: () => deps.appSettings.get('ninebrains.factoryState'),
@@ -473,6 +477,7 @@ export async function createNinebrainsServices(
       pullRequests: deps.pullRequests,
       onError,
     });
+    landingBaseCi = sync.baseCi;
     deps.scope.add(sync.start());
   }
 
