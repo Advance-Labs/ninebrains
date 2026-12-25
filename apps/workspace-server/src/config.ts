@@ -43,6 +43,8 @@ const factoryShape = {
   factoryStateDir: text,
   factorySocketPath: text,
   triageSocketPath: text,
+  /** An existing append-only file the host made (`chattr +a`); the factory never creates it. */
+  auditLogPath: text,
   gatewayListen: text,
   gatewayHost: text,
   rpId: text,

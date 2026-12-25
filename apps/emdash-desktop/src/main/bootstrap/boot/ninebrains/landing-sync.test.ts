@@ -16,6 +16,7 @@ import {
   LANE,
   LANE_ID,
 } from '@core/features/gates/node/runner/test-fixtures';
+import { SPEC_CHANGED } from '@core/features/landing/api';
 import { createLandingSync, type PullRequestReads } from '@core/features/landing/node/landing-sync';
 import type { PullRequest, PullRequestCheck } from '@core/services/pull-requests/api';
 
@@ -329,6 +330,32 @@ describe('K-03 landing state', () => {
     expect(f.mergePullRequest).not.toHaveBeenCalled();
   });
 
+  it.each(['SUCCESS', 'FAILURE'] as const)(
+    'keeps a job whose spec changed with the user when CI is %s',
+    async (checks) => {
+      const f = await setup();
+      f.pr.checks = checks;
+      const done = f.fixture.brain.getJob(BRAIN, f.job.id);
+      const { source, landing } = done;
+      // What intake writes when the issue is edited after approval.
+      f.fixture.brain.store.updateJob({ ...done, source: { ...source!, trusted: false } });
+      f.fixture.brain.updateLanding(BRAIN, f.job.id, {
+        ...landing!,
+        state: 'needs_human',
+        reason: SPEC_CHANGED,
+      });
+      const after = await f.run();
+      expect(f.errors).toEqual([]);
+      expect(after.state).toBe('done');
+      expect(after.landing).toMatchObject({
+        state: 'needs_human',
+        reason: SPEC_CHANGED,
+        prHeadSha: f.pushed,
+      });
+      expect(f.calls.some((c) => c.url === '/graphql')).toBe(false);
+    }
+  );
+
   it('never calls an unverified job ready', async () => {
     const f = await setup();
     redoUnverified(f);
@@ -530,6 +557,51 @@ describe('K-03 landing state', () => {
     expect(again.attempts).toBe(1);
     expect(f.sync.baseCi.get('o/r', 'main')).toBe('red');
     expect(f.sync.baseCi.get('o/r', 'dev')).toBe('unknown');
+  });
+
+  it('polls as soon as it starts', async () => {
+    const f = await setup();
+    f.pr.checks = 'FAILURE';
+    const stop = f.sync.start();
+    await vi.waitFor(() => expect(f.sync.baseCi.get('o/r', 'main')).toBe('red'));
+    await f.sync.poll();
+    stop();
+  });
+
+  it('reads the base of a job no poll has seen yet, once, and says when it is known', async () => {
+    const f = await setup();
+    const job = { projectId: f.job.projectId, repo: 'o/r', baseBranch: 'dev' };
+    expect(f.sync.baseRead(job)).toBe(false);
+    expect(f.sync.baseRead(job)).toBe(false);
+    await vi.waitFor(() => expect(f.sync.baseRead(job)).toBe(true));
+    expect(f.sync.baseCi.get('o/r', 'dev')).toBe('red');
+    expect(f.calls.filter((c) => c.url.includes('/commits/dev/check-runs'))).toHaveLength(1);
+    // A job without a base branch has nothing to wait for.
+    expect(f.sync.baseRead({ ...job, baseBranch: undefined })).toBe(true);
+  });
+
+  it('forgets a base no job waits on, so the next job reads it again', async () => {
+    const f = await setup();
+    const job = { projectId: f.job.projectId, repo: 'o/r', baseBranch: 'dev' };
+    f.sync.baseRead(job);
+    await vi.waitFor(() => expect(f.sync.baseRead(job)).toBe(true));
+    await f.sync.poll();
+    expect(f.sync.baseRead(job)).toBe(false);
+    await vi.waitFor(() => expect(f.sync.baseRead(job)).toBe(true));
+  });
+
+  it('reads the base CI of a factory job that has not started', async () => {
+    const f = await setup();
+    f.fixture.brain.createJob(BRAIN, {
+      projectId: f.job.projectId,
+      title: 'Not started',
+      repo: 'o/r',
+      baseBranch: 'dev',
+      source: { ...f.job.source!, externalId: 'o/r#2' },
+    });
+    await f.run();
+    expect(f.errors).toEqual([]);
+    expect(f.sync.baseCi.get('o/r', 'dev')).toBe('red');
   });
 });
 
