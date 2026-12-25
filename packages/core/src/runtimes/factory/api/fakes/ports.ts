@@ -25,6 +25,8 @@ export function createFakePushSender(): PushSender & {
   const sent: Array<{ sub: PushSubscription; payload: PushPayload }> = [];
   return {
     sent,
+    // The host's placeholder until N-05: with a made-up key a phone would subscribe to nothing.
+    applicationServerKey: async () => null,
     async send(sub, payload) {
       sent.push({ sub, payload });
       return ok();

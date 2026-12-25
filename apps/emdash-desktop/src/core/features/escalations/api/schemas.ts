@@ -8,7 +8,10 @@ import { z } from 'zod';
 export const localTaskSignalSchema = z.object({
   projectId: z.string(),
   taskId: z.string(),
+  /** The furthest stall window any conversation of the task is in. */
   stall: z.enum(['first', 'second']).nullable(),
+  /** The conversations in that window. */
+  stalledConversationIds: z.array(z.string()),
   /** Conversations of the task with an unanswered ACP permission request. */
   permissionConversationIds: z.array(z.string()),
 });
