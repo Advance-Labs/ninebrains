@@ -21,3 +21,11 @@ export {
   type ReconnectingTransportOptions,
 } from './reconnecting';
 export { streamTransport } from './stream';
+// Ninebrains: the factory gateway's transport.
+export {
+  openWebSocketTransport,
+  WEBSOCKET_MAX_MESSAGE_BYTES,
+  WEBSOCKET_TOO_BIG_CLOSE_CODE,
+  websocketTransport,
+  type WebSocketLike,
+} from './websocket';

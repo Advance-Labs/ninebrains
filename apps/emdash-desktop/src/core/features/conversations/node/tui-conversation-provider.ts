@@ -1,5 +1,5 @@
 import type { GitCredentialsSessionSpec } from '@emdash/core/primitives/git-credentials/api';
-import type { HostRef } from '@emdash/core/primitives/host/api';
+import { isLocalHostRef, type HostRef } from '@emdash/core/primitives/host/api';
 import type { TuiAgentStartInput } from '@emdash/core/runtimes/tui-agents/api';
 import { and, eq } from 'drizzle-orm';
 import { conversationRegistryTable as conversations } from '@core/features/conversations/api/node/registry';
@@ -9,7 +9,13 @@ import type {
   EnsureConversationSessionResult,
 } from '@core/features/conversations/api/node/types';
 import { pluginSkipArgs } from '@core/features/conversations/api/plugin-skip';
+import {
+  agentGitHubCliEnv,
+  isNinebrainsProject,
+  isNinebrainsRepo,
+} from '@core/features/exec-runs/api/node/factory-credentials';
 import type { TaskSessionLaunchContextSource } from '@core/features/tasks/api/node/task-session-launch-context';
+import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import type { ProviderCustomConfig } from '@core/primitives/app-settings/api';
 import type { Conversation } from '@core/primitives/conversations/api';
 import { makePtySessionId } from '@core/primitives/pty/api';
@@ -51,7 +57,13 @@ export type TuiConversationProviderDependencies = {
   resolveSessionGitCredentials(params: {
     projectId: string;
     host: HostRef;
+    agent?: boolean;
   }): Promise<GitCredentialsSessionSpec | undefined>;
+  /**
+   * Ninebrains: H-05, every remote URL of the project's repository, read on the project's host.
+   * Rejects when they cannot be read.
+   */
+  getProjectRemoteUrls(projectId: string): Promise<string[]>;
   /**
    * Ninebrains: per-lane launch overrides (extra CLI args and env), merged
    * after the provider config. `undefined` leaves the launch untouched.
@@ -59,7 +71,13 @@ export type TuiConversationProviderDependencies = {
   resolveLaneLaunch?(
     conversationId: string,
     upstream: { extraArgs: readonly string[]; autoApprove: boolean; cwd: string }
-  ): { extraArgs: string[]; providerVars: Record<string, string> } | undefined;
+  ):
+    | {
+        extraArgs: string[];
+        providerVars: Record<string, string>;
+        gitCredentials?: GitCredentialsSessionSpec;
+      }
+    | undefined;
 };
 
 function parseExtraArgs(value: string | undefined): string[] {
@@ -152,6 +170,9 @@ export class TuiConversationProvider implements ConversationProvider {
         this.dependencies.resolveSessionGitCredentials({
           projectId: this.projectId,
           host: this.host,
+          // Ninebrains: H-05, recorded on the channel even with the factory off, because tmux
+          // sessions outlive the release that turns it on.
+          agent: true,
         }),
       ]);
     if (!launchContext.success) {
@@ -172,6 +193,16 @@ export class TuiConversationProvider implements ConversationProvider {
       ...launchContext.data.env,
       ...laneLaunch?.providerVars,
     };
+    // Ninebrains: H-05. A plain task in ninebrains loads no user, plugin or claude.ai MCP
+    // server. Lanes get the same from their launch config.
+    const noMcp =
+      FACTORY_ENABLED &&
+      !laneLaunch &&
+      conversation.providerId === 'claude' &&
+      (isLocalHostRef(this.host)
+        ? isNinebrainsRepo(this.taskPath)
+        : // The task path is on the other host, so the project's repository decides.
+          await isNinebrainsProject(() => this.dependencies.getProjectRemoteUrls(this.projectId)));
     const sessionId = makePtySessionId(this.projectId, this.taskId, conversation.id);
 
     return {
@@ -190,12 +221,17 @@ export class TuiConversationProvider implements ConversationProvider {
       extraArgs: [
         ...userExtraArgs,
         ...(laneLaunch?.extraArgs ?? []),
+        ...(noMcp ? ['--strict-mcp-config'] : []),
         ...(laneLaunch
           ? []
           : pluginSkipArgs(conversation.providerId, providerConfig?.skipPlugins, userExtraArgs)),
       ],
-      providerVars,
-      gitCredentials,
+      providerVars: {
+        ...providerVars,
+        ...(FACTORY_ENABLED ? agentGitHubCliEnv(providerVars) : {}),
+        ...(noMcp ? { ENABLE_CLAUDEAI_MCP_SERVERS: 'false' } : {}),
+      },
+      gitCredentials: laneLaunch?.gitCredentials ?? gitCredentials,
       cols: initialSize.cols,
       rows: initialSize.rows,
       shellSetup: launchContext.data.shellSetup,

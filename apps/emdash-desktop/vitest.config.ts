@@ -82,6 +82,21 @@ export default defineConfig({
         },
       },
       {
+        // Ninebrains: software-factory end-to-end scenarios (tooling/factory-harness).
+        extends: true,
+        resolve: { alias: systemNodeAlias },
+        test: {
+          name: 'factory',
+          environment: 'node',
+          setupFiles: [
+            resolve(__dirname, 'tooling/vitest/setup-app-config.ts'),
+            resolve(__dirname, 'tooling/factory-harness/setup.ts'),
+          ],
+          include: ['tooling/factory-harness/**/*.test.ts'],
+          testTimeout: 30_000,
+        },
+      },
+      {
         // Main-process integration tests that need a real SQLite connection.
         // Uses systemNodeAlias so native dependencies resolve to their system-Node
         // test implementations without requiring an installed Electron runtime.
@@ -153,6 +168,13 @@ export default defineConfig({
               optimizeDeps: { include: ['react/jsx-dev-runtime', 'react/jsx-runtime'] },
               test: {
                 name: 'browser',
+                // Ninebrains: a WebSocket peer for the Wire transport's browser test.
+                globalSetup: [
+                  resolve(
+                    __dirname,
+                    '../workspace-server/src/factory/gateway/websocket-test-peer.ts'
+                  ),
+                ],
                 // Ninebrains: the browser-mode default, made explicit so the contract is visible
                 // and a root-level change cannot shrink it. Locator actions get the time left in
                 // this budget. Under full-suite load a test can spend most of it before a click;
@@ -168,6 +190,8 @@ export default defineConfig({
                 include: [
                   'src/renderer/tests/browser/**/*.test.{ts,tsx}',
                   'src/core/**/*.browser.test.{ts,tsx}',
+                  // Ninebrains: software-factory scenarios that need a real browser (F20).
+                  'tooling/factory-harness/**/*.browser.test.tsx',
                 ],
               },
             },

@@ -10,6 +10,7 @@ import {
 import type { LiveSnapshot, LiveUpdate } from './channel';
 import type { WireInstrumentation } from './instrumentation';
 import {
+  isWireError,
   WireError,
   type SerializedWireError,
   type WireFileMeta,
@@ -417,7 +418,7 @@ export function connect(transport: WireTransport, options: ConnectOptions = {}):
       transport.post(pendingCall.message);
       pendingCall.posted = true;
     } catch (error) {
-      if (!holdsWhileDisconnected || isStructuredCloneError(error)) {
+      if (!holdsWhileDisconnected || isUnsendable(error)) {
         pending.delete(pendingCall.message.id);
         pendingCall.cleanup();
         pendingCall.reject(createPostError(pendingCall.message, error));
@@ -442,7 +443,7 @@ export function connect(transport: WireTransport, options: ConnectOptions = {}):
         pendingCall.posted = true;
         flushed.add(id);
       } catch (error) {
-        if (isStructuredCloneError(error)) {
+        if (isUnsendable(error)) {
           pending.delete(id);
           pendingCall.cleanup();
           pendingCall.reject(createPostError(pendingCall.message, error));
@@ -628,7 +629,7 @@ export function connect(transport: WireTransport, options: ConnectOptions = {}):
     try {
       transport.post(message);
     } catch (error) {
-      if (holdsWhileDisconnected) {
+      if (holdsWhileDisconnected && !isUnsendable(error)) {
         connected = false;
         return;
       }
@@ -784,7 +785,13 @@ function toWireError(error: unknown): WireError {
   });
 }
 
+// Ninebrains: this one message can never be sent; that says nothing about the link.
+function isUnsendable(error: unknown): boolean {
+  return isStructuredCloneError(error) || isWireError(error, 'SERIALIZATION');
+}
+
 function createPostError(message: WireMessage, error: unknown): WireError {
+  if (isWireError(error, 'SERIALIZATION')) return error;
   if (isStructuredCloneError(error)) {
     const callContext = message.kind === 'call' ? `Wire call '${message.path}'` : 'Wire message';
     const inputFailure =

@@ -363,6 +363,9 @@ importers:
       node-pty:
         specifier: 1.1.0
         version: 1.1.0
+      ws:
+        specifier: 8.21.0
+        version: 8.21.0
       zod:
         specifier: ^4.4.3
         version: 4.4.3
@@ -370,6 +373,9 @@ importers:
       '@types/node':
         specifier: ^24.13.1
         version: 24.13.1
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.2
       '@typescript/native-preview':
         specifier: 7.0.0-dev.20260609.1
         version: 7.0.0-dev.20260609.1
@@ -426,9 +432,6 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      '@emdash/core':
-        specifier: workspace:*
-        version: link:../core
       '@types/node':
         specifier: ^24.13.1
         version: 24.13.1
@@ -626,6 +629,9 @@ importers:
       '@emdash/wire':
         specifier: workspace:*
         version: link:../wire
+      '@ninebrains/brain-core':
+        specifier: workspace:*
+        version: link:../brain-core
       '@parcel/watcher':
         specifier: ^2.5.6
         version: 2.5.6
@@ -4527,6 +4533,9 @@ packages:
 
   '@types/use-sync-external-store@0.0.6':
     resolution: {integrity: sha512-zFDAD+tlpf2r4asuHEj0XH6pY6i0g5NeAHPn+15wk3BV6JA69eERFXC1gyGThDkVa1zCyKr5jox1+2LbV/AMLg==}
+
+  '@types/ws@8.18.2':
+    resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
 
   '@types/yargs-parser@21.0.3':
     resolution: {integrity: sha512-I4q9QU9MQv4oEOz4tAHJtNz1cwuLxn2F3xcc2iV5WdqLPpUnj30aUuxt1mAxYTG+oe8CZMV/+6rU4S4gRDzqtQ==}
@@ -13442,6 +13451,10 @@ snapshots:
   '@types/unist@3.0.3': {}
 
   '@types/use-sync-external-store@0.0.6': {}
+
+  '@types/ws@8.18.2':
+    dependencies:
+      '@types/node': 24.13.1
 
   '@types/yargs-parser@21.0.3': {}
 

@@ -1,11 +1,13 @@
 import { InvalidInputError } from '../errors';
 import type { BrainEmitter, BrainEvent } from '../events';
 import { LIMITS, utf8Bytes } from '../limits';
-import { assertTransition } from '../state-machine';
+import { type FactoryRequeue, assertTransition } from '../state-machine';
 import type { BrainStore } from '../store/store';
 import type { GateSpec, Job, JobKind, JobState, ProjectId } from '../types';
 
 export interface BrainContext {
+  /** A job with a `source` is claimed by no lane: only the factory runs it. */
+  reserveSourcedJobs?: boolean;
   store: BrainStore;
   emitter: BrainEmitter;
   now: () => number;
@@ -48,9 +50,10 @@ export function transition(
   tx: Tx,
   job: Job,
   to: JobState,
-  patch: Partial<Omit<Job, 'id' | 'state'>> = {}
+  patch: Partial<Omit<Job, 'id' | 'state'>> = {},
+  factory?: FactoryRequeue
 ): Job {
-  assertTransition(job.id, job.state, to);
+  assertTransition(job.id, job.state, to, factory);
   const next: Job = { ...job, ...patch, state: to, updatedAt: ctx.now() };
   ctx.store.updateJob(next);
   tx.raise({ type: 'jobChanged', payload: { job: next, previousState: job.state } });

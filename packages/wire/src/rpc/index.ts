@@ -153,6 +153,14 @@ export {
   type ReconnectingTransportOptions,
 } from '../api/transports/reconnecting';
 export { streamTransport } from '../api/transports/stream';
+// Ninebrains: the factory gateway's transport.
+export {
+  openWebSocketTransport,
+  WEBSOCKET_MAX_MESSAGE_BYTES,
+  WEBSOCKET_TOO_BIG_CLOSE_CODE,
+  websocketTransport,
+  type WebSocketLike,
+} from '../api/transports/websocket';
 export { applyValidation, type ValidatePolicy } from '../api/validation';
 export { type LeasedLiveModelProvider } from '../live/replica/leased-provider';
 export { type LiveModelMutationEnvelope, type LiveModelProvider } from '../live/replica/provider';

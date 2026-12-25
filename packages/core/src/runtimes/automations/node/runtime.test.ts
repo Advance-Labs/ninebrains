@@ -223,6 +223,25 @@ describe('AutomationsRuntime', () => {
     expect(workspacePort.provision).toHaveBeenCalled();
   });
 
+  it('sessionsOff: stores deployments but runs nothing, scheduled or manual', async () => {
+    await runtime.deploy(deployment());
+    await runtime.dispose();
+    runtime = new AutomationsRuntime({
+      handle,
+      workspacePort,
+      sessionPort,
+      clock,
+      sessionsOff: true,
+    });
+    runtime.start();
+    await runtime.deploy(deployment({ revision: 2 }));
+
+    const result = await runtime.startRun({ automationId: 'auto-1' });
+    expect(result).toMatchObject({ success: false, error: { type: 'runtime-unavailable' } });
+    expect(workspacePort.provision).not.toHaveBeenCalled();
+    expect(sessionPort.start).not.toHaveBeenCalled();
+  });
+
   it('startRun errors for missing automation', async () => {
     const result = await runtime.startRun({ automationId: 'missing' });
     expect(result.success).toBe(false);
