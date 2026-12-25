@@ -168,6 +168,53 @@ describe('factory budgets (J-02)', () => {
     await trips(w, /CI is red/, job);
   });
 
+  it('holds a job without a Pause until what the rules read is current', async () => {
+    let current = false;
+    const ready = vi.fn(() => current);
+    const w = world({ ready, freeDiskGb: async () => 1 });
+    const job = w.factoryJob();
+    expect(await w.gate.allow(job)).toBe(false);
+    expect(w.pause().paused).toBe(false);
+    expect(ready).toHaveBeenCalledWith(job, w.pause());
+    current = true;
+    await trips(w, /disk/, job);
+  });
+
+  it('gives the lane to the user’s own job while factory jobs are held', async () => {
+    const w = world({ ready: () => false });
+    const factory = [w.factoryJob(), w.factoryJob()];
+    const own = w.brain.createJob(APP_IDENTITY, { projectId: 'p1', title: 'mine' });
+    const runUnattended = vi.fn(async () => {});
+    const dispatcher = new Dispatcher(
+      {
+        brain: w.brain,
+        lanes: () => [
+          {
+            laneId: 'A',
+            projectId: 'p1',
+            provider: 'claude',
+            sessionRunning: true,
+            asleep: false,
+            worktreePath: '/w',
+            mode: 'unattended',
+          },
+        ],
+        paste: async () => 'pasted',
+        runUnattended,
+        factory: w.gate,
+        onError: () => {},
+      },
+      { intervalMs: 60_000, debounceMs: 1 }
+    );
+    dispatcher.start();
+    await vi.waitFor(() => expect(w.brain.getJob(APP_IDENTITY, own.id).laneId).toBe('A'));
+    dispatcher.dispose();
+    expect(factory.map((job) => w.brain.getJob(APP_IDENTITY, job.id).state)).toEqual([
+      'ready',
+      'ready',
+    ]);
+  });
+
   it('pauses under the free-disk floor', async () => {
     const w = world({ freeDiskGb: async () => 19 });
     await trips(w, /disk/);

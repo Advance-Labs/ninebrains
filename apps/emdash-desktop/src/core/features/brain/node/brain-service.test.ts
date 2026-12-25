@@ -131,6 +131,33 @@ describe('BrainService', () => {
     await vi.waitFor(() => expect(peek(service.views.dispatcher).factoryPause).toBeNull());
   });
 
+  it('syncs intake once the Pause is cleared, and not without presence', async () => {
+    const brain = new Brain({ store: new InMemoryBrainStore() });
+    let state = DEFAULT_FACTORY_STATE;
+    const gate = new FactoryBudgetGate({
+      brain,
+      budgets: async () => factoryBudgetsSchema.parse({}),
+      state: { get: async () => state, set: async (next) => void (state = next) },
+      freeDiskGb: async () => 100,
+    });
+    let present = false;
+    const pausedAtSync: boolean[] = [];
+    const { service } = await setup({
+      brain,
+      factory: {
+        gate,
+        confirmPresence: async () => present,
+        onResume: async () => void pausedAtSync.push(state.pause.paused),
+      },
+    });
+    await service.pauseFactory('stop');
+    await service.resumeFactory();
+    expect(pausedAtSync).toEqual([]);
+    present = true;
+    expect(await service.resumeFactory()).toMatchObject({ success: true });
+    expect(pausedAtSync).toEqual([false]);
+  });
+
   it('pauses the factory without presence, across a restart, holding only factory jobs', async () => {
     const brain = new Brain({ store: new InMemoryBrainStore() });
     let state = DEFAULT_FACTORY_STATE;

@@ -23,6 +23,12 @@ export interface FactoryGateDeps {
   state: { get(): Promise<FactoryState>; set(next: FactoryState): Promise<void> };
   freeDiskGb(): Promise<number>;
   baseCi?: BaseCiStatus;
+  /**
+   * Whether what the rules rely on (the job's source, its base CI) was read since `pause` was
+   * written. False holds the job as `ready`, with no Pause. Asked again on a later round, so it
+   * must not wait for a read. Absent: always true.
+   */
+  ready?(job: Job, pause: FactoryPause): boolean;
   now?(): number;
 }
 
@@ -59,7 +65,8 @@ export class FactoryBudgetGate {
 
   /** Asked before each factory dispatch. A tripped rule writes the Pause record. */
   async allow(job: Job): Promise<boolean> {
-    if (await this.paused()) return false;
+    const pause = await this.load();
+    if (pause.paused || this.deps.ready?.(job, pause) === false) return false;
     const tripped = await this.tripped(job);
     if (tripped.length === 0) return true;
     await this.pause('budget', tripped.join('\n'));
