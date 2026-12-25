@@ -12,7 +12,9 @@ import type {
   Provider,
   Run,
   RunMode,
+  JobFactoryFields,
 } from '../../types';
+import { jobLandingSchema, jobSourceSchema } from '../../types';
 
 /** Raw row as returned by the SQLite driver. */
 export type Row = Record<string, unknown>;
@@ -30,7 +32,30 @@ const address = (kind: unknown, id: unknown): Address => ({
 });
 
 export const JOB_COLUMNS =
-  'id, project_id, title, body, state, lane_id, attempts, gate_spec, hints, result, reason, created_by_kind, created_by_id, plan_id, plan_node_id, archived_at, created_at, updated_at';
+  'id, project_id, title, body, state, lane_id, attempts, gate_spec, hints, result, reason, created_by_kind, created_by_id, plan_id, plan_node_id, archived_at, created_at, updated_at, priority, source_kind, source_external_id, source_url, source_trusted, source_trusted_label_at, source_trusted_content_hash, repo, base_branch, requeue_reason, landing_json';
+
+/** Unset columns stay absent, as they are on a job that never had them. Bad JSON or shape throws. */
+function factoryFieldsOf(r: Row): JobFactoryFields {
+  const fields: JobFactoryFields = {};
+  if (r.priority !== null) fields.priority = num(r.priority) as JobFactoryFields['priority'];
+  if (r.source_kind !== null) {
+    fields.source = jobSourceSchema.parse({
+      kind: r.source_kind,
+      externalId: r.source_external_id,
+      url: r.source_url,
+      trusted: num(r.source_trusted) === 1,
+      trustedLabelAt: numOrNull(r.source_trusted_label_at),
+      trustedContentHash: r.source_trusted_content_hash,
+    });
+  }
+  if (r.repo !== null) fields.repo = str(r.repo);
+  if (r.base_branch !== null) fields.baseBranch = str(r.base_branch);
+  if (r.requeue_reason !== null)
+    fields.requeueReason = r.requeue_reason as JobFactoryFields['requeueReason'];
+  if (r.landing_json !== null)
+    fields.landing = jobLandingSchema.parse(JSON.parse(str(r.landing_json)));
+  return fields;
+}
 
 export function toJob(r: Row): Job {
   return {
@@ -51,6 +76,7 @@ export function toJob(r: Row): Job {
     archivedAt: numOrNull(r.archived_at),
     createdAt: num(r.created_at),
     updatedAt: num(r.updated_at),
+    ...factoryFieldsOf(r),
   };
 }
 
@@ -74,6 +100,17 @@ export function jobParams(j: Job): Param[] {
     j.archivedAt,
     j.createdAt,
     j.updatedAt,
+    j.priority ?? null,
+    j.source?.kind ?? null,
+    j.source?.externalId ?? null,
+    j.source?.url ?? null,
+    j.source ? Number(j.source.trusted) : null,
+    j.source?.trustedLabelAt ?? null,
+    j.source?.trustedContentHash ?? null,
+    j.repo ?? null,
+    j.baseBranch ?? null,
+    j.requeueReason ?? null,
+    j.landing ? JSON.stringify(j.landing) : null,
   ];
 }
 

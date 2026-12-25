@@ -100,6 +100,7 @@ import type { TaskProviderOpts } from '@core/features/workspaces/api/node/worksp
 import { createWorkspaceDeletionSweepKind } from '@core/features/workspaces/node/sweep/workspace-deletion-sweep';
 import { WorkspaceRegistryBackfillService } from '@core/features/workspaces/node/sync/workspace-registry-backfill';
 import { WorkspaceRegistrySyncService } from '@core/features/workspaces/node/sync/workspace-registry-sync-service';
+import { MISSION_CONTROL_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import { readGitHubOAuthClientId } from '@core/primitives/app-identity/api/github-oauth-app';
 import { startPeriodicSweep } from '@core/primitives/periodic-sweep/node/periodic-sweep';
 import { DEFAULT_AGENT_GIT_CREDENTIALS } from '@core/primitives/project-settings/api';
@@ -157,6 +158,7 @@ import { telemetryService } from '@main/lib/telemetry';
 import { appScope } from '../../core/app-scope';
 import { step } from '../../core/phase';
 import { setCoreServiceInstances } from '../../core/service-instances';
+import { createLocalSignals } from '../ninebrains/create-local-signals';
 import {
   createNinebrainsServices,
   type NinebrainsLaunchInput,
@@ -203,6 +205,8 @@ export type ServicesBundle = {
   readonly workspacePlacement: WorkspacePlacementResolver;
   readonly conversationSync: ConversationSyncService;
   readonly reconcileSweep: ReconcileSweepService;
+  /** Ninebrains E-05. Absent with Mission Control off. */
+  readonly localSignals: ReturnType<typeof createLocalSignals> | undefined;
 };
 
 export async function bootServices(
@@ -925,7 +929,17 @@ export async function bootServices(
     },
   });
   registerProviderTokenHandlers();
+  // Ninebrains: E-05 local signals, dark until Mission Control ships.
+  const localSignals = MISSION_CONTROL_ENABLED
+    ? createLocalSignals({
+        db,
+        scope: appScope,
+        ninebrains,
+        publish: (notification) => void notificationService.publish(notification),
+      })
+    : undefined;
   return {
+    localSignals,
     account: accountService,
     automations: automationsService,
     github: githubServices,
