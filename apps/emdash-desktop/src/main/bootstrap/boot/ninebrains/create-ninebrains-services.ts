@@ -128,6 +128,8 @@ export type NinebrainsServices = {
   readonly routing: RoutingService;
   /** Undefined without `FACTORY_ENABLED`. */
   readonly landing: LandingWireService | undefined;
+  /** Software factory: the persisted budgets and Pause. Undefined with FACTORY_ENABLED off. */
+  readonly factoryGate: FactoryBudgetGate | undefined;
   resolveLaneLaunch(
     conversationId: string,
     upstream: NinebrainsLaunchInput
@@ -342,7 +344,7 @@ export async function createNinebrainsServices(
             const disk = await statfs(userDataDir);
             return (disk.bavail * disk.bsize) / 1e9;
           },
-          // K passes `baseCi` here once it reads synced PR data.
+          // K binds `gate.baseCi` once its landing sync exists.
         }),
         confirmPresence: (reason: string) => confirmPresence(reason),
         priceOf: (profileId: string) => factoryProfiles.get(profileId)?.price,
@@ -607,6 +609,7 @@ export async function createNinebrainsServices(
     gates: { ...gates.verification, ...createProjectPrefsService(gates.rigor) },
     routing,
     landing,
+    factoryGate: factory?.gate,
     resolveLaneLaunch: (conversationId, upstream) =>
       brainService.resolveSessionLaunch(conversationId, upstream) ??
       laneService.resolveLaneLaunch(conversationId, upstream),

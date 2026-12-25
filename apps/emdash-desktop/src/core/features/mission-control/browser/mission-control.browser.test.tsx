@@ -2,7 +2,7 @@ import '@emdash/ui/style.css';
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FactoryPauseBanner } from './factory-pause-banner';
+import { FactoryPauseBanner, FactoryPauseButton } from './factory-pause-banner';
 import { MissionControlList } from './mission-control-list';
 import { PermissionList } from './permission-list';
 import { ProposalDrawer } from './proposal-drawer';
@@ -81,6 +81,17 @@ describe('mission control', () => {
     await render(<StatsPopover load={async () => ({ opened: 4, mergedUnchanged: 3 })} />);
     await act(async () => button('Stats')!.click());
     await vi.waitFor(() => expect(document.body.textContent).toContain('3 / 4'));
+  });
+
+  it('offers Pause only while the factory is known to be running', async () => {
+    const onPause = vi.fn();
+    await render(<FactoryPauseButton paused={undefined} onPause={onPause} />);
+    expect(button('Pause factory')).toBeUndefined();
+    await render(<FactoryPauseButton paused onPause={onPause} />);
+    expect(button('Pause factory')).toBeUndefined();
+    await render(<FactoryPauseButton paused={false} onPause={onPause} />);
+    await act(async () => button('Pause factory')!.click());
+    expect(onPause).toHaveBeenCalledOnce();
   });
 
   it('collapses Done to its count and shows a row per session', async () => {
