@@ -15,8 +15,8 @@ export interface PlannedAssignment {
 }
 
 /**
- * Plans one round of dispatch without side effects: ready jobs, oldest
- * first, each get the lane `pickLane` chooses; a lane gets at most one job
+ * Plans one round of dispatch without side effects: ready jobs, by priority
+ * (absent = 3), then age, then id, each get the lane `pickLane` chooses; a lane gets at most one job
  * per tick. The caller applies the plan (`brain.assignJob`) and a stale
  * entry simply fails its assignment, so racing ticks are harmless.
  */
@@ -26,7 +26,12 @@ export function dispatchTick(state: DispatchState): PlannedAssignment[] {
   );
   const ready = state.jobs
     .filter((job) => job.state === 'ready' && job.archivedAt === null)
-    .sort((a, b) => a.createdAt - b.createdAt);
+    .sort(
+      (a, b) =>
+        (a.priority ?? 3) - (b.priority ?? 3) ||
+        a.createdAt - b.createdAt ||
+        a.id.localeCompare(b.id)
+    );
   const plan: PlannedAssignment[] = [];
 
   for (const job of ready) {
