@@ -17,11 +17,12 @@ import {
   type FactoryIntakeSettings,
 } from '@core/features/brain/api/factory-budgets';
 import type { FactoryIssueReader } from '@core/features/issues/api/node/factory-issue-reader';
+import { SPEC_CHANGED } from '@core/features/landing/api';
+import { bareRefName } from '@core/primitives/git/api/utils';
 import type { IntakeError } from '../api';
 import { contentHash, isBotLogin, jobContent, TRUST_LABEL, trustOf } from './trust';
 
 export const SYNC_INTERVAL_MS = 2 * 60_000;
-export const SPEC_CHANGED = 'spec changed after approval';
 
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 
@@ -31,14 +32,16 @@ export type IntakeDependencies = {
   identity: Identity;
   /** `FACTORY_ENABLED`. */
   enabled: boolean;
-  paused(): boolean;
+  /** `paused`: the factory's Pause, the dispatcher's or STOP. `at`: when the factory's last changed. */
+  pause(): Promise<{ paused: boolean; at: number | null }>;
   /** Not reachable through the app-settings wire: only `saveSettings` writes it (R5-4). */
   settings: {
     get(): Promise<FactoryIntakeSettings>;
     set(settings: FactoryIntakeSettings): Promise<void>;
   };
   github: FactoryIssueReader;
-  projectIdForRepo(repo: string): Promise<string | null>;
+  /** `baseRef` as the project stores it, such as `origin/main`. */
+  projectForRepo(repo: string): Promise<{ id: string; baseRef: string | null } | null>;
   confirmPresence(reason: string): Promise<boolean>;
   log: { warn(message: string, context?: Record<string, unknown>): void };
 };
@@ -51,6 +54,8 @@ const isUnstarted = (job: Job) =>
 
 export class IntakeService {
   private syncing: Promise<void> | undefined;
+  /** Repository → `at` of the Pause record its last good pass began under. */
+  private readonly current = new Map<string, number | null>();
 
   constructor(private readonly deps: IntakeDependencies) {}
 
@@ -64,9 +69,25 @@ export class IntakeService {
 
   /** One pass over the configured repositories. Concurrent calls share it. */
   sync(): Promise<void> {
-    if (!this.deps.enabled || this.deps.paused()) return Promise.resolve();
+    if (!this.deps.enabled) return Promise.resolve();
     this.syncing ??= this.syncAll().finally(() => (this.syncing = undefined));
     return this.syncing;
+  }
+
+  /** A pass that begins now: one already running may have begun before the Resume. */
+  async syncAfterResume(): Promise<void> {
+    await this.syncing;
+    await this.sync();
+  }
+
+  /**
+   * Whether the job's issue was read since the Pause record of `pausedAt` was written and since the
+   * app started. Until then a closed, unlabeled or edited issue may still look approved.
+   */
+  isCurrent(job: Pick<Job, 'source'>, pausedAt: number | null): boolean {
+    if (job.source?.kind !== 'github-issue') return true;
+    const [repo = ''] = job.source.externalId.split('#');
+    return this.current.has(repo) && this.current.get(repo) === pausedAt;
   }
 
   async settings(): Promise<Result<FactoryIntakeSettings, IntakeError>> {
@@ -140,24 +161,33 @@ export class IntakeService {
   }
 
   private async syncAll(): Promise<void> {
+    const { paused, at } = await this.deps.pause();
+    if (paused) {
+      // From here on nothing is seen, whichever of the Pauses it is.
+      this.current.clear();
+      return;
+    }
     const { repos, githubMaintainers } = await this.deps.settings.get();
     for (const configured of repos) {
       const repo = configured.toLowerCase();
       try {
-        await this.syncRepo(repo, githubMaintainers[configured] ?? []);
+        const read = await this.syncRepo(repo, githubMaintainers[configured] ?? []);
+        if (read) this.current.set(repo, at);
       } catch (error) {
         this.deps.log.warn('factory intake sync failed', { repo, error: String(error) });
       }
     }
   }
 
-  private async syncRepo(repo: string, maintainers: string[]): Promise<void> {
+  /** False when the repository was not read. */
+  private async syncRepo(repo: string, maintainers: string[]): Promise<boolean> {
     const { brain, identity, github } = this.deps;
-    const projectId = await this.deps.projectIdForRepo(repo);
-    if (!projectId) {
+    const project = await this.deps.projectForRepo(repo);
+    if (!project) {
       this.deps.log.warn('factory intake: no open project for this repository', { repo });
-      return;
+      return false;
     }
+    const { id: projectId } = project;
     const listed = unwrap(await github.listByLabel(repo, TRUST_LABEL));
     const open = new Set(listed.map((issue) => `${repo}${issue.identifier}`));
     const listedLogins = new Set(maintainers.map((login) => login.toLowerCase()));
@@ -187,7 +217,7 @@ export class IntakeService {
       // No awaits from here to the write, so the job cannot move underneath it.
       // One issue the Brain refuses must not stop the demotions and the archive pass after it.
       try {
-        this.apply(projectId, repo, `${repo}${identifier}`, issue, (login) =>
+        this.apply(project, repo, `${repo}${identifier}`, issue, (login) =>
           trustedLogins.has(login?.toLowerCase() ?? '')
         );
       } catch (error) {
@@ -204,10 +234,11 @@ export class IntakeService {
       if (source?.kind !== 'github-issue' || !source.externalId.startsWith(`${repo}#`)) continue;
       if (!open.has(source.externalId) && isUnstarted(job)) brain.archiveJob(identity, job.id);
     }
+    return true;
   }
 
   private apply(
-    projectId: string,
+    { id: projectId, baseRef }: { id: string; baseRef: string | null },
     repo: string,
     externalId: string,
     issue: IssueHistory,
@@ -228,7 +259,9 @@ export class IntakeService {
     };
     const content = jobContent(issue);
     if (!job) {
-      brain.createJob(identity, { projectId, repo, source, ...content });
+      // The branch as GitHub names it, for the base CI check and the PR.
+      const base = baseRef ? { baseBranch: bareRefName(baseRef) } : {};
+      brain.createJob(identity, { projectId, repo, source, ...base, ...content });
       return;
     }
     const previous = job.source!;

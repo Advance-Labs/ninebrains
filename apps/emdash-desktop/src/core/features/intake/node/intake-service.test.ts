@@ -169,20 +169,25 @@ function setup(
     repos: ['acme/widgets'],
     githubMaintainers: { 'acme/widgets': options.maintainers ?? ['Lucas', 'writer'] },
   };
-  const state = { paused: options.paused ?? false, present: options.present ?? true };
+  const state = {
+    paused: options.paused ?? false,
+    at: 1,
+    present: options.present ?? true,
+    project: true,
+  };
   const confirmPresence = vi.fn(async () => state.present);
   const warn = vi.fn();
   const service = new IntakeService({
     brain,
     identity: USER,
     enabled: options.enabled ?? true,
-    paused: () => state.paused,
+    pause: async () => ({ paused: state.paused, at: state.at }),
     settings: { get: async () => settings, set: async (next) => void (settings = next) },
     github: createFactoryIssueReader({
       listAccounts: async () => [{ accountId: 'a', login: 'nb-bot', host: 'github.com' }],
       getToken: async () => ({ success: true, data: 'github_pat_test' }),
     }),
-    projectIdForRepo: async () => 'p1',
+    projectForRepo: async () => (state.project ? { id: 'p1', baseRef: 'origin/main' } : null),
     confirmPresence,
     log: { warn },
   });
@@ -206,6 +211,7 @@ describe('GitHub intake trust rule', () => {
     expect(job).toMatchObject({
       state: 'ready',
       repo: 'acme/widgets',
+      baseBranch: 'main',
       source: { kind: 'github-issue', externalId: 'acme/widgets#1', trusted: true },
     });
     expect(job.source!.trustedContentHash).toMatch(/^[0-9a-f]{64}$/);
@@ -394,6 +400,68 @@ describe('GitHub intake trust rule', () => {
     await service.sync();
     expect(jobs().map((job) => job.source!.externalId)).toEqual(['acme/widgets#3']);
     expect(warn).toHaveBeenCalledWith('factory intake: issue failed', expect.anything());
+  });
+
+  it('archives a job whose issue was closed during a Pause, before the job is current again', async () => {
+    const { github, service, brain, only, state } = setup();
+    github.open(1);
+    github.label(1, 'lucas');
+    const before = await only();
+    expect(service.isCurrent(before, 1)).toBe(true);
+
+    Object.assign(state, { paused: true, at: 2 });
+    github.close(1);
+    await service.sync();
+    // Resume: nothing was read since, so the job is not current for the new record.
+    Object.assign(state, { paused: false, at: 3 });
+    expect(service.isCurrent(before, 3)).toBe(false);
+    await service.syncAfterResume();
+    expect(service.isCurrent(before, 3)).toBe(true);
+    expect(brain.getJob(USER, before.id).archivedAt).not.toBeNull();
+  });
+
+  it('does not count a pass that began before the Resume', async () => {
+    const { github, service, only, state } = setup();
+    github.open(1);
+    github.label(1, 'lucas');
+    const job = await only();
+    const old = service.sync();
+    // The record is read when a pass begins.
+    await Promise.resolve();
+    state.at = 2;
+    const again = service.syncAfterResume();
+    await old;
+    expect(service.isCurrent(job, 2)).toBe(false);
+    await again;
+    expect(service.isCurrent(job, 2)).toBe(true);
+  });
+
+  it('forgets what it read once a pass is skipped, also for a Pause with no record of its own', async () => {
+    const { github, service, only, state } = setup();
+    github.open(1);
+    github.label(1, 'lucas');
+    const job = await only();
+    state.paused = true;
+    await service.sync();
+    state.paused = false;
+    expect(service.isCurrent(job, 1)).toBe(false);
+  });
+
+  it('does not call a job current while GitHub cannot be read', async () => {
+    const { github, service, only, state } = setup();
+    github.open(1);
+    github.label(1, 'lucas');
+    const job = await only();
+    state.at = 2;
+    github.failPermissionReads();
+    await service.sync();
+    expect(service.isCurrent(job, 2)).toBe(false);
+    // Nor while its project's remote is not known yet, as right after a start.
+    state.project = false;
+    await service.sync();
+    expect(service.isCurrent(job, 2)).toBe(false);
+    // Only GitHub issues are read here.
+    expect(service.isCurrent({ source: { ...job.source!, kind: 'manual' } }, 2)).toBe(true);
   });
 
   it.each([{ enabled: false }, { paused: true }])('does not sync with %o', async (options) => {
