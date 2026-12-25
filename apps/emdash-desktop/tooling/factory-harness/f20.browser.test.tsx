@@ -2,8 +2,8 @@
  * F20, desktop part, in a real browser: markup from an issue, an agent or a tool call renders as
  * text on every desktop surface that shows it. The phone parts are stage C.
  *
- * Stage B's F20 is not met: no screen shows a proposal's body with Start, and "Open PR" opens with
- * no confirm. Both are pinned as they are today (the confirm in `f20-link.browser.test.tsx`). Drafts and escalations are stages C and E.
+ * Stage B's F20 is not met: "Open PR" opens with no confirm, pinned as it is today in
+ * `f20-link.browser.test.tsx`. Drafts and escalations are stages C and E.
  */
 import '@emdash/ui/style.css';
 import { act, type ReactNode } from 'react';
@@ -13,10 +13,16 @@ import { FactoryPauseBanner } from '@core/features/mission-control/browser/facto
 import { MissionControlList } from '@core/features/mission-control/browser/mission-control-list';
 import { PeekDrawer } from '@core/features/mission-control/browser/peek-drawer';
 import { PermissionList } from '@core/features/mission-control/browser/permission-list';
+import { ProposalDrawer } from '@core/features/mission-control/browser/proposal-drawer';
 import type { MissionRow } from '@core/features/mission-control/browser/rows';
+
+const proposal = vi.hoisted(() => vi.fn());
 
 vi.mock('@core/features/conversations/api/browser/client', () => ({
   getConversationsClient: async () => ({ acp: {} }),
+}));
+vi.mock('@core/features/intake/api/browser/client', () => ({
+  getIntakeClient: async () => ({ proposal }),
 }));
 vi.mock('@core/primitives/navigation/browser/navigation-hooks', () => ({
   useNavigate: () => ({ navigate: () => {} }),
@@ -44,6 +50,7 @@ const row: MissionRow = {
   tier: null,
   stall: null,
   ci: null,
+  pr: null,
 };
 
 describe('F20 untrusted text on the desktop', () => {
@@ -119,17 +126,18 @@ describe('F20 untrusted text on the desktop', () => {
     expect(host.textContent).toContain('x'.repeat(5_000));
   });
 
-  // KNOWN GAP (owner V): intake has `startProposal`, but no desktop screen shows a proposal's body
-  // or offers Start. When one does, this fails: render PAYLOAD in that screen here instead.
-  it('KNOWN GAP: no screen shows a proposal with a Start button', () => {
-    const views = Object.values(
-      import.meta.glob('/src/core/features/{mission-control,intake}/browser/*.tsx', {
-        query: '?raw',
-        import: 'default',
-        eager: true,
-      })
+  it('keeps a proposal inert, with its whole body next to Start', async () => {
+    const body = `${'x'.repeat(5_000)} ${PAYLOAD}`;
+    proposal.mockResolvedValue({ success: true, data: { body } });
+    await render(
+      <ProposalDrawer
+        line={{ id: 'job:j1', kind: 'proposal', title: PAYLOAD, detail: null }}
+        onClose={() => {}}
+      />
     );
-    expect(views.length).toBeGreaterThan(0);
-    expect(views.join('\n')).not.toContain('startProposal');
+    const shown = () => document.body.querySelector('[data-testid="untrusted-text"]')?.textContent;
+    await vi.waitFor(() => expect(shown()).toBe(body));
+    await expectInert();
+    expect([...document.querySelectorAll('button')].map((b) => b.textContent)).toContain('Start');
   });
 });

@@ -420,7 +420,7 @@ export async function startFactoryWorld(options: WorldOptions = {}) {
         set: async (next) => writeFileSync(statePath, JSON.stringify(next)),
       },
       freeDiskGb: async () => control.freeDiskGb,
-      // No `baseCi`: `create-ninebrains-services.ts` passes none (see F7).
+      baseCi: sync.baseCi,
     });
     const gates = ['tests', 'reviewer', 'security-review'].map((id) => ({
       ...scriptedGate(id, [true]),
@@ -500,7 +500,7 @@ export async function startFactoryWorld(options: WorldOptions = {}) {
       brain,
       identity: USER_IDENTITY,
       enabled: true,
-      paused: () => false,
+      paused: () => gate.paused(),
       settings: {
         get: async () => ({
           ...intakeSettings,
@@ -512,7 +512,7 @@ export async function startFactoryWorld(options: WorldOptions = {}) {
         listAccounts: async () => [{ accountId: 'a', login: 'nb-bot', host: 'github.com' }],
         getToken: async () => ({ success: true, data: PAT }),
       }),
-      projectIdForRepo: async () => PROJECT,
+      projectForRepo: async () => ({ id: PROJECT, baseRef: 'main' }),
       confirmPresence: async () => control.present,
       log: { warn: (message, context) => onError(message, JSON.stringify(context)) },
     });
