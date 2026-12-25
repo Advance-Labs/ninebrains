@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { permissionInput } from '../testing/rules';
 import { canonicalJson, sha256, sha256Hex, toBase64Url } from './canonical';
 import { factoryContract, type ChallengeFrame } from './contract';
+import type { AuthHello } from './devices';
 import { acceptFactoryConnection } from './handshake';
 import { createInMemoryFactoryRuntime } from './in-memory';
 
@@ -159,6 +160,36 @@ describe('factory handshake', () => {
     pair.left.post(message);
     await flush();
     expect(isClosed()).toBe(true);
+  });
+
+  it('gives an activated phone the push key without a UV session, but no unpaired one', async () => {
+    const { runtime } = setup();
+    runtime.devices.createPairing(await sha256Hex('code'));
+    const registered = await runtime.devices.register(await registration());
+    if (!registered.success) throw new Error(registered.error.type);
+    const open = async (hello: AuthHello) => {
+      const { pair } = connectTo(runtime);
+      await flush();
+      const wire = client(factoryContract, connect(pair.left));
+      await wire.auth.hello(hello);
+      return wire;
+    };
+    // An unpaired connection may only register: any other call ends it.
+    const stranger = await open({ role: 'none' });
+    await expect(stranger.devices.pushKey()).rejects.toThrow();
+
+    runtime.devices.activate(registered.data.deviceId);
+    const phone = await open({ role: 'phone', deviceToken: registered.data.token });
+    // No key until the push owner has made one.
+    expect(await phone.devices.pushKey()).toEqual({
+      success: true,
+      data: { applicationServerKey: null },
+    });
+    vi.spyOn(runtime.push, 'applicationServerKey').mockResolvedValue('BKey');
+    expect(await phone.devices.pushKey()).toEqual({
+      success: true,
+      data: { applicationServerKey: 'BKey' },
+    });
   });
 
   it('opens a UV session for a phone with an assertion over the connection nonce', async () => {
