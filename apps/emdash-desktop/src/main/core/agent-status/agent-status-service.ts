@@ -115,6 +115,10 @@ export class AgentStatusService implements Hookable<AgentStatusServiceHooks> {
         projectId: row.projectId,
         status,
         seen: (row.agentStatusSeen ?? derivedSeen) === 1,
+        // Ninebrains: not persisted; after a restart the prompt type is unknown (a blocker).
+        ...(signal.type === 'notification' && {
+          notificationType: signal.payload.notificationType,
+        }),
       });
     } else {
       const [row] = await getAppDb()

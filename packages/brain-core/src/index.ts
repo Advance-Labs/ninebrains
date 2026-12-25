@@ -7,6 +7,7 @@ export {
   assertTransition,
   canTransition,
   isTerminal,
+  type FactoryRequeue,
 } from './state-machine';
 export { ancestors, cycleIfAdded, findCycle, pathBetween, type EdgeLike } from './dag';
 export {

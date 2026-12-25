@@ -22,6 +22,15 @@ export const UPDATES_ENABLED: boolean = true;
 export const BRAIN_UI_ENABLED: boolean =
   typeof localStorage !== 'undefined' && localStorage.getItem('ninebrains.brainUi') === 'on';
 
+/** Stage A: Mission Control view (plan software-factory). */
+export const MISSION_CONTROL_ENABLED: boolean = false;
+
+/**
+ * Stages B and C: intake, landing, host factory, monitor, phone (SEC-48..55). Turning it on
+ * implies `MISSION_CONTROL_ENABLED`.
+ */
+export const FACTORY_ENABLED: boolean = false;
+
 /** Emdash account sign-in against Emdash's auth server. Ninebrains has no account server. */
 export const HOSTED_ACCOUNT_ENABLED: boolean = false;
 

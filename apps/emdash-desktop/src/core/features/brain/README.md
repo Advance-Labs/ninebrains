@@ -17,7 +17,7 @@ node side is tested and how a future UI would attach again.
 
 | Path | What |
 |---|---|
-| `api/contract.ts` | `brain` wire contract: `project` / `lanePanel` / `overview` / `allJobs` live models, `events`, procedures. `allJobs` (its own model, unkeyed) is every open job across every project — kept separate from `overview` so `overview`'s always-mounted consumers (titlebar, Settings, lane run-mode) don't also subscribe to it |
+| `api/contract.ts` | `brain` wire contract: `project` / `lanePanel` / `overview` / `allJobs` live models, `events`, procedures. `allJobs` (its own model, unkeyed) is every open or failed job, and every done job whose landing is still open, across every project — kept separate from `overview` so `overview`'s always-mounted consumers (titlebar, Settings, lane run-mode) don't also subscribe to it |
 | `api/schemas.ts` | `JOB_STATE_META`/`OPEN_JOB_STATES` — the one place job-state labels and the open/closed split are defined, so every dashboard derives from it instead of hand-maintaining its own (divergent) state list |
 | `node/brain-db.ts` | Opens `<userData>/ninebrains-brain.db` with `defineDurableSqliteStore` + `BRAIN_BUNDLED_MIGRATIONS`; dir 0700, file 0600 |
 | `node/endpoint.ts` | `startBrainHttpServer` on 127.0.0.1 plus a ledger: one token per launch key (`lane:`, `brain:`, `run:`, `user`). `attachHost` binds the host ops late; `publishCliHandshake` mints the operator's token and writes `<userData>/ninebrains/brain-cli.json` 0600 |

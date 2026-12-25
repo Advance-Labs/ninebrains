@@ -23,7 +23,8 @@ export type FocusView =
   | 'automations'
   | 'lanes'
   | 'planner'
-  | 'arena';
+  | 'arena'
+  | 'mission-control';
 export type FocusMainPanel = 'agents' | 'editor' | 'diff' | 'browser' | 'terminal';
 export type FocusedRegion = 'main' | 'bottom';
 
