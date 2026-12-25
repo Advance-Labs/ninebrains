@@ -123,6 +123,11 @@ describe('M1 macOS seatbelt profile', () => {
       allowNetwork,
     });
 
+  it("hides the gate leases: the app already holds this command's slot", () => {
+    // A gated.mjs inside would otherwise read them and wait on the app's own lease.
+    expect(profile()).toMatch(/\(deny file-read\* file-write\*.*ninebrains-gate-/);
+  });
+
   it('denies all network except loopback by default', () => {
     const p = profile();
     expect(p).toContain('(deny network*)');
@@ -257,6 +262,29 @@ describe.skipIf(process.platform !== 'darwin' || !existsSync('/usr/bin/sandbox-e
       // Offline machines get ENETUNREACH or a timeout, never the sandbox's EPERM.
       const r = await node(connect('1.1.1.1'), open);
       expect(r.stdout.trim()).not.toBe('ERR EPERM');
+    });
+  }
+);
+
+describe.skipIf(process.platform !== 'darwin' || !existsSync('/usr/bin/sandbox-exec'))(
+  'C11 tests-gate commands cannot signal the app (real sandbox-exec)',
+  () => {
+    const profile = buildSeatbeltProfile({ worktree: lane, tempDir: lane, deniedPaths: [] });
+    const sandboxed = (script: string) =>
+      execFileSync('/usr/bin/sandbox-exec', ['-p', profile, '/bin/sh', '-c', script], {
+        stdio: 'pipe',
+      });
+
+    it('denies a signal to an outside process and allows one to its own child', () => {
+      // `process.pid` is outside the sandbox. Signal 0 runs the same permission check, harmlessly.
+      expect(() => sandboxed(`kill -0 ${process.pid}`)).toThrow();
+      expect(() => sandboxed('sleep 5 & kill $!')).not.toThrow();
+    });
+
+    it('denies the app mach services', () => {
+      expect(profile).toContain(
+        '(deny mach-lookup (global-name-regex #"^dev[.]advancelabs[.]ninebrains"))'
+      );
     });
   }
 );
