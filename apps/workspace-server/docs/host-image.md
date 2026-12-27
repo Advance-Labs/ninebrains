@@ -11,14 +11,16 @@ and paste a file instead, see `docs/guide/cloud-host.md`; the seed here grew fro
    (single-use, pre-approved, `tag:nb-host`, **not** ephemeral), and must say
    `TS_AUTHKEY_EPHEMERAL=false`.
 2. Verify the released server on your own computer, and copy the printed hash to `SERVER_SHA256`. The
-   host trusts only that hash, never a checksum file from the release:
+   host trusts only that hash, never a checksum file from the release.
+   `--source-ref` is what refuses a build from any branch but `main`:
 
    ```sh
    version=<version>
    archive=emdash-workspace-server-$version-linux-x64.tar.gz
    gh release download "workspace-server/$version" --repo Advance-Labs/ninebrains --pattern "$archive"
    gh attestation verify "$archive" --repo Advance-Labs/ninebrains \
-     --signer-workflow Advance-Labs/ninebrains/.github/workflows/release-workspace-server.yml &&
+     --signer-workflow Advance-Labs/ninebrains/.github/workflows/release-workspace-server.yml \
+     --source-ref refs/heads/main &&
      shasum -a 256 "$archive"
    ```
 

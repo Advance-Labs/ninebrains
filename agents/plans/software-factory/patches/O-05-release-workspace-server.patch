@@ -130,7 +130,7 @@ index afe2497bf..ee9903059 100644
        VERSION: ${{ needs.preflight.outputs.version }}
      steps:
        - name: Check that no server release became Latest
-@@ -287,34 +298,17 @@ jobs:
+@@ -287,34 +298,19 @@ jobs:
              workspace-server/*) echo "::error::$latest became the Latest release; desktop updates are broken until that is undone."; exit 1 ;;
            esac
  
@@ -156,7 +156,8 @@ index afe2497bf..ee9903059 100644
 -      - name: Build the release contract
 -        run: pnpm exec nx build @emdash/core
 -
-+      # The same check Lucas runs before he pins a hash (docs/host-image.md).
++      # The check Lucas runs before he pins a hash (docs/host-image.md), except that a release/* run
++      # may verify itself here. He passes --source-ref refs/heads/main, so hosts take main builds only.
        - name: Verify what GitHub serves
 -        working-directory: apps/workspace-server
 +        env:
@@ -172,7 +173,8 @@ index afe2497bf..ee9903059 100644
 +          cd served
 +          for archive in *.tar.gz; do
 +            gh attestation verify "$archive" --repo "$GITHUB_REPOSITORY" \
-+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-workspace-server.yml"
++              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-workspace-server.yml" \
++              --source-ref "$GITHUB_REF"
 +          done
 +          sha256sum -c -- *.sha256
 +          sha256sum -- *.tar.gz | tee -a "$GITHUB_STEP_SUMMARY"

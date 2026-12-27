@@ -88,7 +88,7 @@ checks out or installs anything. The workflow runs only when someone dispatches 
 `release/*`, on a commit with a green `ci-ok`.
 
 Before you install a version on a host, verify its attestation and pin its SHA-256:
-[host image](host-image.md#build).
+[host image](host-image.md#build). Hosts take only versions built from `main`.
 
 **Stable** uses the version in `apps/workspace-server/package.json`. **Canary** raises the patch and
 adds the run number: `0.1.0` becomes `0.1.1-canary.<run>`.

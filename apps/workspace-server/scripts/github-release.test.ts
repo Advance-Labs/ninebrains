@@ -173,7 +173,21 @@ describe('workflows', () => {
     expect(jobsOf(release).get('build')).toMatch(/nx build @emdash\/mobile[^]*--mobile /);
     expect(jobsOf(release).get('attest')).toMatch(/needs: stage\n[^]*attest-build-provenance@/);
     expect(jobsOf(release).get('publish')).toContain('needs: [preflight, stage, attest]');
-    expect(jobsOf(release).get('verify')).toContain('gh attestation verify');
+    expect(jobsOf(release).get('verify')).toMatch(
+      /gh attestation verify (?:.*\\\n)+.*--source-ref "\$GITHUB_REF"/
+    );
+  });
+
+  it('tell Lucas to pin only a hash that the workflow on main attested', async () => {
+    const hostGuide = await readFile(
+      join(repository, 'apps/workspace-server/docs/host-image.md'),
+      'utf8'
+    );
+
+    // Without the ref, a copy of the workflow edited on any branch would pass.
+    expect(hostGuide).toMatch(
+      /gh attestation verify (?:.*\\\n)+.*--source-ref refs\/heads\/main &&\n/
+    );
   });
 
   it('boot the host image and run the installer tests on GitHub-hosted Ubuntu 24.04', () => {
