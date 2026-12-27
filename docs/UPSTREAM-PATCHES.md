@@ -2240,3 +2240,14 @@ No file inherited from Emdash changed. The two sources (`packages/core/src/runti
 and the edits to `api/monitor.ts`, `api/runtime.ts` and `docs/THREAT-MODEL.md` are fork code. The Linear
 query mirrors `packages/plugins/src/issues/impl/linear/queries.ts` instead of importing it, because
 `@emdash/plugins` depends on `@emdash/core`.
+
+## 152. Software factory P-04: rules, digest and triage (`sf/p-04`)
+
+The rules, pipeline, proposals and triage unit (`packages/core/src/runtimes/factory/`,
+`apps/workspace-server/src/commands/triage.ts`) are fork code. Files inherited from Emdash that changed:
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/package.json`, `pnpm-lock.yaml` | `@emdash/gates-core` as a workspace dependency | The triage prompt uses the one existing fence for untrusted text (SEC-19) instead of a second copy |
+| `packages/core/tsdown.config.ts` | `@emdash/gates-core` in the external list (`Ninebrains:` comment) | As for `@ninebrains/brain-core` |
+| `apps/workspace-server/scripts/package.ts`, `package-helpers.ts`, `package.test.ts` | Builds `@emdash/core...` instead of a fixed list of three packages (`Ninebrains:` comments) | On a clean checkout `gates-core` and `brain-core` had no `dist`, so the server bundle kept them as externals and packaging failed. `sf/o-01` adds only `brain-core` to the old list: on conflict keep this version |

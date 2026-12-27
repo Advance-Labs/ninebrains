@@ -18,6 +18,7 @@ export const factoryEventSchema = z.object({
     'issue_updated',
     'dm',
     'message',
+    'pr_stale', // no activity for 48 h; the source writes it, nobody did it
   ]),
   externalId: z.string(),
   url: z.string().nullable(),
@@ -81,5 +82,7 @@ export const digestItemSchema = z.object({
   url: z.string().nullable(),
   escalationId: z.string().nullable(),
   eventId: z.string().nullable(),
+  /** Listed above everything else: a requested review, or what triage calls urgent. */
+  pinned: z.boolean().optional(),
 });
 export type DigestItem = z.infer<typeof digestItemSchema>;

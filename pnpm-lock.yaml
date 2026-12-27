@@ -623,6 +623,9 @@ importers:
       '@agentclientprotocol/sdk':
         specifier: ^1.1.0
         version: 1.1.0(zod@4.4.3)
+      '@emdash/gates-core':
+        specifier: workspace:*
+        version: link:../gates-core
       '@emdash/shared':
         specifier: workspace:*
         version: link:../shared

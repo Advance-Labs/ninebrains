@@ -1,6 +1,6 @@
 /**
- * Owner: P-02 (GitHub, config, send identities) and P-03 (Linear, Slack). The triage, push and host
- * lines of the status still come from C0-C's fake until the owners replace them.
+ * Owner: P-02 (GitHub, config, send identities), P-03 (Linear, Slack) and P-04 (rules, pipeline).
+ * The push and host lines of the status still come from C0-C's fake until the owners replace them.
  *
  * A rejected credential is `auth_expired` in the status; E-06's `credential_rejected` check turns
  * that into the one `host` escalation, so nothing here raises a second one.
@@ -9,7 +9,7 @@ import type { TimerHandle } from '@emdash/shared/scheduling';
 import type { FactoryEvent } from '../../api/events';
 import { createInMemoryMonitor } from '../../api/fakes/services';
 import { monitorConfigSchema, type MonitorConfig } from '../../api/monitor';
-import type { GitHubAppTokenMinter, SecretStore } from '../../api/ports';
+import type { GitHubAppTokenMinter, SecretStore, TriageModel } from '../../api/ports';
 import type {
   EscalationService,
   FleetService,
@@ -21,6 +21,7 @@ import type {
 import { checkSendIdentities, type Identity, type SendSource } from '../secrets/send-identity';
 import { createGitHubSource, GITHUB_POLL_MS } from './github';
 import { createLinearSource } from './linear';
+import { createPipeline } from './pipeline';
 import { createPoller, type Poller } from './poller';
 import { createSlackSource } from './slack';
 import { createMonitorStore } from './store';
@@ -31,7 +32,7 @@ const CHAT_POLL_MS = 2 * 60_000;
 const OFF: MonitorConfig = { github: null, linear: null, slack: null };
 
 const unverified = (config: MonitorConfig): MonitorConfig => ({
-  github: config.github,
+  ...config,
   linear: config.linear && { ...config.linear, sendAllowed: false },
   slack: config.slack && { ...config.slack, sendAllowed: false },
 });
@@ -44,13 +45,16 @@ export function createMonitor(
     secrets: SecretStore;
     tokenMinter: GitHubAppTokenMinter;
     proposals: ProposalService;
+    triage: TriageModel;
   },
   { fetch: request = fetch }: { fetch?: typeof fetch } = {}
 ): Required<MonitorService> {
   const { clock, audit, heartbeat, escalations, fleet, secrets, tokenMinter, proposals } = deps;
   const store = createMonitorStore(deps.config.stateDir, () => clock.now());
   // Not an emitter: a listener's error must stop the cursor, and an emitter swallows it.
-  const listeners = new Set<(event: FactoryEvent) => void>();
+  let configured = OFF;
+  const pipeline = createPipeline({ ...deps, monitorConfig: () => configured });
+  const listeners = new Set<(event: FactoryEvent) => void>([pipeline.onEvent]);
   const others = createInMemoryMonitor({ ...deps, audit: { append: () => {} } });
 
   const read = {
@@ -102,7 +106,10 @@ export function createMonitor(
         // Before the cursor moves, so a crash proposes again rather than never. One issue is one
         // proposal, also after it was consumed or dismissed.
         for (const proposal of found.proposals) {
-          if (!proposals.list().some(({ id }) => id === proposal.id)) proposals.add(proposal);
+          if (proposals.list().some(({ id }) => id === proposal.id)) continue;
+          const event = found.events.find(({ id }) => id === proposal.eventId);
+          if (event) pipeline.propose(proposal, event);
+          else proposals.add(proposal);
         }
         store.deliver(source, found.events, found.cursors, (event) =>
           listeners.forEach((l) => l(event))
@@ -172,6 +179,7 @@ export function createMonitor(
     current = { stop: new AbortController(), done: Promise.resolve() };
     const { signal } = current.stop;
     identities = {};
+    configured = config;
     effective = unverified(config);
     others.configure(config);
     github = config.github && startGitHub(config.github, signal);
@@ -193,8 +201,10 @@ export function createMonitor(
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
+    onDraft: pipeline.onDraft,
     status() {
       const status = others.status();
+      status.triage = deps.triage.status?.() ?? status.triage;
       for (const source of ['linear', 'slack'] as const) {
         const poller = chat[source];
         if (poller) status[source] = poller.status();
@@ -223,6 +233,7 @@ export function createMonitor(
     },
     async dispose() {
       await Promise.all([stopping, stop()]);
+      pipeline.dispose();
       store.close();
     },
   };

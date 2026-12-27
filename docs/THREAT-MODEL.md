@@ -932,7 +932,8 @@ contracts §3.2 (`agents/plans/software-factory/01-contracts.md`).
   - Triage runs in its own unit as uid `nbtriage`, with no tools (`--tools=` empty and every
     built-in and `mcp__*` disallowed), an empty strict MCP config, its own empty config directory,
     no plugins, hooks or setting sources, the SEC-13 environment, and no read access to factory
-    state or secrets (the OS enforces this).
+    state or secrets (the OS enforces this). The unit reads what the CLI says it loaded and drops the
+    answer of a run that lists any tool or MCP server.
   - Model output is data checked against a strict schema. It is never a source of tool calls or of
     a send target. It never starts a job: a proposal waits for Start on the desktop, with presence.
   - A send target is derived by code from the source event: the same source, container and thread.
@@ -958,17 +959,17 @@ contracts §3.2 (`agents/plans/software-factory/01-contracts.md`).
 
 | ID | Threat | Requirement | Proof |
 |---|---|---|---|
-| X1 | Injected text makes triage run a tool that reads secrets or acts | SEC-53: no tools, MCP, plugins, hooks or settings | Open (P-04, F23): argv snapshot and a real CLI run in the unit |
-| X2 | Triage or the CLI reads factory state or secrets from disk | SEC-53: separate uid, `InaccessiblePaths` | Open (P-04, O-01, F23) |
+| X1 | Injected text makes triage run a tool that reads secrets or acts | SEC-53: no tools, MCP, plugins, hooks or settings | Test (`packages/core/src/runtimes/factory/node/triage/index.test.ts`: argv and environment snapshot, a run that reports a tool or server is dropped, opt-in probe of the real CLI). Open (F23): the run inside the unit |
+| X2 | Triage or the CLI reads factory state or secrets from disk | SEC-53: separate uid, `InaccessiblePaths` | Open (O-01, F23): only the host can show it |
 | X3 | Injected text redirects a reply to another channel, repo or person | SEC-53: code derives the target from the event | Open (P-05, F13) |
-| X4 | Injected text starts a job or a merge | SEC-53: proposals only; Start needs presence | Open (P-04, J-05, F13, F14) |
+| X4 | Injected text starts a job or a merge | SEC-53: proposals only; Start needs presence | Test (`packages/core/src/runtimes/factory/node/monitor/pipeline.test.ts`: a hijacked verdict is only text). Open (J-05, F13, F14) |
 | X5 | A link or mention in a draft leaks data or pings people when sent | SEC-54: listed under the draft; drafts are not editable | Open (P-05, M-02) |
 | X6 | A send without a verdict, after expiry, with changed text, or twice (also after a rollback) | SEC-54: one `send(verdict)`, bound hash, audit log check | Open (P-05, F14) |
 | X7 | A user token on the host posts as Lucas | SEC-54: send-identity check | Partial (`packages/core/src/runtimes/factory/node/secrets/send-identity.test.ts` and `node/monitor/index.test.ts`; the send itself is P-05, F14) |
 | X8 | Another host user reads or plants a secret, or a symlink redirects a read | SEC-54: owner and mode checks on one descriptor, no symlinks | Test (`packages/core/src/runtimes/factory/node/secrets/store.test.ts`; uid separation is O-01) |
 | X9 | A Sentinel token reaches more repos or permissions than the call needs, or is reused to write | SEC-54: narrowed per call, empty permissions refused | Test (`packages/core/src/runtimes/factory/node/secrets/github-app.test.ts`) |
 | X10 | A token lands in a log | SEC-54: nothing in the store or minter logs; log redaction | Test (`packages/shared/src/logger/redact.test.ts`) |
-| X11 | A flood of events drains the subscription or buries real items | SEC-53: hourly and daily caps, digest grouping | Open (P-04, F19) |
+| X11 | A flood of events drains the subscription or buries real items | SEC-53: hourly and daily caps, digest grouping | Test (`packages/core/src/runtimes/factory/node/triage/index.test.ts`, `packages/core/src/runtimes/factory/node/monitor/pipeline.test.ts`). Open (F19) |
 | X12 | A fork PR names its branch `factory/*` to be ignored | SEC-53: factory PRs matched by repo, author and published number | Test (`packages/core/src/runtimes/factory/node/monitor/github.test.ts`) |
 
 ### Residual risks
@@ -979,5 +980,7 @@ contracts §3.2 (`agents/plans/software-factory/01-contracts.md`).
 - **SEC-54, Linear scopes are self-reported.** Linear offers no query for a token's scopes, so the
   check reads the `scope` recorded with the token at install. It catches a wrong install, not an
   admin who writes a false value. `viewer.app` is read live.
+- **SEC-53, triage can be talked out of a line.** Injected text can make triage answer `ignore`, and
+  that event then leaves no digest line. The event stays visible at its source.
 - **SEC-53, text still reaches the model.** Injected text can shape a draft or a digest reason. The
   controls bound what a draft can do; Lucas reads it before it is sent.

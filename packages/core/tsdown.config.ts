@@ -84,6 +84,7 @@ export default defineConfig({
       '@agentclientprotocol/sdk',
       '@emdash/shared',
       '@emdash/wire',
+      '@emdash/gates-core', // Ninebrains: the triage prompt's fence
       '@ninebrains/brain-core',
       '@parcel/watcher',
       '@simplewebauthn/server',

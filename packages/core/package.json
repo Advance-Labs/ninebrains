@@ -398,6 +398,7 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^1.1.0",
+    "@emdash/gates-core": "workspace:*",
     "@emdash/shared": "workspace:*",
     "@emdash/wire": "workspace:*",
     "@ninebrains/brain-core": "workspace:*",

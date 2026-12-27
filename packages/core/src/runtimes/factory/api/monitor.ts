@@ -1,6 +1,17 @@
 /** Monitor, host caps, heartbeat and host checks (contracts §3.5). */
 import { z } from 'zod';
 
+/** The event kinds a rule matches (P-04); every other kind is ignored. */
+export const monitorRuleSchema = z.enum([
+  'review_requested',
+  'mention',
+  'dm',
+  'assigned',
+  'ci_failed',
+  'pr_stale',
+]);
+export type MonitorRule = z.infer<typeof monitorRuleSchema>;
+
 export const monitorConfigSchema = z.object({
   github: z
     .object({
@@ -29,6 +40,8 @@ export const monitorConfigSchema = z.object({
       sendAllowed: z.boolean().default(false),
     })
     .nullable(),
+  /** Overrides of the built-in rules. No rule can push. */
+  rules: z.partialRecord(monitorRuleSchema, z.enum(['digest', 'triage', 'ignore'])).optional(),
 });
 export type MonitorConfig = z.infer<typeof monitorConfigSchema>;
 
@@ -51,6 +64,8 @@ export const COALESCE_WINDOW_MINUTES = 10;
 export const MAX_DESTRUCTIVE_PHONE_ANSWERS_PER_HOUR = 10;
 export const MAX_TRIAGE_RUNS_PER_HOUR = 20;
 export const MAX_TRIAGE_USD_PER_DAY = 1;
+/** The CLI's own budget for one run, and what a run whose cost is unknown counts as. */
+export const MAX_TRIAGE_USD_PER_RUN = 0.05;
 export const TEST_PUSH_SLOT = { weekday: 2, time: '11:00' } as const; // Tuesday, HOST_TZ
 
 const sourceStatus = z.object({

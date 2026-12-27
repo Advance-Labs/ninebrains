@@ -13,6 +13,7 @@ import {
   createFakeAuditLog,
   createFakeSecretStore,
   createFakeTokenMinter,
+  createFakeTriageModel,
 } from '../../api/fakes/ports';
 import {
   createInMemoryFleet,
@@ -111,6 +112,7 @@ async function start(options: {
       secrets,
       fleet: createInMemoryFleet({ ...base, escalations }),
       tokenMinter: createFakeTokenMinter(),
+      triage: createFakeTriageModel(),
     },
     {
       async fetch(input, init) {
