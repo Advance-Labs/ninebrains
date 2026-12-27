@@ -1,6 +1,7 @@
 /**
  * Server-first handshake (§3.6): challenge, then `auth.hello` as the first frame within 5 s, or the
- * connection closes. After that the wire is served with the session's controller.
+ * connection closes. After that the wire is served with the session's controller. An unpaired
+ * (`none`) connection gets one `devices.register` call and another 5 s, then closes.
  */
 import type { Unsubscribe } from '@emdash/shared';
 import type { TimerHandle } from '@emdash/shared/scheduling';
@@ -55,7 +56,9 @@ async function authenticate(
 
 export function acceptFactoryConnection(
   transport: WireTransport,
-  runtime: FactoryRuntime
+  runtime: FactoryRuntime,
+  /** The gateway's rate limit, `null` for an unpaired connection: `false` closes it. */
+  admit?: (deviceId: string | null) => boolean
 ): Unsubscribe {
   const connNonce = randomToken();
   let closed = false;
@@ -64,6 +67,7 @@ export function acceptFactoryConnection(
   let stopWatching: Unsubscribe | undefined;
   let stopResume: Unsubscribe | undefined;
   let uvTimer: TimerHandle | undefined;
+  let registering = false;
 
   const close = () => {
     if (closed) return;
@@ -77,8 +81,25 @@ export function acceptFactoryConnection(
     stopDisconnect();
     transport.close?.();
   };
-  const timer = runtime.clock.schedule(AUTH_HELLO_TIMEOUT_MS, close);
+  let timer = runtime.clock.schedule(AUTH_HELLO_TIMEOUT_MS, close);
   const stopDisconnect = transport.onDisconnect(close); // a peer may drop at any point
+
+  /** No credential, so no open end: the one register call, its result, then the close. */
+  const registerOnce: WireTransport = {
+    ...transport,
+    onMessage: (cb) =>
+      transport.onMessage((message) => {
+        if (registering || message.kind !== 'call' || message.path !== 'devices.register') {
+          return close();
+        }
+        registering = true;
+        cb(message);
+      }),
+    post(message) {
+      transport.post(message);
+      if (message.kind === 'result') queueMicrotask(close); // after the result is on its way
+    },
+  };
 
   const stopFirst = transport.onMessage((message) => {
     // Anything but one valid hello ends the connection, including a second frame before the reply.
@@ -90,8 +111,12 @@ export function acceptFactoryConnection(
       .then((session) => {
         if (closed) return;
         if (!session) return close();
+        if (admit?.(session.deviceId) === false) return close();
+        const { deviceId, role } = session;
+        if (deviceId) runtime.devices.noteSeen?.(deviceId);
         timer.dispose();
         stopFirst();
+        if (role === 'none') timer = runtime.clock.schedule(AUTH_HELLO_TIMEOUT_MS, close);
         session.onUv = (until) => {
           uvTimer?.dispose();
           uvTimer = runtime.clock.schedule(until - runtime.clock.now(), close);
@@ -101,8 +126,10 @@ export function acceptFactoryConnection(
         stopResume = runtime.heartbeat.onChange(() => {
           if (session.pauseSpent && !runtime.heartbeat.current().paused) close();
         });
-        stopServing = serve(transport, createFactoryController(runtime, session));
-        const { deviceId, role } = session;
+        stopServing = serve(
+          role === 'none' ? registerOnce : transport,
+          createFactoryController(runtime, session)
+        );
         if (deviceId) {
           stopWatching = runtime.devices.onChange(() => {
             if (runtime.devices.get(deviceId)?.revokedAt !== null) close();

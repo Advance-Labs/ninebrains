@@ -66,6 +66,7 @@ export default defineConfig({
     'runtimes-host-settings-api': 'src/runtimes/host-settings/api/index.ts',
     'runtimes-host-settings-node': 'src/runtimes/host-settings/node/index.ts',
     'runtimes-factory-api': 'src/runtimes/factory/api/index.ts',
+    'runtimes-factory-api-webauthn': 'src/runtimes/factory/api/webauthn.ts',
     'runtimes-factory-node': 'src/runtimes/factory/node/index.ts',
     'runtimes-factory-testing': 'src/runtimes/factory/testing/index.ts',
     'runtimes-scripts-api': 'src/runtimes/scripts/api/index.ts',
@@ -86,6 +87,8 @@ export default defineConfig({
       '@emdash/gates-core', // Ninebrains: the triage prompt's fence
       '@ninebrains/brain-core',
       '@parcel/watcher',
+      '@simplewebauthn/server',
+      '@simplewebauthn/server/helpers',
       'drizzle-kit',
       'glob',
       'minimatch',

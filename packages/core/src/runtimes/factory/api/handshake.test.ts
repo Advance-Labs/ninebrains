@@ -118,9 +118,48 @@ describe('factory handshake', () => {
     await flush();
     const wire = client(factoryContract, connect(pair.left));
     expect(await wire.auth.hello({ role: 'none' })).toMatchObject({ success: true });
-    await expect(wire.devices.list()).rejects.toThrow(/forbidden/);
     runtime.devices.createPairing(await sha256Hex('code'));
     expect(await wire.devices.register(await registration())).toMatchObject({ success: true });
+  });
+
+  async function unpaired(runtime: ReturnType<typeof createInMemoryFactoryRuntime>) {
+    const connection = connectTo(runtime);
+    connection.pair.left.post({
+      kind: 'call',
+      id: '0',
+      path: 'auth.hello',
+      input: { role: 'none' },
+    });
+    await vi.waitFor(() => expect(connection.frames).toHaveLength(2));
+    return connection;
+  }
+
+  it('closes an unpaired connection that does not register within 5 s', async () => {
+    const { clock, runtime } = setup();
+    const { isClosed } = await unpaired(runtime);
+    await clock.advanceBy(4_999);
+    expect(isClosed()).toBe(false);
+    await clock.advanceBy(1);
+    expect(isClosed()).toBe(true);
+  });
+
+  it('closes an unpaired connection after one register call', async () => {
+    const { runtime } = setup();
+    const { pair, frames, isClosed } = await unpaired(runtime);
+    pair.left.post({ kind: 'call', id: '1', path: 'devices.register', input: {} });
+    await vi.waitFor(() => expect(isClosed()).toBe(true));
+    expect(frames[2]).toMatchObject({ kind: 'result', id: '1' });
+  });
+
+  it.each<[string, WireMessage]>([
+    ['another call', { kind: 'call', id: '1', path: 'devices.list', input: undefined }],
+    ['an attach', { kind: 'attach', id: '1', topic: 'fleet.counts.value' }],
+  ])('closes an unpaired connection on %s', async (_name, message) => {
+    const { runtime } = setup();
+    const { pair, isClosed } = await unpaired(runtime);
+    pair.left.post(message);
+    await flush();
+    expect(isClosed()).toBe(true);
   });
 
   it('gives an activated phone the push key without a UV session, but no unpaired one', async () => {
@@ -135,8 +174,9 @@ describe('factory handshake', () => {
       await wire.auth.hello(hello);
       return wire;
     };
-    const unpaired = await open({ role: 'none' });
-    await expect(unpaired.devices.pushKey()).rejects.toThrow(/forbidden/);
+    // An unpaired connection may only register: any other call ends it.
+    const stranger = await open({ role: 'none' });
+    await expect(stranger.devices.pushKey()).rejects.toThrow();
 
     runtime.devices.activate(registered.data.deviceId);
     const phone = await open({ role: 'phone', deviceToken: registered.data.token });

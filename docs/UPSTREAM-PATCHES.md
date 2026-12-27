@@ -2150,3 +2150,52 @@ The rules, pipeline, proposals and triage unit (`packages/core/src/runtimes/fact
 | `packages/core/package.json`, `pnpm-lock.yaml` | `@emdash/gates-core` as a workspace dependency | The triage prompt uses the one existing fence for untrusted text (SEC-19) instead of a second copy |
 | `packages/core/tsdown.config.ts` | `@emdash/gates-core` in the external list (`Ninebrains:` comment) | As for `@ninebrains/brain-core` |
 | `apps/workspace-server/scripts/package.ts`, `package-helpers.ts`, `package.test.ts` | Builds `@emdash/core...` instead of a fixed list of three packages (`Ninebrains:` comments) | On a clean checkout `gates-core` and `brain-core` had no `dist`, so the server bundle kept them as externals and packaging failed. `sf/o-01` adds only `brain-core` to the old list: on conflict keep this version |
+
+## 155. Software factory N-02: WebSocket wire transport (`sf/n-02`)
+
+`websocketTransport` and `openWebSocketTransport` for Wire, written against the native `WebSocket`
+shape, and the server half (`apps/workspace-server/src/factory/gateway/websocket.ts`, on `ws@8.21.0`,
+MIT, already in the lockfile transitively). Nothing listens yet: N-03 wires it. New files are fork
+code. Files inherited from Emdash that changed:
+
+- `packages/wire/src/api/transports/stream.ts`: an optional `maxFrameBytes` (default unchanged).
+- `packages/wire/src/api/transports/reconnecting.ts`: a `SERIALIZATION` failure from `post` is
+  rethrown without dropping the link.
+- `packages/wire/src/api/connect.ts`: a `SERIALIZATION` failure from `post` rejects only that call
+  or blob frame; the connection stays connected and holds nothing.
+- `packages/wire/src/api/serve.ts`: a result the transport refuses with `SERIALIZATION` is answered
+  with that error instead of leaving the caller to time out.
+- `packages/wire/src/api/transports/index.ts`, `packages/wire/src/api/index.ts`,
+  `packages/wire/src/rpc/index.ts`: exports.
+- `apps/workspace-server/package.json`, `pnpm-lock.yaml`: `ws` (Node has no WebSocket server) and
+  `@types/ws` (dev).
+- `apps/emdash-desktop/vitest.config.ts`: a `globalSetup` on the browser project that runs the
+  WebSocket peer (`apps/workspace-server/src/factory/gateway/websocket-test-peer.ts`).
+
+## 156. Software factory N-03: phone gateway (`sf/n-03`)
+
+No file inherited from Emdash changes. The gateway is in
+`apps/workspace-server/src/factory/gateway/` (new); it adds two optional `DeviceService` methods and
+an `admit` argument to `acceptFactoryConnection` in Ninebrains' own factory runtime.
+
+## 157. Software factory N-03: review fixes (`sf/n-03`)
+
+No file inherited from Emdash changes. In Ninebrains' factory handshake and gateway, an unpaired
+connection is rate limited per IP and closes after one `devices.register` call or 5 s, and a failed
+hello closes the connection instead of crashing the process.
+
+## 158. Software factory N-04: pairing, passkeys and the desktop client (`sf/n-04`)
+
+Everything else is fork code: `packages/core/src/runtimes/factory/`,
+`apps/workspace-server/src/commands/authorize-desktop.ts` and
+`apps/emdash-desktop/src/core/features/machines/node/factory-identity/`. Files inherited from Emdash
+that changed:
+
+- `packages/core/package.json`, `pnpm-lock.yaml`: `@simplewebauthn/server@14.2.1` (MIT, no install
+  script), which verifies passkey registrations and assertions; nothing in the repo parsed COSE keys
+  or attestation. Its `@peculiar/asn1-schema` must resolve to the same version as its
+  `@peculiar/asn1-ecc` (2.11.1). pnpm first reused the older 2.7.0 that `webcrypto-core` had locked,
+  and then every ECDSA signature failed with "Cannot get schema for 'ECDSASigValue'". The tests in
+  `node/devices/sqlite.test.ts` fail if that comes back.
+- `packages/core/package.json`, `packages/core/tsdown.config.ts`: the `runtimes/factory/api/webauthn`
+  entry point; the package stays external to Core's own build.

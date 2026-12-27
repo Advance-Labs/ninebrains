@@ -4,7 +4,7 @@
  */
 import { err, ok } from '@emdash/shared';
 import { createController, WireError, type Controller } from '@emdash/wire/rpc';
-import { canonicalJson, sha256 } from './canonical';
+import { canonicalJson, sha256, sha256Hex } from './canonical';
 import { FACTORY_ACCESS, factoryContract, type FactoryAccess } from './contract';
 import { UV_SESSION_MS } from './devices';
 import { groupDigest } from './digest';
@@ -51,8 +51,20 @@ export function createFactoryController(
 
   const checkAssertion = async (proof: VerdictProof, challenge: Uint8Array) => {
     const device = devices.get(deviceId());
-    return device !== null && (await runtime.verifier.assertion(device, proof, challenge));
+    if (!device || !(await runtime.verifier.assertion(device, proof, challenge))) return false;
+    const signCount = runtime.verifier.signCount?.(proof);
+    return signCount === undefined || devices.noteSignCount?.(device.id, signCount) !== false;
   };
+  /** Written before the change: who asked, and the hash of exactly what they set. */
+  const auditConfig = async (detail: string, value: unknown) =>
+    runtime.audit.append({
+      at: runtime.clock.now(),
+      type: 'configure',
+      deviceId: session.deviceId,
+      requestId: null,
+      bindingHash: await sha256Hex(canonicalJson(value)),
+      detail,
+    });
   const challengeFor = (op: 'uv' | 'factory.pause') =>
     sha256(canonicalJson({ op, connNonce: session.connNonce }));
   const openUv = () => {
@@ -107,14 +119,16 @@ export function createFactoryController(
     },
     monitor: {
       status: () => ok(monitor.status()),
-      configure: (config) => {
+      configure: async (config) => {
+        await auditConfig('monitor.configure', config);
         monitor.configure(config);
         return ok();
       },
     },
     hostCaps: {
       get: () => ok(delivery.hostCaps()),
-      set: (caps) => {
+      set: async (caps) => {
+        await auditConfig('hostCaps.set', caps);
         delivery.setHostCaps(caps);
         return ok();
       },
