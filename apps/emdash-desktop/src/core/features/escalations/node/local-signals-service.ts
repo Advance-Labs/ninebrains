@@ -111,6 +111,11 @@ export class LocalSignalsService {
     else this.notificationTypes.delete(event.conversationId);
   }
 
+  /** Why the conversation last asked for attention. Unknown (null) after a restart. */
+  notificationType(conversationId: string): string | null {
+    return this.notificationTypes.get(conversationId) ?? null;
+  }
+
   setFocusedTask(taskId: string | null): void {
     this.focusedTaskId = taskId;
   }
