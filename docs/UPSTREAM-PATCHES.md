@@ -2106,3 +2106,11 @@ fork code. Files inherited from Emdash that changed:
 |---|---|---|
 | `packages/shared/src/logger/redact.ts`, `redact.test.ts` | Redacts Slack app, Linear and stateless `ghs_<appId>_<JWT>` GitHub installation tokens (`Ninebrains:` comments) | The host holds all three (SEC-54) |
 | `apps/workspace-server/src/config.ts` | `sentinelAppId` factory key | The App JWT needs the Sentinel App's id |
+
+## 149. Live replicas ignore a refetched snapshot older than what they hold (`sf/p-01`)
+
+| File | Change | Why |
+|---|---|---|
+| `packages/wire/src/live/follower.ts` | The resync loop skips a snapshot of the same generation with a lower sequence than the cursor | An update can overtake the snapshot reply. The replica then went back, and terminal output stayed missing until the next output (tmux's redraw 5 s later, which failed the shared-host test) |
+| `packages/wire/src/live/state/source.ts` | `reseed` always advances the generation, like `LiveLogSource` | Two reseeds in one millisecond would otherwise look like an older snapshot |
+| `packages/wire/src/live/log/live-log.test.ts`, `packages/wire/src/live/state/live-state.test.ts` | One case each | Guard both |
