@@ -13,7 +13,7 @@ Identities after this checklist (decisions R1-6, R1-30, R2-5, R2-7, R3-2, R3-4, 
 | Lucas **work PAT**                                       | Fine-grained, selected **private** repos (buildcode and the others you work in), **never ninebrains**; Contents and Pull requests write, Metadata read; no Workflows, Administration, Secrets | `gh` and git on this Mac; the app's credential for non-ninebrains projects                                                                                                    | ninebrains; any repo where an approval by you is a control                                                  |
 | `nb-bot` **web login** (password, 2FA, browser sessions) | Everything `nb-bot` can do, including minting tokens                                                                                                                                          | Creating and rotating its PATs, from the **separate macOS user** or another device only                                                                                       | The macOS user that runs agents: no password in its keychain, no session in any of its browser profiles     |
 | `nb-bot` builder PAT                                     | Contents and Pull requests write, Issues read on **ninebrains only**; **no** Workflows, Administration, Secrets                                                                               | The app's credential for the ninebrains project (every agent lane type); desktop main for factory pushes and stage-B GitHub reads; build-swarm lanes                          | Factory job workers (they hold nothing)                                                                     |
-| **Ninebrains Sentinel** App                              | Checks, Metadata read; Issues write (comments, narrowed inside `send()`); installed on **selected** repos                                                                                     | Host monitor only                                                                                                                                                             | The desktop, pushing, merging                                                                               |
+| **Ninebrains Sentinel** App                              | Checks, Metadata, Pull requests read; Issues read and write (write only for comments, narrowed inside `send()`); installed on **selected** repos                                              | Host monitor only                                                                                                                                                             | The desktop, pushing, merging                                                                               |
 | Linear **OAuth app actor**                               | `read` and `comments:create` only                                                                                                                                                             | Host monitor only                                                                                                                                                             | Your own Linear key, anywhere on the host                                                                   |
 
 No token of yours is ever placed on the host (R5-19).
@@ -136,14 +136,15 @@ monitor in stage C. Until then, start Linear work by hand.
       notifications, run the WebAuthn test, report push-while-locked, the visible weekly-check
       notification, `signCount` and the BE/BS flags. (30 min)
 - [ ] SSH keys (U-1 step 10) if not done yet. (15 min)
-- [ ] Create GitHub App **Ninebrains Sentinel**: Checks, Metadata read; **Issues read and write**;
-      no Contents, no Pull requests write. Install on **selected repositories**: ninebrains and the
-      repos you want watched. Add a client repo (buildcode) only if you accept that its issue and PR
+- [ ] Create GitHub App **Ninebrains Sentinel**: Checks, Metadata, **Pull requests: read**;
+      **Issues: read and write**; no Contents, no Pull requests write. All four reads are required:
+      if one is missing GitHub refuses every token and the monitor stays at `auth_expired`.
+      Install on **selected repositories**: ninebrains and the repos you want watched. Add a client repo (buildcode) only if you accept that its issue and PR
       text reaches triage on the host. Its Issues write could edit, label or close issues on those
       repos if the host were compromised (SEC-54). Its key goes **only** in the host secret store as
       `github-sentinel-app.pem`. (15 min)
 - [ ] Slack: create an app in your work workspace with a **bot** token (`xoxb-`; scopes
-      `channels:history`, `groups:history`, `im:history`, `chat:write`); invite it to the channels to
+      `channels:history`, `groups:history`, `im:history`, `im:read`, `chat:write`); invite it to the channels to
       watch. Host secret store: `slack-bot-token` (plus `slack-app-token` if S0-a picked Socket
       Mode). **If that workspace belongs to a client and app
       creation needs their admin, skip this box**: the Slack source stays off and R-C does not wait

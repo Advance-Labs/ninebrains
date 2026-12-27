@@ -57,7 +57,17 @@ export interface FactoryParts {
       push: PushSender;
     }
   ) => DeliveryService;
-  monitor: (deps: ServiceDeps & { heartbeat: HeartbeatService }) => MonitorService;
+  monitor: (
+    deps: ServiceDeps & {
+      heartbeat: HeartbeatService;
+      escalations: EscalationService;
+      fleet: FleetService;
+      secrets: SecretStore;
+      tokenMinter: GitHubAppTokenMinter;
+      proposals: ProposalService;
+      triage: TriageModel;
+    }
+  ) => MonitorService;
   proposals: (deps: ServiceDeps) => ProposalService;
   drafts: (
     deps: ServiceDeps & {
@@ -65,6 +75,7 @@ export interface FactoryParts {
       secrets: SecretStore;
       tokenMinter: GitHubAppTokenMinter;
       triage: TriageModel;
+      monitor: MonitorService;
     }
   ) => DraftService;
 }
@@ -97,14 +108,24 @@ export function composeFactoryRuntime(
   const guardedPush = guardPush(push, heartbeat);
   const guardedMinter = guardMinter(tokenMinter, heartbeat);
   const delivery = parts.delivery({ ...base, escalations, fleet, devices, push: guardedPush });
-  const monitor = parts.monitor({ ...base, heartbeat });
   const proposals = parts.proposals(base);
+  const monitor = parts.monitor({
+    ...base,
+    heartbeat,
+    escalations,
+    fleet,
+    secrets,
+    tokenMinter: guardedMinter,
+    proposals,
+    triage,
+  });
   const drafts = parts.drafts({
     ...base,
     escalations,
     secrets,
     tokenMinter: guardedMinter,
     triage,
+    monitor,
   });
 
   const disposables: Array<() => unknown> = [];
@@ -195,7 +216,7 @@ export function composeFactoryRuntime(
     async dispose() {
       timer?.dispose();
       // Producers first, then the stores they write to.
-      for (const service of [monitor, heartbeat, delivery, drafts, proposals]) {
+      for (const service of [monitor, heartbeat, delivery, drafts, proposals, triage]) {
         await service.dispose?.();
       }
       for (const store of [fleet, devices, escalations]) await store.dispose?.();

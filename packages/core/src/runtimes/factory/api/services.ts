@@ -14,7 +14,7 @@ import type {
   VerdictBinding,
   VerdictProof,
 } from './escalations';
-import type { DigestItem, Proposal } from './events';
+import type { DigestItem, FactoryEvent, Proposal } from './events';
 import type { FleetRow } from './fleet';
 import type { Heartbeat, HostCaps, MonitorConfig, MonitorStatus } from './monitor';
 import type { AuditLog, SecretName, Verdict } from './ports';
@@ -122,6 +122,21 @@ export interface DeliveryService {
 export interface MonitorService extends Disposable {
   status(): MonitorStatus;
   configure(config: MonitorConfig): void;
+  /** The config with every send that failed the identity check turned off (P-05 reads it). */
+  config?(): MonitorConfig;
+  /**
+   * New events, each at least once, in the order the source gave them (P-04 reads it). A listener
+   * stores what it needs before it returns: the cursor moves on right after, unless it throws.
+   */
+  onEvent?(listener: (event: FactoryEvent) => void): Unsubscribe;
+  /**
+   * P-05 takes a suggested reply here. It resolves true once the reply is stored, or false to leave
+   * it as a digest line. The target comes from `event`; the model never names one. A crash can hand
+   * over the same event again.
+   */
+  onDraft?(
+    handler: (draft: { event: FactoryEvent; text: string }) => Promise<boolean>
+  ): Unsubscribe;
 }
 
 export interface ProposalService extends Disposable {
@@ -151,6 +166,8 @@ export interface HostConfig {
   /** Reported by `monitor.status.host`. */
   appVersion?: string;
   schemaVersion?: number;
+  /** The Sentinel GitHub App's id. */
+  sentinelAppId?: string;
 }
 
 export interface HostDeps {
