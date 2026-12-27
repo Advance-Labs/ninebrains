@@ -20,6 +20,7 @@ import type { FactoryIssueReader } from '@core/features/issues/api/node/factory-
 import { SPEC_CHANGED } from '@core/features/landing/api';
 import { bareRefName } from '@core/primitives/git/api/utils';
 import type { IntakeError } from '../api';
+import type { HostProposals } from './host-proposals';
 import { contentHash, isBotLogin, jobContent, TRUST_LABEL, trustOf } from './trust';
 
 export const SYNC_INTERVAL_MS = 2 * 60_000;
@@ -43,6 +44,8 @@ export type IntakeDependencies = {
   /** `baseRef` as the project stores it, such as `origin/main`. */
   projectForRepo(repo: string): Promise<{ id: string; baseRef: string | null } | null>;
   confirmPresence(reason: string): Promise<boolean>;
+  /** The factory host's proposals (J-05). Absent without a host. */
+  hostProposals?: Pick<HostProposals, 'sync' | 'confirmStart' | 'settleStarted'>;
   log: { warn(message: string, context?: Record<string, unknown>): void };
 };
 
@@ -148,7 +151,16 @@ export class IntakeService {
       }
       hash = contentHash(issue.data);
     }
-    if (!(await this.deps.confirmPresence(`start the proposed job "${job.title}"`))) {
+    const reason = `start the proposed job "${job.title}"`;
+    // Of a host proposal too it is one question, which also covers `proposals.consume`.
+    const host =
+      job.source.kind === 'linear-issue' || job.source.kind === 'monitor'
+        ? this.deps.hostProposals
+        : undefined;
+    const present = host
+      ? await host.confirmStart(job.source, reason)
+      : await this.deps.confirmPresence(reason);
+    if (!present) {
       return fail('presence', 'Confirm it is you to start this job.');
     }
     const fresh = proposal();
@@ -157,6 +169,7 @@ export class IntakeService {
       source: { ...fresh.source, trusted: true, trustedLabelAt: null, trustedContentHash: hash },
       reason: null,
     });
+    void host?.settleStarted();
     return ok(undefined);
   }
 
@@ -167,6 +180,8 @@ export class IntakeService {
       this.current.clear();
       return;
     }
+    // Not awaited: a host that is away must not hold up GitHub, or a Resume.
+    void this.deps.hostProposals?.sync();
     const { repos, githubMaintainers } = await this.deps.settings.get();
     for (const configured of repos) {
       const repo = configured.toLowerCase();

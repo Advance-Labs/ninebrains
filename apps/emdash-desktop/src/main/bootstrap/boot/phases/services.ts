@@ -161,6 +161,7 @@ import { telemetryService } from '@main/lib/telemetry';
 import { appScope } from '../../core/app-scope';
 import { step } from '../../core/phase';
 import { setCoreServiceInstances } from '../../core/service-instances';
+import { createFactoryHost } from '../ninebrains/create-factory-host';
 import { createIntake } from '../ninebrains/create-intake';
 import { createLocalSignals } from '../ninebrains/create-local-signals';
 import {
@@ -963,7 +964,11 @@ export async function bootServices(
         publish: (notification) => void notificationService.publish(notification),
       })
     : undefined;
-  // Ninebrains: J-03 GitHub issue intake, dark until the factory ships.
+  // Ninebrains: the factory host's one client, dark until the factory ships and a gateway is set.
+  const factoryHost = FACTORY_ENABLED
+    ? await createFactoryHost({ db, scope: appScope })
+    : undefined;
+  // Ninebrains: J-03 GitHub issue intake and J-05 host Pause and proposals, dark like the above.
   const intake = FACTORY_ENABLED
     ? createIntake({
         db,
@@ -974,6 +979,7 @@ export async function bootServices(
           getToken: (host, context) => githubApiAuthService.getToken(host, context),
         },
         resolveProjectRepositoryUrls,
+        factoryClient: factoryHost?.client,
       })
     : undefined;
   return {

@@ -13,6 +13,7 @@ import {
   type ChallengeFrame,
   type FactoryContract,
 } from '@emdash/core/runtimes/factory/api';
+import type { Unsubscribe } from '@emdash/shared';
 import { systemClock, type Clock } from '@emdash/shared/scheduling';
 import {
   client,
@@ -65,6 +66,8 @@ export interface FactoryClient {
   withPresence<T>(reason: string, run: (api: FactoryApi) => Promise<T>): Promise<T>;
   /** Resolves once connected; rejects with `FactoryVersionError` when it never can. */
   ready(): Promise<void>;
+  /** After each connection the host accepted, the first included. */
+  onConnected(listener: () => void): Unsubscribe;
   dispose(): void;
 }
 
@@ -145,6 +148,7 @@ export function createFactoryClient(deps: FactoryClientDeps): FactoryClient {
       return await run(unasked);
     },
     ready: () => transport.ready(),
+    onConnected: (listener) => transport.onReconnect(listener),
     dispose() {
       connection.dispose();
       transport.close();
