@@ -70,9 +70,11 @@ it('does not repeat what a host escalation says, also after it was acknowledged'
 
 it('lists every gate slot held too long, with who holds it', () => {
   expect(leaseItems([])).toEqual([]);
-  const [first, second] = leaseItems([
+  const [first, second, own, ownElsewhere] = leaseItems([
     { id: '0:1', pid: 7, folder: 'fix-login' },
     { id: '1:2', pid: 8, folder: null },
+    { id: '2:3', pid: null, folder: 'fix-login' },
+    { id: '3:4', pid: null, folder: null },
   ]);
   expect(first).toMatchObject({
     id: 'gate_lease:0:1',
@@ -80,6 +82,8 @@ it('lists every gate slot held too long, with who holds it', () => {
   });
   expect(first!.detail).toContain('Process 7 in fix-login.');
   expect(second!.detail).toContain('Process 8.');
+  expect(own!.detail).toMatch(/^Run by Ninebrains in fix-login\. Other checks/);
+  expect(ownElsewhere!.detail).toMatch(/^Run by Ninebrains\. Other checks/);
 });
 
 it('names a paused host only while this Mac is not paused itself', () => {

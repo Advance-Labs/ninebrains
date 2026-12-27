@@ -54,7 +54,8 @@ export type HostStats = z.infer<typeof hostStatsSchema>;
 /** A heavy command on this Mac that has held a gate slot (H-06) for more than 30 minutes. */
 export const gateLeaseSchema = z.object({
   id: z.string(),
-  pid: z.number().int(),
+  /** Null when Ninebrains runs it itself: its own pid is not one to act on. */
+  pid: z.number().int().nullable(),
   /** The folder it runs in, by name. */
   folder: z.string().nullable(),
 });

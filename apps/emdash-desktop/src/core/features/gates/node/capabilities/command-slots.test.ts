@@ -222,10 +222,12 @@ describe('one host-wide lease set', () => {
 
   it('lists the slots held for more than 30 minutes, by whom, until they are stale', () => {
     const dir = freshDir();
-    const start = processStartTime(process.pid);
+    // Another live process, standing in for a `gated.mjs`.
+    const pid = process.ppid;
+    const start = processStartTime(pid);
     const lease = (slot: number, minutes: number, over: object = {}) => {
       const startedAt = Date.now() - minutes * 60_000;
-      const held = { pid: process.pid, start, cwd: '/w/fix\n<b>', startedAt, ...over };
+      const held = { pid, start, cwd: '/w/fix\n<b>', startedAt, ...over };
       writeFileSync(join(dir, `slot-${slot}`), JSON.stringify(held));
       return `${slot}:${startedAt}`;
     };
@@ -237,10 +239,37 @@ describe('one host-wide lease set', () => {
     lease(5, 93);
     writeFileSync(join(dir, 'slot-6'), 'not json');
     expect(longHeldLeases(dir)).toEqual([
-      { id: long, pid: process.pid, folder: 'fix??b?' },
+      { id: long, pid, folder: 'fix??b?' },
       { id: forWorker, pid: 42, folder: null },
     ]);
     expect(longHeldLeases(join(dir, 'missing'))).toEqual([]);
+  });
+
+  it("names the worktree of the app's own command, and never the app's pid", async () => {
+    const dir = freshDir();
+    const runner = controlledRunner();
+    const job = limitShellCommands(runner.run, 1, { dir })('pnpm test', {
+      ...opts(),
+      cwd: '/lanes/fix-login',
+    });
+    await tick();
+    const file = join(dir, 'slot-0');
+    const age = (over: object = {}) => {
+      const lease = JSON.parse(readFileSync(file, 'utf8')) as object;
+      const old = { ...lease, startedAt: Date.now() - 31 * 60_000, ...over };
+      writeFileSync(file, JSON.stringify(old));
+    };
+    age();
+    expect(longHeldLeases(dir)).toMatchObject([{ pid: null, folder: 'fix-login' }]);
+    // A second Ninebrains on this Mac (dev next to release) shares the lease directory.
+    age({ pid: process.ppid, start: processStartTime(process.ppid) });
+    expect(longHeldLeases(dir)).toMatchObject([{ pid: null, folder: 'fix-login' }]);
+    // The worker's pid is worker-written, so it can claim to be the app's.
+    age({ worker: { pid: process.pid, start: 'x' } });
+    expect(longHeldLeases(dir)).toMatchObject([{ pid: null, folder: 'fix-login' }]);
+    runner.finish('pnpm test');
+    await job;
+    expect(longHeldLeases(dir)).toEqual([]);
   });
 
   it('a CLI gate waits for the app, even one the app started', async () => {
