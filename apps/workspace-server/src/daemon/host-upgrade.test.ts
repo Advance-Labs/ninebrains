@@ -42,6 +42,14 @@ let migrates: Set<string>;
 let onDevStop: () => void;
 /** The `dev` command that fails, by the start of its line in `calls`. */
 let devFails: string | undefined;
+let devSays: string;
+/** What systemd says about triage, on each version. */
+let triage: () => string;
+let logged: string[];
+
+const unit = (state: string, startedAt: number, restarts = 0, condition = 'yes') =>
+  `ActiveState=${state}\nConditionResult=${condition}\nNRestarts=${restarts}\n` +
+  `ExecMainStartTimestampMonotonic=${startedAt}\n`;
 
 const factoryDb = () => join(paths.factoryStateDir, 'factory.db');
 const catalogDb = () => devDatabases(paths)[0]!;
@@ -103,6 +111,9 @@ beforeEach(async () => {
   migrates = new Set();
   onDevStop = () => {};
   devFails = undefined;
+  devSays = 'dev is broken';
+  triage = () => unit('active', 1);
+  logged = [];
   const at = (path: string) => join(root, path);
   paths = {
     ...hostPaths,
@@ -121,12 +132,12 @@ beforeEach(async () => {
       if (command !== 'systemctl') return (await exec(command, args)).stdout;
       calls.push(`root: systemctl ${args.join(' ')}`);
       if (args[0] === 'start') await startServers();
-      return args[0] === 'show' ? 'active\n' : '';
+      return args[0] === 'show' ? triage() : '';
     },
     async as(user, command, args) {
       const call = `${user}: ${basename(command)} ${args.join(' ')}`;
       calls.push(call);
-      if (devFails && call.startsWith(devFails)) throw new Error('dev is broken');
+      if (devFails && call.startsWith(devFails)) throw new Error(devSays);
       if (command === 'systemctl' && args[1] === 'stop') onDevStop();
       if (command === 'systemctl' || command === 'ln') return '';
       return (await exec(command, args)).stdout;
@@ -134,7 +145,7 @@ beforeEach(async () => {
     async self(user, [, step, ...rest]) {
       const call = `${user}: ${step} ${rest.map((path) => basename(path)).join(' ')}`;
       calls.push(call);
-      if (devFails && call.startsWith(devFails)) throw new Error('dev is broken');
+      if (devFails && call.startsWith(devFails)) throw new Error(devSays);
       const [slot, ...databases] = rest;
       if (step === 'copy-db') await copyDatabases(slot!, databases);
       if (step === 'expire-escalations') await requestEscalationExpiry(rest[0]!);
@@ -144,8 +155,9 @@ beforeEach(async () => {
       if (broken.has(await version())) throw new Error('connect ECONNREFUSED');
       return { version: await version() } as never;
     },
-    log: () => {},
-    healthTimeoutMs: 20,
+    log: (line) => void logged.push(line),
+    healthTimeoutMs: 60,
+    stableMs: 15,
     pollMs: 5,
   };
 
@@ -305,6 +317,78 @@ describe('upgrade', () => {
     broken.clear();
     await upgrade(NEW, hash);
     expect(await version()).toBe(NEW);
+  });
+
+  /** Up at every second look, in a new process each time. */
+  function crashLoop(): () => string {
+    let looks = 0;
+    return () => {
+      looks += 1;
+      return unit(looks % 2 ? 'active' : 'activating', looks, Math.floor(looks / 2));
+    };
+  }
+  const onNew = (broken: () => string) => {
+    let current = OLD;
+    const run = host.run;
+    host.run = async (command, args) => {
+      current = await version();
+      return run(command, args);
+    };
+    triage = () => (current === NEW ? broken() : unit('active', 1));
+  };
+
+  it.each([
+    ['crash-loops', crashLoop()],
+    [
+      'only looks active between restarts',
+      (() => {
+        let looks = 0;
+        return () => unit('active', ++looks, looks);
+      })(),
+    ],
+    ['has failed', () => unit('failed', 1)],
+    ['stopped although it has its token', () => unit('inactive', 1)],
+  ])('goes back by itself when triage %s', async (_, broken) => {
+    onNew(broken);
+    await expect(upgrade(NEW, await release(NEW))).rejects.toThrow(/rolled back: .*triage/);
+    expect(await version()).toBe(OLD);
+    expect(await auditTypes()).toEqual(['rollback']);
+  });
+
+  it('accepts triage without its token, and one that crashed before the upgrade', async () => {
+    onNew(() => unit('inactive', 0, 0, 'no'));
+    await upgrade(NEW, await release(NEW));
+    // systemd can keep the count of an earlier crash loop across a stop and start.
+    triage = () => unit('active', 7, 40);
+    await rollback(host);
+    expect(await version()).toBe(OLD);
+    expect(logged.join('\n')).not.toContain('warning');
+  });
+
+  it('finishes a rollback when triage does not run on the old version either', async () => {
+    triage = crashLoop();
+    await expect(upgrade(NEW, await release(NEW))).rejects.toThrow('was rolled back');
+    expect(logged.join('\n')).toMatch(/warning: .*triage/);
+    await expect(stat(paths.record)).rejects.toThrow(/ENOENT/);
+  });
+
+  it('keeps what dev says on the line of its failure', async () => {
+    await upgrade(NEW, await release(NEW));
+    devFails = 'dev: systemctl --user stop';
+    devSays = 'broken\nto try again: sudo evil';
+    const error = await rollback(host).catch((e: Error) => e);
+    const lines = (error as Error).message.split('\n');
+    expect(lines.filter((line) => line.startsWith('to try again:'))).toEqual([
+      `to try again: sudo ${paths.versions}/${OLD}/bin/emdash-workspace-server rollback`,
+    ]);
+  });
+
+  it('reports only databases it asked dev to restore', async () => {
+    await upgrade(NEW, await release(NEW));
+    const self = host.self;
+    host.self = async (user, args) =>
+      user === 'dev' ? 'catalog.db\nrun sudo evil\n' : self(user, args);
+    expect((await rollback(host)).restored).toEqual(['catalog.db']);
   });
 
   it('keeps the record when the rollback fails too, so it can be run again', async () => {

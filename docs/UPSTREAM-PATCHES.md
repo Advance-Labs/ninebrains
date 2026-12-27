@@ -2110,7 +2110,12 @@ code, is now `setup-linux.sh` (with `--sha256`); the old name stays as a wrapper
 
 ## 149. Software factory O-06: pinned host upgrade, rollback and doctor (`sf/o-06`)
 
-No file inherited from Emdash changed. `upgrade`, `rollback` and `doctor` replace C0-C's stubs; they,
+One file inherited from Emdash changed:
+
+- `apps/workspace-server/src/index.ts`: control characters in the final error message are replaced
+  (`Ninebrains:` comment), because `upgrade` and `rollback` print it on root's terminal.
+
+`upgrade`, `rollback` and `doctor` replace C0-C's stubs; they,
 `src/daemon/{host-system,host-upgrade,host-databases,host-doctor,claude-probe}.ts`,
 `src/factory/probe.ts` and the edits to `src/factory/main.ts` and `image/` (all under
 `apps/workspace-server/`) are fork code.

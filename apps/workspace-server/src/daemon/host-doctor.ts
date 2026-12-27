@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { parseEnv } from 'node:util';
 import type { FactoryStatus } from '../factory/probe';
-import { DEV_UNIT, ROOT_UNITS, type Host } from './host-system';
+import { DEV_UNIT, oneLine, ROOT_UNITS, show, type Host } from './host-system';
 import { installed, readUpgradeRecord, rollbackCommand } from './host-upgrade';
 
 export type Level = 'ok' | 'info' | 'warn' | 'FAIL';
@@ -33,7 +33,8 @@ const checks: Record<string, Check> = {
 export async function runDoctor(host: Host): Promise<boolean> {
   const findings = await diagnose(host);
   for (const { level, check, detail } of findings) {
-    host.log(`${level.padEnd(4)}  ${check}: ${detail}`);
+    // One line each: some of this is what `dev` says, and it must not add a finding of its own.
+    host.log(`${level.padEnd(4)}  ${check}: ${oneLine(detail)}`);
   }
   return findings.every((f) => f.level !== 'FAIL');
 }
@@ -66,16 +67,6 @@ const finding = (level: Level, check: string, detail: string): Finding => ({
 });
 const must = (good: boolean, check: string, detail: string) =>
   finding(good ? 'ok' : 'FAIL', check, detail);
-
-async function show(host: Host, unit: string, ...names: string[]): Promise<Record<string, string>> {
-  const text = await host.run('systemctl', ['show', `--property=${names.join(',')}`, unit]);
-  return Object.fromEntries(
-    text.split('\n').flatMap((line) => {
-      const at = line.indexOf('=');
-      return at < 0 ? [] : [[line.slice(0, at), line.slice(at + 1)]];
-    })
-  );
-}
 
 async function checkUnits(host: Host): Promise<Finding[]> {
   const found: Finding[] = [];

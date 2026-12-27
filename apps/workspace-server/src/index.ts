@@ -16,6 +16,7 @@ import {
   loadWorkspaceServerConfig,
   type WorkspaceServerConfig,
 } from './config';
+import { printable } from './daemon/host-system';
 import { daemonPaths } from './daemon/paths';
 import { removePidFile, writePidFile } from './daemon/pid-file';
 import {
@@ -256,8 +257,8 @@ function installSignalHandlers(active: Disposable): void {
 }
 
 void main().catch((error: unknown) => {
-  process.stderr.write(
-    `workspace-server failed: ${error instanceof Error ? error.message : String(error)}\n`
-  );
+  // Ninebrains: `upgrade` and `rollback` run as root and can fail with what `dev` said.
+  const message = printable(error instanceof Error ? error.message : String(error));
+  process.stderr.write(`workspace-server failed: ${message}\n`);
   process.exit(1);
 });

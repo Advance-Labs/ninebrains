@@ -56,6 +56,8 @@ export interface Host {
   factoryStatus(): Promise<FactoryStatus>;
   log(line: string): void;
   healthTimeoutMs: number;
+  /** How long triage must have run without a restart to count as healthy. */
+  stableMs: number;
   pollMs: number;
 }
 
@@ -79,8 +81,9 @@ export function systemHost(paths: HostPaths = hostPaths): Host {
     as,
     self: (user, args) => as(user, process.execPath, [script, ...args]),
     factoryStatus: () => probeFactory(paths.factorySocket),
-    log: (line) => void process.stdout.write(`${line}\n`),
+    log: (line) => void process.stdout.write(`${printable(line)}\n`),
     healthTimeoutMs: 90_000,
+    stableMs: 10_000,
     pollMs: 1_000,
   };
 }
@@ -105,6 +108,29 @@ async function run(command: string, args: string[]): Promise<string> {
     const reason = error instanceof Error ? error.message : String(error);
     throw new Error(`${command} failed: ${reason}`, { cause: error });
   }
+}
+
+/**
+ * For root's terminal. `dev` and what it runs are untrusted, and their answers are printed there: no
+ * escape sequence, carriage return or invisible character may rewrite what is around them.
+ */
+export const printable = (text: string) => text.replace(/[^\P{C}\n]/gu, '?');
+
+/** The same for a value inside a line, which must not start a line of its own either. */
+export const oneLine = (text: string) => printable(text.replace(/\s+/g, ' ').trim());
+
+export async function show(
+  host: Host,
+  unit: string,
+  ...names: string[]
+): Promise<Record<string, string>> {
+  const text = await host.run('systemctl', ['show', `--property=${names.join(',')}`, unit]);
+  return Object.fromEntries(
+    text.split('\n').flatMap((line) => {
+      const at = line.indexOf('=');
+      return at < 0 ? [] : [[line.slice(0, at), line.slice(at + 1)]];
+    })
+  );
 }
 
 export function requireRoot(command: string): void {

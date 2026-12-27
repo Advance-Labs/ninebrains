@@ -24,7 +24,7 @@ import { basename, dirname, join } from 'node:path';
 import { parseEnv } from 'node:util';
 import { assertNoTools } from './claude-probe';
 import type { CopySlot } from './host-databases';
-import { DEV_UNIT, devDatabases, ROOT_UNITS, type Host } from './host-system';
+import { DEV_UNIT, devDatabases, oneLine, ROOT_UNITS, show, type Host } from './host-system';
 import { withFileLock } from './lock';
 
 export const DEFAULT_RELEASES_URL =
@@ -223,7 +223,8 @@ async function switchTo(host: Host, from: Installed, next: Next): Promise<void> 
     await point(host, record.to);
     await rootSystemctl(host, 'start');
     await devSystemctl(host, 'start');
-    await waitHealthy(host, () => rootHealthy(host, version));
+    await waitHealthy(host, () => factoryHealthy(host, version));
+    await waitHealthy(host, triageHealthy(host));
     await waitHealthy(host, () => devHealthy(host, version));
   } catch (error) {
     const reason = message(error);
@@ -251,8 +252,9 @@ async function goBack(host: Host, record: UpgradeRecord, why: string): Promise<R
   // Also marks it as unfinished, so a second run never takes the record for a finished upgrade.
   const save = () => writeRecord(host, { ...record, state: 'switching', undone });
   const restore = async (user: 'dev' | 'nbfactory', databases: string[]) => {
-    const names = await host.self(user, ['upgrade', 'restore-db', copies, ...databases]);
-    undone.restored.push(...names.split('\n').filter((name) => name !== ''));
+    const answer = await host.self(user, ['upgrade', 'restore-db', copies, ...databases]);
+    const names = answer.split('\n');
+    undone.restored.push(...databases.map((p) => basename(p)).filter((n) => names.includes(n)));
     await save();
   };
   const result = (): RollbackResult => ({
@@ -275,7 +277,11 @@ async function goBack(host: Host, record: UpgradeRecord, why: string): Promise<R
       await point(host, from);
       pointed = true;
       await rootSystemctl(host, 'start');
-      await waitHealthy(host, () => rootHealthy(host, from.version));
+      await waitHealthy(host, () => factoryHealthy(host, from.version));
+      // Going back again would not help, and an unfinished rollback blocks the upgrade that might.
+      await waitHealthy(host, triageHealthy(host)).catch((error: unknown) =>
+        host.log(`warning: ${message(error)}; see \`doctor\``)
+      );
       undone.factory = true;
       await save();
     });
@@ -374,17 +380,37 @@ async function waitHealthy(host: Host, check: () => Promise<void>): Promise<void
   }
 }
 
-async function rootHealthy(host: Host, version: string): Promise<void> {
+async function factoryHealthy(host: Host, version: string): Promise<void> {
   const factory = await host.factoryStatus();
   if (factory.version !== version) throw new Error(`the factory runs ${factory.version}`);
-  const triage = await host.run('systemctl', [
-    'show',
-    '--property=ActiveState',
-    '--value',
-    'ninebrains-triage.service',
-  ]);
-  // Inactive is triage without its token; a crash loop reads "activating" or "failed".
-  if (!['active', 'inactive'].includes(triage.trim())) throw new Error(`triage is ${triage}`);
+}
+
+/**
+ * systemd calls triage "active" from the moment it is spawned, and again at every restart, so one
+ * look proves nothing: the same process has to stay up. Its restart count is only reported, because
+ * the count of an earlier crash loop can outlive a stop and start.
+ */
+function triageHealthy(host: Host): () => Promise<void> {
+  let process: string | undefined;
+  let since = 0;
+  return async () => {
+    const state = await show(
+      host,
+      'ninebrains-triage.service',
+      'ActiveState',
+      'ConditionResult',
+      'NRestarts',
+      'ExecMainStartTimestampMonotonic'
+    );
+    const active = state['ActiveState'];
+    // Skipped by its condition: its token has not been entered.
+    if (active === 'inactive' && state['ConditionResult'] === 'no') return;
+    const seen = active === 'active' ? state['ExecMainStartTimestampMonotonic'] : undefined;
+    if (seen === undefined || seen !== process) since = Date.now();
+    process = seen;
+    if (seen !== undefined && Date.now() - since >= host.stableMs) return;
+    throw new Error(`triage does not stay up: ${active}, ${state['NRestarts']} restarts`);
+  };
 }
 
 async function devHealthy(host: Host, version: string): Promise<void> {
@@ -506,5 +532,6 @@ function ignoreMissing(error: NodeJS.ErrnoException): undefined {
   if (error.code !== 'ENOENT') throw error;
 }
 
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** One line: an error can carry what `dev` said, and is printed next to commands for root. */
+const message = (error: unknown) => oneLine(error instanceof Error ? error.message : String(error));
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

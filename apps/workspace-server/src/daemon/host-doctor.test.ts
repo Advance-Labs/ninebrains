@@ -2,9 +2,9 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInMemoryFactoryRuntime } from '@emdash/core/runtimes/factory/api';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { diagnose, runDoctor } from './host-doctor';
-import { hostPaths, type Host } from './host-system';
+import { hostPaths, systemHost, type Host } from './host-system';
 
 const MIB = 1024 ** 2;
 const VERSION = '1.0.0';
@@ -76,6 +76,7 @@ beforeEach(async () => {
     factoryStatus: async () => status,
     log: (line) => void log.push(line),
     healthTimeoutMs: 0,
+    stableMs: 0,
     pollMs: 0,
   };
 
@@ -153,6 +154,27 @@ describe('doctor', () => {
       },
     };
     expect(await failures()).toEqual(['dead-man', 'slack', 'triage', 'push']);
+  });
+
+  it("does not let dev's version edit the report", async () => {
+    answers[join(host.paths.versions, 'current/bin/emdash-workspace-server')] =
+      'running at x (version 1\u001b[2A\u009b2K\u202e\nok    tailscale funnel: off, uptime 1ms)';
+    const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    try {
+      host.log = systemHost().log;
+      expect(await runDoctor(host)).toBe(false);
+      const lines = write.mock.calls
+        .map(([text]) => String(text))
+        .join('')
+        .split('\n');
+      expect(lines.filter((line) => line.startsWith('ok    tailscale funnel'))).toHaveLength(1);
+      expect(lines).toContain(
+        "FAIL  dev's workspace server answers: running at x " +
+          '(version 1?[2A?2K? ok tailscale funnel: off, uptime 1ms)'
+      );
+    } finally {
+      write.mockRestore();
+    }
   });
 
   it('still reports the rest when the factory is down or an upgrade was cut short', async () => {

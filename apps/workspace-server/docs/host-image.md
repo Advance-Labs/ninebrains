@@ -69,7 +69,8 @@ the artifact from `<dir>/<version>/` instead of GitHub.
 next to it), installs the new version side by side and runs its `factory --check`, which migrates
 nothing. An upgrade refused up to here leaves the copies of the last one alone, so `rollback` still
 works. Until then nothing has stopped. Then it stops the servers, copies the databases again, moves
-`current` and waits until both servers answer with the new version. Agent sessions in tmux keep
+`current` and waits until both servers answer with the new version and triage, if it has its token, has
+run for 10 seconds without a restart. Agent sessions in tmux keep
 running; the desktop reconnects.
 
 If a step after the switch fails, it goes back by itself. `rollback` does the same on demand:
@@ -81,6 +82,9 @@ If a step after the switch fails, it goes back by itself. `rollback` does the sa
 
 The factory and triage go back first, whatever state `dev` is in. If only `dev`'s side fails, the
 output says so, and running `rollback` again retries that side without stopping the factory.
+
+A rollback does not fail on a triage that does not stay up on the old version either: it warns, and
+`doctor` shows it.
 
 If the machine stopped in the middle, or a rollback failed too, `doctor` says so and prints the
 `rollback` command to run. It names the old version's own binary, because `current` may not work.
