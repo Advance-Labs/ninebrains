@@ -10,7 +10,20 @@ and paste a file instead, see `docs/guide/cloud-host.md`; the seed here grew fro
    data, never run. It may hold no private key and no token except the one-off Tailscale auth key
    (single-use, pre-approved, `tag:nb-host`, **not** ephemeral), and must say
    `TS_AUTHKEY_EPHEMERAL=false`.
-2. Take `SERVER_SHA256` from `gh attestation verify` on your own computer.
+2. Verify the released server on your own computer, and copy the printed hash to `SERVER_SHA256`. The
+   host trusts only that hash, never a checksum file from the release.
+   `--source-ref` is what refuses a build from any branch but `main`:
+
+   ```sh
+   version=<version>
+   archive=emdash-workspace-server-$version-linux-x64.tar.gz
+   gh release download "workspace-server/$version" --repo Advance-Labs/ninebrains --pattern "$archive"
+   gh attestation verify "$archive" --repo Advance-Labs/ninebrains \
+     --signer-workflow Advance-Labs/ninebrains/.github/workflows/release-workspace-server.yml \
+     --source-ref refs/heads/main &&
+     shasum -a 256 "$archive"
+   ```
+
 3. On Linux with `qemu-img`, `xorriso`, `mke2fs`, `curl` and `sha256sum`:
 
    ```sh
@@ -41,8 +54,8 @@ needs it: apt installs Tailscale, gh and the other packages (apt is not pinned).
 | `nbtriage`  | `/var/lib/ninebrains-triage/secrets`; its unit stays off until a secret exists |
 
 Everything the units execute is root-owned under `/opt/ninebrains/versions/<version>`, with a
-root-owned `current` link: the server, `tools/node`, `tools/bin/claude`, `tools/bin/codex`, and the
-phone app when `build.sh --mobile <dir>` was given. Factory and triage state and the audit log are
+root-owned `current` link: the server with its phone app (`mobile/`), `tools/node`,
+`tools/bin/claude` and `tools/bin/codex`. `build.sh --mobile <dir>` replaces the phone app. Factory and triage state and the audit log are
 on the state disk. Without that disk the factory, triage and tailnet-status units do not start.
 
 The factory appends its audit lines to `/var/log/ninebrains-audit/audit.log`, named by
@@ -71,6 +84,12 @@ docker run --rm -v "$PWD:/repo:ro" -v nb-work:/work nb-image \
 
 On an arm64 machine this emulates x86-64. It took 15 minutes on a 4-CPU colima VM, and the guest
 kernel panics now and then under multi-threaded emulation; run it again.
+
+On GitHub, dispatch the **Host Image** workflow (`host-image.yml`). It packages the server from the
+chosen commit, runs this test under KVM on an `ubuntu-24.04` runner, runs the VirtualBox installer's
+Pester tests, and keeps the disks, payloads and lock files for 7 days. It publishes nothing. There is
+no seed in the upload, and its server is not attested, so build a real host with `build.sh` and a
+released version. The workflow has not run yet.
 
 ### Last full run
 
@@ -120,3 +139,168 @@ powershell -ExecutionPolicy Bypass -File .\setup-vbox.ps1 -ImageDir C:\VMs\image
 
 The tests (`host-setup/setup-vbox.Tests.ps1`, Pester 5 or later) fake VirtualBox and Windows, so they
 run on Linux. The installer has not been run on a Windows host.
+
+## Runbooks
+
+After the first boot the image is for recovery only. Day-to-day changes come from unattended security
+updates and from `upgrade`.
+
+Every row starts with `doctor`, run as `admin`. Until job O-06 merges, `doctor` does not make the host
+checks named here, and `upgrade` and `rollback` fail with "not implemented yet". Use `systemctl status`
+and `tailscale status` until then.
+
+```sh
+sudo /opt/ninebrains/versions/current/bin/emdash-workspace-server doctor
+```
+
+| When | Do |
+|---|---|
+| The tailnet is down | `doctor` over [break-glass SSH](#break-glass-ssh) |
+| `doctor` says a reboot is due, or `/run/reboot-required` is old | `doctor`, then [reboot](#reboot) |
+| You built an image | `doctor` on the new host, then [keep what you built](#keep-what-you-built) |
+| Every 90 days | `doctor`, then [bump the Ubuntu image](#bump-the-ubuntu-image-every-90-days) |
+| Every quarter | `doctor` (age of the newest copy), then the [restore drill](catalog-backup.md#restore-drill-quarterly) |
+| The VM or its disks are lost | `doctor` if it still answers, then [disaster recovery](#disaster-recovery) |
+
+### Break-glass SSH
+
+The installer forwards `127.0.0.1:2228` on the Windows host to the VM's SSH port. Reach it through the
+Windows host, with the FIDO key that you gave `admin`:
+
+```text
+# ~/.ssh/config
+Host nb-host-admin
+  HostName 127.0.0.1
+  Port 2228
+  User admin
+  ProxyJump zephyr
+  IdentityFile ~/.ssh/<your FIDO admin key>
+  IdentitiesOnly yes
+```
+
+```sh
+ssh nb-host-admin
+sudo /opt/ninebrains/versions/current/bin/emdash-workspace-server doctor
+sudo tailscale status
+systemctl status ninebrains-factory ninebrains-triage ninebrains-tailnet-status.timer
+```
+
+If this fails too, check on the Windows host that the VM runs: `VBoxManage list runningvms`. The
+console log is `C:\VMs\nb-host\console.log`.
+
+### Reboot
+
+Updates never reboot the host on their own. A reboot ends every agent and terminal on it.
+
+1. `doctor`.
+2. **Pause** the factory in Mission Control, and let `dev`'s agents finish.
+3. Pause the dead-man check, or it emails you.
+4. `sudo systemctl reboot`.
+5. Reconnect and run `doctor` again. Then resume the factory and the check.
+
+### Keep what you built
+
+Workflow artifacts expire, and downloads can disappear. After each build, keep everything needed to
+build the same image again without the network. From the repository root, on the commit you built from:
+
+```sh
+out=~/nb-image
+store=~/nb-host-store/<server version>
+mkdir -p "$store"
+cp -R "$out"/payloads "$out"/nb-host-*.vdi "$out"/SHA256SUMS "$store"/
+# The build scripts, with ubuntu.lock and versions.lock.
+git archive --format=tar.gz -o "$store/source.tar.gz" HEAD \
+  apps/workspace-server/image apps/workspace-server/install.sh \
+  tooling/scripts/gated.mjs tooling/scripts/gate-slots.mjs
+sed 's/^TS_AUTHKEY=.*/TS_AUTHKEY=/' ~/nb-host.env >"$store/host.env"
+docker save nb-image | gzip >"$store/nb-image.tar.gz"   # only if you build with Docker
+```
+
+Copy that folder to Zephyr's storage, outside `C:\VMs\nb-host`. Never keep `seed/` or `seed.iso`: they
+hold the Tailscale key.
+
+To build again from the store:
+
+```sh
+mkdir source && tar -xzf "$store/source.tar.gz" -C source
+source/apps/workspace-server/image/build.sh --host-env new-host.env --out "$store"
+```
+
+With Docker, run `docker load -i "$store/nb-image.tar.gz"` first and mount `source` as `/repo`, as
+under [Build](#build). The build needs no network. The VM's first boot still does, for apt.
+
+### Bump the Ubuntu image every 90 days
+
+This proves that the inputs still download.
+
+1. `doctor`.
+2. Pick the newest `release-<serial>` on <https://cloud-images.ubuntu.com/releases/noble/>. Put its
+   serial, URL and the SHA-256 from its `SHA256SUMS` in `image/ubuntu.lock`.
+3. Build into an **empty** `--out` folder, so that every payload is downloaded again.
+4. Run the boot test, or the Host Image workflow on the branch. Merge, then
+   [keep what you built](#keep-what-you-built).
+
+The running host does not change. It gets Ubuntu updates from apt.
+
+### GitHub sign-in for `dev`
+
+Every agent on the host can use `dev`'s GitHub login. Code owner approval is what stops an agent from
+landing its own work, so `dev` signs in **only** with the `nb-bot` builder token: a fine-grained token
+that `nb-bot` owns, for the ninebrains repository, without workflow or administration permission.
+
+- **Never use a token of your own account, however narrow.** Any agent could approve pull requests as
+  you.
+- **Never use the browser flow**, which is what plain `gh auth login` offers. It stores a broad token
+  for whoever is signed in to that browser.
+
+As `dev`, run this alone, paste the token, press Enter, then press Ctrl-D:
+
+```sh
+gh auth login --hostname github.com --git-protocol https --with-token
+```
+
+Then let git use it, and check whose it is:
+
+```sh
+gh auth setup-git --hostname github.com
+gh api user --jq .login
+```
+
+The last command must print `nb-bot`. If it prints anything else, run `gh auth logout` and revoke that
+token on GitHub.
+
+### Disaster recovery
+
+`factory.db` is never backed up. It **starts empty**: no phones, no push subscriptions, no permission
+to send, and every monitor source starts from now.
+
+1. Run `doctor` if the old host still answers. Shut it down.
+2. In the Tailscale admin console, **delete the old `nb-host` node**. Otherwise the new one gets
+   another name, and phones and the desktop cannot use it.
+3. Mint a new auth key: single-use, pre-approved, tagged `tag:nb-host`, **not** ephemeral. Put it in a
+   new `host.env`, with `TS_AUTHKEY_EPHEMERAL=false`.
+4. Build again from [the store](#keep-what-you-built).
+5. On Windows, run `setup-vbox.ps1 -Uninstall`, move the old disks out of `C:\VMs\nb-host`, and run
+   `setup-vbox.ps1 -ImageDir <folder>`. The backups stay in `C:\VMs\nb-host-backups`.
+6. After the first boot, run `setup-vbox.ps1 -DetachSeed` and delete `seed.iso`.
+7. Run `doctor`. It must show that the MagicDNS name, the gateway host and the RP ID are the same, and
+   that the node is tagged, not ephemeral, with key expiry off.
+8. As `dev`, [restore](catalog-backup.md) the newest `catalog.db` copy. Sign in to Claude and Codex
+   again, and to GitHub [with the `nb-bot` builder token only](#github-sign-in-for-dev), never with a
+   token of your own account.
+9. Redo these, in this order:
+   1. **Secrets.** Enter each one again as `admin`: paste the value, then press Ctrl-D.
+
+      ```sh
+      sudo install -m 0600 -o nbfactory -g nbfactory /dev/stdin /var/lib/ninebrains-factory/secrets/<name>
+      ```
+
+   2. **Triage token: rotate it.** Revoke the old `claude setup-token` token and make a new one. Enter
+      it the same way with owner and group `nbtriage`, as
+      `/var/lib/ninebrains-triage/secrets/claude-triage-token`. Then
+      `sudo systemctl restart ninebrains-factory ninebrains-triage`.
+   3. **Desktop.** Run `authorize-desktop <public key>` with sudo, unless `host.env` had the right key.
+   4. **Phones.** Pair each one again.
+   5. **Push.** The host makes a new VAPID key, and phones subscribe again when they pair.
+   6. **Sending.** Turn on `sendAllowed` again for each monitor source that may send.
+10. Run `doctor` once more.

@@ -2362,3 +2362,14 @@ new fork files. One file inherited from Emdash changed:
 
 - `apps/workspace-server/vitest.config.ts`: aliases `better-sqlite3` to the system-Node copy, as
   `packages/core` does (`Ninebrains:` comment).
+
+## 169. Software factory O-05: release workflow, host image workflow and runbooks (`sf/o-05`)
+
+Workflow changes ship as `agents/plans/software-factory/patches/O-05-*.patch` for Lucas to apply.
+`apps/workspace-server/scripts/github-release.test.ts` (fork code) judges the workflows with the
+patches applied. `host-image.yml`, `docs/zephyr-host.md` and `docs/host-image.md` are fork code.
+
+| File | Change | Why |
+|---|---|---|
+| `apps/workspace-server/scripts/package.ts`, `apps/workspace-server/scripts/package-helpers.ts`, `apps/workspace-server/scripts/package.test.ts` | Optional `--mobile <dir>` copies a built phone app into the artifact as `mobile/` | The factory gateway serves it from the root-owned server version |
+| `apps/workspace-server/docs/packaging.md` | Documents `--mobile`, attestation and the frozen channel pointers | Follows the release workflow patch |
