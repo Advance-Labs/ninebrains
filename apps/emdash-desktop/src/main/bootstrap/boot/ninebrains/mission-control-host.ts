@@ -110,11 +110,19 @@ export function createMissionControlHost(deps: {
     const { client } = host;
     state.set({ connection: 'connecting', escalations: [], digest: [], status: null });
     let mismatch = false;
-    client.ready().catch((error: unknown) => {
-      if (!(error instanceof FactoryVersionError)) return;
-      mismatch = true;
-      update({ connection: 'version_mismatch' });
-    });
+    let watched: Promise<void> | undefined;
+    /** Each disconnect starts a new `ready()`: a host upgraded while connected fails only that one. */
+    const watchVersion = () => {
+      const ready = client.ready();
+      if (ready === watched) return;
+      watched = ready;
+      ready.catch((error: unknown) => {
+        if (!(error instanceof FactoryVersionError)) return;
+        mismatch = true;
+        update({ connection: 'version_mismatch' });
+      });
+    };
+    watchVersion();
     const poller = startPoller({
       task: async () => {
         const { monitor, digest } = client.api;
@@ -127,6 +135,7 @@ export function createMissionControlHost(deps: {
           update({ connection: 'connected', status: status.data, digest: lines.data });
         } catch (error) {
           update({ connection: mismatch ? 'version_mismatch' : 'unreachable' });
+          watchVersion();
           throw error;
         }
       },

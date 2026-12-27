@@ -48,7 +48,7 @@ async function setup() {
   runtime.devices.authorizeDesktop(desktopId, 'Mac');
   const confirmPresence = vi.fn(async (_reason: string) => true);
   const sockets: WebSocketLike[] = [];
-  const link = { up: true };
+  const link: { up: boolean; apiVersion?: string } = { up: true };
   const client = createFactoryClient({
     gatewayUrl: `https://${HOST}`,
     identity,
@@ -56,7 +56,8 @@ async function setup() {
     clock,
     openSocket: () => {
       const [near, far] = socketPair();
-      if (link.up) acceptSocket(runtime, far);
+      const { up, apiVersion } = link;
+      if (up) acceptSocket(runtime, far, (c) => (apiVersion ? { ...c, apiVersion } : c));
       else queueMicrotask(() => near.close());
       sockets.push(near);
       return near;
@@ -196,6 +197,34 @@ it('pauses both sides, and keeps this Mac paused when the host does not answer',
   await vi.waitFor(async () => {
     await clock.advanceBy(HOST_POLL_MS);
     expect(state().connection).toBe('connected');
+  });
+});
+
+it('says the versions differ when a connected host comes back on another major version', async () => {
+  const { clock, state, sockets, link } = await setup();
+  link.apiVersion = '2.0';
+  sockets.at(-1)!.close();
+  await vi.waitFor(async () => {
+    await clock.advanceBy(HOST_POLL_MS);
+    expect(state().connection).toBe('version_mismatch');
+  });
+  expect(sockets).toHaveLength(2);
+  await clock.advanceBy(2 * HOST_POLL_MS);
+  expect(state().connection).toBe('version_mismatch');
+});
+
+it('says the versions differ when the host was unreachable first', async () => {
+  const { clock, state, sockets, link } = await setup();
+  link.up = false;
+  sockets.at(-1)!.close();
+  await vi.waitFor(async () => {
+    await clock.advanceBy(HOST_POLL_MS);
+    expect(state().connection).toBe('unreachable');
+  });
+  Object.assign(link, { up: true, apiVersion: '2.0' });
+  await vi.waitFor(async () => {
+    await clock.advanceBy(HOST_POLL_MS);
+    expect(state().connection).toBe('version_mismatch');
   });
 });
 
