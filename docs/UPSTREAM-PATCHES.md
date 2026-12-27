@@ -2257,3 +2257,17 @@ The rules, pipeline, proposals and triage unit (`packages/core/src/runtimes/fact
 No file inherited from Emdash changed. The draft service (`packages/core/src/runtimes/factory/node/drafts/`)
 and the edits to `api/`, `node/audit/`, `node/monitor/index.ts`, `node/secrets/send-identity.ts` and
 `docs/THREAT-MODEL.md` are fork code.
+
+## 160. Software factory M-01: phone PWA scaffold and pairing (`sf/m-01`)
+
+The phone app (`apps/mobile/`) is new fork code, picked up by the existing `apps/*` workspace glob.
+It ships dark: nothing serves it until the factory gateway exists. Files inherited from Emdash that
+changed:
+
+| File             | Change                                                                  | Why                     |
+| ---------------- | ----------------------------------------------------------------------- | ----------------------- |
+| `pnpm-lock.yaml` | New `apps/mobile` importer; every package is one the repo already uses | The app's dependencies |
+
+The app's browser tests are skipped under `CI`, as in `packages/chat-ui`. The `test-browser` matrix
+entry that runs them is not applied: it is in
+`agents/plans/software-factory/patches/M-01-mobile-browser-tests.patch` (swarm rule 12).
