@@ -2353,3 +2353,12 @@ One file inherited from Emdash changed:
 `apps/workspace-server/image/`, its tests and
 `apps/workspace-server/docs/host-image.md` are new fork code. `host-setup/setup-wsl.sh`, itself fork
 code, is now `setup-linux.sh` (with `--sha256`); the old name stays as a wrapper.
+
+## 168. Software factory O-04: catalog.db backup and restore (`sf/o-04`)
+
+`backup`, `restore` and `doctor` (the backup's age only) replace C0-C's stubs. They and
+`src/daemon/catalog-backup.ts`, the timer units in `image/units/` and `docs/catalog-backup.md` are
+new fork files. One file inherited from Emdash changed:
+
+- `apps/workspace-server/vitest.config.ts`: aliases `better-sqlite3` to the system-Node copy, as
+  `packages/core` does (`Ninebrains:` comment).
