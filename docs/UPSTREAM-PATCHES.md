@@ -2151,3 +2151,21 @@ that changed:
   `node/devices/sqlite.test.ts` fail if that comes back.
 - `packages/core/package.json`, `packages/core/tsdown.config.ts`: the `runtimes/factory/api/webauthn`
   entry point; the package stays external to Core's own build.
+
+## 153. Software factory V-02: Devices and phone pairing on the desktop (`sf/v-02`)
+
+Everything else is fork code: `src/core/features/machines/{api/factory-host.ts,browser/devices/}`,
+`src/core/features/machines/node/factory-identity/` and `src/main/bootstrap/boot/ninebrains/`. Files
+inherited from Emdash that changed, all under `apps/emdash-desktop/`:
+
+- `package.json`, `pnpm-lock.yaml`: `uqr@0.1.3` (MIT, no dependencies, no install script) turns the
+  pairing address into QR modules inside the renderer. Nothing in the repo makes QR codes, and an
+  online service would see the pairing code.
+- `src/core/features/machines/browser/pages/machine-details-page.tsx`: the Devices panel gets the
+  machine, the other machines' names and the workspace server's version.
+- `src/core/features/machines/browser/pages/machine-details-page.browser.test.tsx`: opens Devices.
+- `src/core/manifests/shared/domain-contracts.ts`: the `factoryHost` domain.
+- `src/core/manifests/node/controllers.ts`: its controller; it answers `unavailable` when boot made
+  no service.
+- `src/main/bootstrap/boot/phases/services.ts`, `src/main/bootstrap/boot/wiring.ts`: the service,
+  made only with `FACTORY_ENABLED`.

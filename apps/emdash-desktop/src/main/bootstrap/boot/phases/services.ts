@@ -161,6 +161,7 @@ import { telemetryService } from '@main/lib/telemetry';
 import { appScope } from '../../core/app-scope';
 import { step } from '../../core/phase';
 import { setCoreServiceInstances } from '../../core/service-instances';
+import { createFactoryHost } from '../ninebrains/create-factory-host-service';
 import { createIntake } from '../ninebrains/create-intake';
 import { createLocalSignals } from '../ninebrains/create-local-signals';
 import {
@@ -213,6 +214,8 @@ export type ServicesBundle = {
   readonly localSignals: ReturnType<typeof createLocalSignals> | undefined;
   /** Ninebrains J-03. Absent with the factory off. */
   readonly intake: ReturnType<typeof createIntake> | undefined;
+  /** Ninebrains V-02: the one factory client and its devices. Absent with the factory off. */
+  readonly factoryHost: ReturnType<typeof createFactoryHost> | undefined;
 };
 
 export async function bootServices(
@@ -976,7 +979,10 @@ export async function bootServices(
         resolveProjectRepositoryUrls,
       })
     : undefined;
+  // Ninebrains: V-02 Machines → Devices, dark until the factory ships.
+  const factoryHost = FACTORY_ENABLED ? createFactoryHost({ db, scope: appScope }) : undefined;
   return {
+    factoryHost,
     intake,
     localSignals,
     account: accountService,

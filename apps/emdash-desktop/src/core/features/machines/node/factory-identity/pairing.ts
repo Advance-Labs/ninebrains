@@ -35,6 +35,8 @@ export interface PairPhoneOptions {
   pinned: PinnedPhones;
   /** `https://<host>/pair#<code>`: show it as a QR code and nowhere else. */
   onCode(url: string): void;
+  /** A registration arrived: stop showing the code, whatever comes of it. */
+  onRegistered?(): void;
   /** The six digits to compare with the phone's, shown before the presence prompt names them. */
   onFingerprint(fingerprint: string): void;
   signal?: AbortSignal;
@@ -44,7 +46,8 @@ export interface PairPhoneOptions {
 export async function pairPhone(
   options: PairPhoneOptions
 ): Promise<Result<PinnedPhone, { type: PairingFailure }>> {
-  const { client, pinned, onCode, onFingerprint, signal, clock = systemClock } = options;
+  const { client, pinned, onCode, onRegistered, onFingerprint, signal } = options;
+  const { clock = systemClock } = options;
   const fail = (type: PairingFailure) => err({ type });
   const code = randomToken(32);
   const codeHash = await sha256Hex(code);
@@ -84,6 +87,7 @@ export async function pairPhone(
 
     const found = await first;
     if (typeof found === 'string') return fail(found);
+    onRegistered?.();
     const { deviceId, registration } = found;
     // Two registrations that raced leave one pending that is already revoked.
     const devices = await client.api.devices.list();
@@ -118,8 +122,10 @@ export async function pairPhone(
 
 /** Unpinned first: the desktop stops trusting the phone even when the host cannot be reached. */
 export function revokePhone(client: FactoryClient, pinned: PinnedPhones, deviceId: string) {
-  return client.withPresence('remove a phone', async (api) => {
+  return client.withPresence('remove a device', async (api) => {
     await pinned.unpin(deviceId);
+    // Known to be away: say so now, instead of holding the call until its deadline.
+    if (client.problem()) throw new Error('the factory host is not connected');
     return await api.devices.revoke({ id: deviceId });
   });
 }

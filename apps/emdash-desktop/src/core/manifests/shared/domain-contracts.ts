@@ -19,6 +19,7 @@ import { lanesContract, lanesDomain } from '@core/features/lanes/api';
 import { legacyPortContract, legacyPortDomain } from '@core/features/legacy-port/api';
 import { promptLibraryContract, promptLibraryDomain } from '@core/features/library/api';
 import { machinesContract, machinesDomain } from '@core/features/machines/api';
+import { factoryHostContract, factoryHostDomain } from '@core/features/machines/api/factory-host';
 import { mcpContract, mcpDomain } from '@core/features/mcp/api';
 import { packsContract, packsDomain } from '@core/features/packs/api';
 import { plannerContract, plannerDomain } from '@core/features/planner/api';
@@ -104,6 +105,7 @@ export const desktopDomainContracts = {
   [plannerDomain]: plannerContract,
   [routingDomain]: routingContract,
   [intakeDomain]: intakeContract,
+  [factoryHostDomain]: factoryHostContract,
   [landingDomain]: landingContract,
   [escalationsDomain]: escalationsContract,
 } as const;
