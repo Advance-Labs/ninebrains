@@ -240,20 +240,23 @@ export function fromCheckRuns(raw: unknown, repo: string, branch: string): GitHu
 
 // --- GraphQL search ---
 
-const TIMELINE = `nodes {
-  __typename
-  ... on AssignedEvent { createdAt actor { login } assignee { ... on User { login } } }
-  ... on ReviewRequestedEvent { createdAt actor { login } requestedReviewer { __typename ... on User { login } } }
-}`;
+const ASSIGNED = `__typename
+  ... on AssignedEvent { createdAt actor { login } assignee { ... on User { login } } }`;
+/** Pull requests only: GitHub refuses the whole query if an issue's timeline asks for it. */
+const REVIEW_REQUESTED = `... on ReviewRequestedEvent {
+    createdAt actor { login } requestedReviewer { __typename ... on User { login } }
+  }`;
 const ITEM = `number title body url createdAt updatedAt author { login } repository { nameWithOwner }
   comments(last: 20) { nodes { fullDatabaseId body url createdAt author { login } } }`;
 const RESULT = `pageInfo { hasNextPage } nodes {
   __typename
-  ... on Issue { ${ITEM} timelineItems(last: 10, itemTypes: [ASSIGNED_EVENT]) { ${TIMELINE} } }
+  ... on Issue { ${ITEM} timelineItems(last: 10, itemTypes: [ASSIGNED_EVENT]) { nodes { ${ASSIGNED} } } }
   ... on PullRequest {
     ${ITEM}
     reviews(last: 20) { nodes { fullDatabaseId body url submittedAt author { login } } }
-    timelineItems(last: 20, itemTypes: [ASSIGNED_EVENT, REVIEW_REQUESTED_EVENT]) { ${TIMELINE} }
+    timelineItems(last: 20, itemTypes: [ASSIGNED_EVENT, REVIEW_REQUESTED_EVENT]) {
+      nodes { ${ASSIGNED} ${REVIEW_REQUESTED} }
+    }
   }
 }`;
 export const SEARCH_PAGE = 50;

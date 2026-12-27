@@ -11,6 +11,7 @@ import { createInMemoryFleet, createInMemoryHeartbeat } from '../../api/fakes/se
 import type { FleetRow } from '../../api/fleet';
 import type { GitHubAppTokenMinter } from '../../api/ports';
 import { startFakeGitHub } from './fake-github';
+import { SEARCH_QUERY } from './github-events';
 import { createMonitor } from './index';
 
 const T0 = Date.parse('2026-12-01T12:00:00Z');
@@ -217,6 +218,19 @@ describe('GitHub source', () => {
       prs: `is:pr org:acme is:open involves:lucas ${tail}`,
       reviews: `is:pr org:acme is:open review-requested:lucas ${tail}`,
     });
+  });
+
+  it('asks only pull requests for review requests, or GitHub refuses the whole query', () => {
+    // `IssueTimelineItems` has no `ReviewRequestedEvent`: a fragment that can never match is an error.
+    const [, ...results] = SEARCH_QUERY.split('... on Issue {');
+    expect(results).toHaveLength(3);
+    for (const result of results) {
+      const [issue, pr] = result.split('... on PullRequest {');
+      expect(issue).toContain('... on AssignedEvent');
+      expect(issue).not.toContain('ReviewRequestedEvent');
+      expect(pr).toContain('... on AssignedEvent');
+      expect(pr).toContain('... on ReviewRequestedEvent');
+    }
   });
 
   it('normalizes review requests, assignments and mentions from the search', async () => {
