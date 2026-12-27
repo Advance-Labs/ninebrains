@@ -305,6 +305,72 @@ describe('Linear source', () => {
     expect(variables.since).toBe(iso(START + 5000 - MINUTE));
   });
 
+  it('reports a mention once, however often and late the issue is edited', async () => {
+    const at = START + MINUTE;
+    const issue = {
+      identifier: 'ADV-5',
+      createdAt: at,
+      updatedAt: at,
+      description: 'ask @lucas',
+    };
+    const server = await serve(linearApi({ issues: [issue], comments: [] }));
+    const run = await start({ url: server.url, clock: new ManualClock(START), config: linear });
+    const kinds = () => run.events.map((e) => e.kind);
+    await run.advance(2 * MINUTE);
+    expect(kinds()).toEqual(['mention']);
+
+    issue.updatedAt = at + 5 * MINUTE;
+    await run.advance(6 * MINUTE);
+    expect(kinds()).toEqual(['mention', 'issue_updated']);
+
+    issue.updatedAt = at + 5.5 * MINUTE; // still inside the overlap
+    await run.advance(2 * MINUTE);
+    expect(kinds()).toEqual(['mention', 'issue_updated', 'issue_updated']);
+    expect(new Set(run.events.map((e) => e.id)).size).toBe(3);
+  });
+
+  it('reports an assignment once when the issue is edited later, and a new one again', async () => {
+    const at = START + MINUTE;
+    const issue = {
+      identifier: 'ADV-3',
+      createdAt: at,
+      updatedAt: at,
+      assignee: undefined as string | undefined,
+      assignedAt: undefined as number | undefined,
+    };
+    const server = await serve(linearApi({ issues: [issue], comments: [] }));
+    const run = await start({ url: server.url, clock: new ManualClock(START), config: linear });
+    const kinds = () => run.events.map((e) => e.kind);
+    await run.advance(2 * MINUTE);
+    expect(kinds()).toEqual(['issue_opened']);
+
+    // Its creation is still inside the overlap: nothing else happened in the team.
+    Object.assign(issue, { assignee: 'Lucas', assignedAt: at + 5 * MINUTE });
+    issue.updatedAt = at + 5 * MINUTE;
+    await run.advance(6 * MINUTE);
+    expect(kinds()).toEqual(['issue_opened', 'assigned']);
+
+    issue.updatedAt = at + 10 * MINUTE;
+    await run.advance(6 * MINUTE);
+    expect(kinds()).toEqual(['issue_opened', 'assigned', 'issue_updated']);
+
+    issue.assignedAt = issue.updatedAt = at + 20 * MINUTE;
+    await run.advance(10 * MINUTE);
+    expect(kinds()).toEqual(['issue_opened', 'assigned', 'issue_updated', 'assigned']);
+  });
+
+  it('does not repeat a mention after a month with nothing newer', async () => {
+    const at = START + MINUTE;
+    const issue = { identifier: 'ADV-5', createdAt: at, updatedAt: at, description: '@lucas' };
+    const server = await serve(linearApi({ issues: [issue], comments: [] }));
+    const run = await start({ url: server.url, clock: new ManualClock(START), config: linear });
+    await run.advance(2 * MINUTE);
+    // In steps: the manual clock caps one at 24.8 days.
+    for (const days of [16, 16]) await run.advance(days * 24 * 60 * MINUTE);
+    for (let i = 0; i < 2; i++) await run.advance(2 * MINUTE);
+    expect(run.events.map((e) => e.kind)).toEqual(['mention']);
+  });
+
   it('proposes a factory:ready issue once, by rule', async () => {
     const at = START + MINUTE;
     const issue = {
@@ -588,6 +654,23 @@ describe('Slack source', () => {
     });
     expect(b.monitor.status().slack.error).toBe('config');
     expect(b.events).toHaveLength(1);
+  });
+
+  it('still reads channel mentions when the token lacks im:read', async () => {
+    const mention = { ts: slackTs(START + 1000), user: 'UANN', text: '<@UBOT>' };
+    const api = slackApi({ dms: ['D1'], history: { C1: [mention], D1: [mention] } });
+    const server = await serve((request, body) =>
+      request.url!.startsWith('/conversations.list')
+        ? { body: { ok: false, error: 'missing_scope', needed: 'im:read' } }
+        : api(request, body)
+    );
+    const { monitor, events } = await start({
+      url: server.url,
+      clock: new ManualClock(START),
+      config: slack,
+    });
+    expect(events).toMatchObject([{ kind: 'mention', container: 'C1' }]);
+    expect(monitor.status().slack).toMatchObject({ error: 'config', lastOkAt: null });
   });
 
   it('is disabled, not failing, without a token, and never sends a user token', async () => {

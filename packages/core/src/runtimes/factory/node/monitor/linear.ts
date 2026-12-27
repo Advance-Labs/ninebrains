@@ -228,37 +228,48 @@ export function createLinearSource({
       for (const issue of issues.found) {
         const text = `${issue.title}\n\n${issue.description ?? ''}`.trim();
         const opened = isNew(issue.createdAt);
-        const assigned =
-          issue.history.nodes.some((h) => isNew(h.createdAt) && isUser(h.toAssignee)) ||
-          (opened && isUser(issue.assignee));
-        const mentioned = opened && mentions(text, [user, nameOf(issues.viewer)]);
-        const kind: FactoryEvent['kind'] = mentioned
-          ? 'mention'
-          : assigned
-            ? 'assigned'
-            : opened
-              ? 'issue_opened'
-              : 'issue_updated';
-        const event: FactoryEvent = {
-          id: `linear:${issue.identifier}:${issue.updatedAt}`,
-          source: 'linear',
-          kind,
-          externalId: issue.identifier,
-          url: issue.url,
-          actor: nameOf(opened ? issue.creator : issue.history.nodes[0]?.actor),
-          container: team,
-          thread: issue.id,
-          untrustedText: text.slice(0, MAX_TEXT),
-          occurredAt: Date.parse(issue.updatedAt),
-        };
-        result.events.push(event);
+        const assignments = issue.history.nodes.filter(
+          (h) =>
+            isUser(h.toAssignee) &&
+            isNew(h.createdAt) &&
+            Date.parse(h.createdAt) > Date.parse(issue.createdAt)
+        );
+        const found: FactoryEvent[] = [];
+        // `isNew` stays true in a quiet team, so an id must not change on a later edit: each event
+        // is keyed on when it happened, and the seen ids drop the repeats.
+        const add = (kind: FactoryEvent['kind'], at: string, actor: Person | null | undefined) =>
+          found.push({
+            id: `linear:${issue.identifier}:${at}`,
+            source: 'linear',
+            kind,
+            externalId: issue.identifier,
+            url: issue.url,
+            actor: nameOf(actor),
+            container: team,
+            thread: issue.id,
+            untrustedText: text.slice(0, MAX_TEXT),
+            occurredAt: Date.parse(at),
+          });
+        if (opened) {
+          const kind = mentions(text, [user, nameOf(issues.viewer)])
+            ? 'mention'
+            : isUser(issue.assignee) && assignments.length === 0
+              ? 'assigned'
+              : 'issue_opened';
+          add(kind, issue.createdAt, issue.creator);
+        }
+        for (const h of assignments) add('assigned', h.createdAt, h.actor);
+        if (found.every((event) => event.occurredAt < Date.parse(issue.updatedAt))) {
+          add('issue_updated', issue.updatedAt, issue.history.nodes[0]?.actor);
+        }
+        result.events.push(...found);
 
         // By rule, without triage. The label confers no trust: this is only ever a proposal (R4-9).
         const ready = issue.labels.nodes.some((label) => label.name === READY_LABEL);
         if (ready && !DONE.includes(issue.state?.type ?? '')) {
           result.proposals.push({
             id: `linear-issue:${issue.identifier}`,
-            eventId: event.id,
+            eventId: found.at(-1)!.id,
             url: issue.url,
             jobSource: { kind: 'linear-issue', externalId: issue.identifier },
             title: issue.title.slice(0, 120),

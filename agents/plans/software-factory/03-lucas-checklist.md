@@ -143,7 +143,7 @@ monitor in stage C. Until then, start Linear work by hand.
       repos if the host were compromised (SEC-54). Its key goes **only** in the host secret store as
       `github-sentinel-app.pem`. (15 min)
 - [ ] Slack: create an app in your work workspace with a **bot** token (`xoxb-`; scopes
-      `channels:history`, `groups:history`, `im:history`, `chat:write`); invite it to the channels to
+      `channels:history`, `groups:history`, `im:history`, `im:read`, `chat:write`); invite it to the channels to
       watch. Host secret store: `slack-bot-token` (plus `slack-app-token` if S0-a picked Socket
       Mode). **If that workspace belongs to a client and app
       creation needs their admin, skip this box**: the Slack source stays off and R-C does not wait
