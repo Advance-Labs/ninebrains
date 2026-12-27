@@ -132,6 +132,27 @@ describe('SessionCell permissions', () => {
     expect(cell.sessionState.pendingPermissions).toHaveLength(0);
   });
 
+  it('carries what a phone would approve, only when the agent sent its input', () => {
+    const { cell } = makeCell();
+    for (const [toolCallId, rawInput] of [
+      ['tool-1', { command: 'ls' }],
+      ['tool-2', undefined],
+    ] as const) {
+      void cell.requestPermission({
+        sessionId: 'session-1',
+        toolCall: { toolCallId, title: 'Bash', kind: 'execute', rawInput },
+        options: [],
+      });
+    }
+    const [bound, unbound] = cell.sessionState.pendingPermissions;
+    expect(bound.bound).toMatchObject({
+      provider: 'claude',
+      toolCallId: 'tool-1',
+      inputJson: '{"command":"ls"}',
+    });
+    expect(unbound).not.toHaveProperty('bound');
+  });
+
   it('drains pending permissions on dispose', async () => {
     const { cell } = makeCell();
     const permission = cell.requestPermission({

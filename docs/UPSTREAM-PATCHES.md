@@ -2151,3 +2151,20 @@ that changed:
   `node/devices/sqlite.test.ts` fail if that comes back.
 - `packages/core/package.json`, `packages/core/tsdown.config.ts`: the `runtimes/factory/api/webauthn`
   entry point; the package stays external to Core's own build.
+
+## 153. Software factory E-03: desktop escalation bridge (`sf/e-03`)
+
+The bridge is fork code: `apps/emdash-desktop/src/core/features/escalations/node/` and
+`apps/emdash-desktop/src/main/bootstrap/boot/ninebrains/`. `canonicalJson` moved from the factory
+runtime to `packages/core/src/primitives/canonical-json/`, because one runtime may not import
+another. Files inherited from Emdash that changed:
+
+- `packages/core/src/runtimes/acp/api/models/permissions.ts`: an optional `bound` on a permission
+  request: the tool, its call id, its input as canonical JSON (at most 16 KiB) and the session epoch.
+- `packages/core/src/runtimes/acp/node/session/permission-broker.ts`: computes `bound`. It is absent
+  when the agent sent no input or the input is too large, so such a request is never on the phone.
+- `packages/core/src/runtimes/acp/node/session/cell.ts`: gives the broker the provider id and adds
+  `bound` to the request it publishes. How a request is shown and answered in the app is unchanged.
+- `packages/core/src/runtimes/acp/node/session/permission-broker.test.ts`, `cell.test.ts`: the cases.
+- `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts`: creates the factory client, the
+  bridge and the fleet publisher, only with `FACTORY_ENABLED` and a stored gateway URL.

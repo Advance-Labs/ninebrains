@@ -67,7 +67,7 @@ export class SessionCell {
   readonly machine: SessionMachine;
   readonly transcript: AcpTranscriptParser;
   readonly rawLog: RawAcpLog;
-  private readonly permissions = new PermissionBroker();
+  private readonly permissions: PermissionBroker;
   private _acpSessionId: string;
   private configCatalogState: SessionConfigCatalog['kind'] = 'pending';
   private quiesceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -76,6 +76,7 @@ export class SessionCell {
 
   constructor(private readonly deps: SessionCellDeps) {
     this._acpSessionId = deps.acpSessionId;
+    this.permissions = new PermissionBroker(deps.providerId);
     this.machine = new SessionMachine(deps.conversationId);
     this.transcript = new AcpTranscriptParser({ conversationId: deps.conversationId });
     this.rawLog = new RawAcpLog({
@@ -334,6 +335,7 @@ export class SessionCell {
 
   requestPermission(params: RequestPermissionRequest): Promise<RequestPermissionResponse> {
     const requestId = crypto.randomUUID();
+    const bound = this.permissions.bind(params.toolCall);
     const request: AcpPermissionRequest = {
       requestId,
       toolCall: this.buildPermissionToolCall(requestId, params.toolCall),
@@ -342,6 +344,7 @@ export class SessionCell {
         name: option.name,
         kind: option.kind,
       })),
+      ...(bound && { bound }),
     };
     this.rawLog.record({
       kind: 'permission_request',

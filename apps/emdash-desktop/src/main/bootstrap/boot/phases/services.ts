@@ -161,6 +161,7 @@ import { telemetryService } from '@main/lib/telemetry';
 import { appScope } from '../../core/app-scope';
 import { step } from '../../core/phase';
 import { setCoreServiceInstances } from '../../core/service-instances';
+import { createFactoryHost, type FactoryHost } from '../ninebrains/create-factory-host';
 import { createIntake } from '../ninebrains/create-intake';
 import { createLocalSignals } from '../ninebrains/create-local-signals';
 import {
@@ -213,6 +214,8 @@ export type ServicesBundle = {
   readonly localSignals: ReturnType<typeof createLocalSignals> | undefined;
   /** Ninebrains J-03. Absent with the factory off. */
   readonly intake: ReturnType<typeof createIntake> | undefined;
+  /** Ninebrains: the factory client for J-05, V-02 and V-05; undefined without a gateway. */
+  readonly factoryHost: FactoryHost | undefined;
 };
 
 export async function bootServices(
@@ -976,7 +979,24 @@ export async function bootServices(
         resolveProjectRepositoryUrls,
       })
     : undefined;
+  // Ninebrains: N-04's gateway client and E-03's escalation bridge, dark until the factory ships.
+  const factoryHost =
+    FACTORY_ENABLED && localSignals
+      ? await createFactoryHost({
+          db,
+          scope: appScope,
+          runtimes,
+          ninebrains,
+          localSignals,
+          budgets: () => appSettingsService.get('ninebrains.factoryBudgets'),
+          onSettingsChanged: (listener) => {
+            appSettingsService.on('app-settings:changed', listener);
+            return () => appSettingsService.off('app-settings:changed', listener);
+          },
+        })
+      : undefined;
   return {
+    factoryHost,
     intake,
     localSignals,
     account: accountService,
