@@ -6,10 +6,14 @@ import { createManualClock } from '@emdash/shared/testing';
 import { createWireSessionHub, streamTransport } from '@emdash/wire/rpc';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeSecretStore } from '../../api/fakes/ports';
-import { MAX_TRIAGE_RUNS_PER_HOUR, MAX_TRIAGE_USD_PER_RUN } from '../../api/monitor';
+import {
+  MAX_TRIAGE_RUNS_PER_HOUR,
+  MAX_TRIAGE_USD_PER_DAY,
+  MAX_TRIAGE_USD_PER_RUN,
+} from '../../api/monitor';
 import { BUILT_IN_TOOLS, runPaths, triageArgv, triageEnv } from './claude';
 import { cliReply, createFakeClaude } from './fake-claude';
-import { createTriage, createTriageUnit } from './index';
+import { createTriage, createTriageUnit, RECHECK_MS } from './index';
 
 const NOON = Date.parse('2026-12-01T17:00:00Z'); // 12:00 in Toronto
 const HOUR = 3_600_000;
@@ -251,6 +255,81 @@ describe('triage client', () => {
     const triage = make();
     expect(await triage.run(request)).toEqual({ success: false, error: 'auth_expired' });
     expect(triage.status().error).toBe('auth_expired');
+  });
+
+  it('recovers from a rejected token without a new event, also across a restart', async () => {
+    const { claude, clock, make } = await setup();
+    await claude.replyWith(
+      cliReply({ is_error: true, api_error_status: 401, total_cost_usd: 0 }),
+      1
+    );
+    const first = make();
+    await first.run(request);
+    first.dispose();
+    const triage = make();
+    await clock.advanceBy(RECHECK_MS);
+    await vi.waitFor(() => expect(triage.status().consecutiveFailures).toBe(2));
+    expect(triage.status().error).toBe('auth_expired');
+
+    await claude.verdict({ action: 'ignore' }); // the token was replaced
+    await clock.advanceBy(RECHECK_MS);
+    await vi.waitFor(() => expect(triage.status().error).toBeNull());
+    expect(triage.status()).toMatchObject({ consecutiveFailures: 0, lastOkAt: clock.now() });
+
+    const calls = await claude.calls();
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.stdin).not.toContain('please look'); // never the text that failed
+    await clock.advanceBy(HOUR);
+    expect(triage.status().runsThisHour).toBe(0); // healthy: no more checks
+  });
+
+  it.each([
+    ['invalid_output', cliReply({ result: 'Sure!' })],
+    ['unavailable', cliReply({ is_error: true, api_error_status: 500 })],
+  ])('recovers from one %s without a new event', async (error, stdout) => {
+    const { claude, clock, make } = await setup();
+    await claude.replyWith(stdout);
+    const triage = make();
+    await triage.run(request);
+    expect(triage.status().error).toBe(error);
+    await claude.verdict({ action: 'ignore' });
+    await clock.advanceBy(RECHECK_MS);
+    await vi.waitFor(() => expect(triage.status().error).toBeNull());
+  });
+
+  it('does not check again after an event was triaged', async () => {
+    const { claude, clock, make } = await setup();
+    await claude.replyWith(cliReply({ result: 'Sure!' }));
+    const triage = make();
+    await triage.run(request);
+    await claude.verdict({ action: 'digest' });
+    await triage.run(request);
+    await clock.advanceBy(HOUR);
+    expect(triage.status().runsThisHour).toBe(0);
+  });
+
+  it('checks again no more often than half the daily budget allows', async () => {
+    const { claude, clock, make } = await setup({ timeoutMs: 300 });
+    await claude.hang();
+    const triage = make();
+    await triage.run(request); // charged MAX_TRIAGE_USD_PER_RUN
+    const wait = (MAX_TRIAGE_USD_PER_RUN / (MAX_TRIAGE_USD_PER_DAY / 2)) * 24 * HOUR;
+    await clock.advanceBy(wait - 1000);
+    expect(triage.status().runsThisHour).toBe(0);
+    await clock.advanceBy(1000);
+    expect(triage.status().runsThisHour).toBe(1);
+  });
+
+  it('waits for the cap before it checks again', async () => {
+    const { claude, clock, make } = await setup();
+    await claude.replyWith(cliReply({ is_error: true, total_cost_usd: 0 }), 1);
+    const triage = make();
+    for (let i = 0; i < MAX_TRIAGE_RUNS_PER_HOUR; i++) await triage.run(request);
+    await claude.verdict({ action: 'ignore' });
+    await clock.advanceBy(HOUR - 1);
+    expect(await claude.calls()).toHaveLength(MAX_TRIAGE_RUNS_PER_HOUR);
+    await clock.advanceBy(RECHECK_MS);
+    await vi.waitFor(() => expect(triage.status().error).toBeNull());
   });
 
   it('reports a missing token without starting the CLI', async () => {

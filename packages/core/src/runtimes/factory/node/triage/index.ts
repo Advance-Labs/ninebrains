@@ -4,6 +4,7 @@
  */
 import { createConnection, type Socket } from 'node:net';
 import { err, ok } from '@emdash/shared';
+import type { TimerHandle } from '@emdash/shared/scheduling';
 import { client, connect, streamTransport } from '@emdash/wire/rpc';
 import {
   HOST_TZ,
@@ -33,6 +34,14 @@ const BACK_OFF_MS = HOUR / 2;
 const MAX_BACK_OFF_MS = 8 * 24 * HOUR;
 /** Longer than the unit gives the CLI. */
 const REPLY_TIMEOUT_MS = 150_000;
+/** How soon a failure is checked again when no event comes. */
+export const RECHECK_MS = 15 * 60_000;
+/** Written here, so no outside text can make a check fail. Its verdict is dropped. */
+const RECHECK: TriageRequest = {
+  rule: 'health check',
+  container: 'none',
+  fencedText: 'This is an automatic check, not a message. There is nothing to know or do.',
+};
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS triage_runs (
@@ -64,6 +73,7 @@ export function createTriage({ clock, config }: HostDeps): Required<TriageModel>
   const writeHealth = db.prepare('INSERT OR REPLACE INTO triage_health (id, data) VALUES (0, ?)');
   const sockets = new Set<Socket>();
   let closed = false;
+  let timer: TimerHandle | undefined;
 
   const health = (): Health => {
     const row = readHealth.get();
@@ -107,44 +117,78 @@ export function createTriage({ clock, config }: HostDeps): Required<TriageModel>
     }
   }
 
+  /**
+   * A failure must be able to clear while nobody writes to Lucas: E-06 alarms on `error`. A usage
+   * limit clears by its own time. This also runs while the factory is paused, as the host checks do.
+   */
+  function recheckLater(lastUsd = 0): void {
+    timer?.dispose();
+    const { error } = health();
+    if (error === null || error === 'rate_limited') return;
+    // At what the last run cost, checks alone spend at most half the daily budget.
+    const affordable = (lastUsd / (MAX_TRIAGE_USD_PER_DAY / 2)) * 24 * HOUR;
+    timer = clock.schedule(Math.max(RECHECK_MS, affordable), () => void recheck(), { unref: true });
+  }
+
+  async function recheck(): Promise<void> {
+    try {
+      await run(RECHECK);
+    } catch (error) {
+      process.stderr.write(`triage check failed: ${String(error)}\n`);
+    }
+    // It was capped or it threw, so it did not plan the next one.
+    if (!closed && !timer?.active) recheckLater();
+  }
+
+  const run: TriageModel['run'] = async (request) => {
+    const now = clock.now();
+    if (health().retryAt > now) return err('rate_limited');
+    if (usage().capped) return err('capped');
+    prune.run(now - 48 * HOUR);
+    // Charged in full before it starts, so a crash or a second caller cannot get past the cap.
+    const id = begin.run(now, MAX_TRIAGE_USD_PER_RUN).lastInsertRowid;
+
+    let usd = MAX_TRIAGE_USD_PER_RUN;
+    let outcome: TriageReply['outcome'] = { ok: false, error: 'failed', retryAt: null };
+    try {
+      const reply = await ask(request);
+      if (closed) return err('failed');
+      usd = reply.usd;
+      charge.run(usd, id);
+      outcome = reply.outcome;
+    } catch (error) {
+      if (closed) return err('failed');
+      if (error instanceof Unreachable) {
+        usd = 0;
+        cancel.run(id);
+      }
+    }
+
+    const before = health();
+    const at = clock.now();
+    if (outcome.ok) {
+      save({ ...HEALTHY, lastOkAt: at });
+      timer?.dispose();
+      return ok(outcome.verdict);
+    }
+    const { error, retryAt } = outcome;
+    save({
+      lastOkAt: before.lastOkAt,
+      consecutiveFailures: before.consecutiveFailures + 1,
+      error: error === 'failed' ? 'unavailable' : error,
+      retryAt:
+        error === 'rate_limited'
+          ? Math.min(Math.max(retryAt ?? at + BACK_OFF_MS, at + 60_000), at + MAX_BACK_OFF_MS)
+          : 0,
+    });
+    recheckLater(usd);
+    return err(error);
+  };
+
+  recheckLater(); // the failure may be from before a restart
+
   return {
-    async run(request) {
-      const now = clock.now();
-      if (health().retryAt > now) return err('rate_limited');
-      if (usage().capped) return err('capped');
-      prune.run(now - 48 * HOUR);
-      // Charged in full before it starts, so a crash or a second caller cannot get past the cap.
-      const id = begin.run(now, MAX_TRIAGE_USD_PER_RUN).lastInsertRowid;
-
-      let outcome: TriageReply['outcome'] = { ok: false, error: 'failed', retryAt: null };
-      try {
-        const reply = await ask(request);
-        if (closed) return err('failed');
-        charge.run(reply.usd, id);
-        outcome = reply.outcome;
-      } catch (error) {
-        if (closed) return err('failed');
-        if (error instanceof Unreachable) cancel.run(id);
-      }
-
-      const before = health();
-      const at = clock.now();
-      if (outcome.ok) {
-        save({ ...HEALTHY, lastOkAt: at });
-        return ok(outcome.verdict);
-      }
-      const { error, retryAt } = outcome;
-      save({
-        lastOkAt: before.lastOkAt,
-        consecutiveFailures: before.consecutiveFailures + 1,
-        error: error === 'failed' ? 'unavailable' : error,
-        retryAt:
-          error === 'rate_limited'
-            ? Math.min(Math.max(retryAt ?? at + BACK_OFF_MS, at + 60_000), at + MAX_BACK_OFF_MS)
-            : 0,
-      });
-      return err(error);
-    },
+    run,
     status() {
       const { retryAt, ...rest } = health();
       const over = rest.error === 'rate_limited' && retryAt <= clock.now();
@@ -152,6 +196,7 @@ export function createTriage({ clock, config }: HostDeps): Required<TriageModel>
     },
     dispose() {
       closed = true;
+      timer?.dispose();
       for (const socket of sockets) socket.destroy();
       db.close();
     },
