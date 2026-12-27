@@ -84,8 +84,10 @@ with it.
 
 `node/budgets.ts` checks `api/factory-budgets.ts` before each dispatch of a factory job (one with a
 `source`). A tripped rule writes the Pause record in the `ninebrains.factoryState` app setting and
-the Brain event log; `resumeFactory` clears it after the H-10 presence check. The user's own jobs
-are never held. Wired only with `FACTORY_ENABLED`. The per-job wall clock is K-01's.
+the Brain event log; `pauseFactory` sets it by hand, and `resumeFactory` clears it after the H-10 presence check. The
+gate also holds a job as `ready`, with no Pause, until intake has read its source since the last Pause
+change and its base CI has been read once, both in this run of the app (`FactoryGateDeps.ready`). The
+user's own jobs are never held. Wired only with `FACTORY_ENABLED`. The per-job wall clock is K-01's.
 
 ## Security requirements
 

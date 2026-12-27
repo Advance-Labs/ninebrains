@@ -13,7 +13,7 @@ describe('installJobBlockedNotifications with Mission Control', () => {
     const resolveTarget = vi
       .fn()
       .mockResolvedValueOnce({ kind: 'task', projectId: 'p', taskId: 't', conversationId: 'c' })
-      .mockResolvedValueOnce(undefined);
+      .mockResolvedValue(undefined);
     installJobBlockedNotifications(
       { publish },
       {
@@ -27,5 +27,10 @@ describe('installJobBlockedNotifications with Mission Control', () => {
     await vi.waitFor(() => expect(publish).toHaveBeenCalled());
     expect(publish).toHaveBeenCalledTimes(1);
     expect(publish.mock.calls[0]![0].target).toEqual({ kind: 'none' });
+
+    // A factory job is always needs-you's, also without a task (features/escalations).
+    emit({ ...event, job: { ...event.job, source: { kind: 'manual' } } });
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(publish).toHaveBeenCalledTimes(1);
   });
 });

@@ -306,6 +306,12 @@ describe('F1 Brain attended lane launch', () => {
     expect(Object.keys(servers)).toEqual(['brain']);
   });
 
+  it('with an unreadable worktree: no claude.ai connectors', () => {
+    const worktree = '/nonexistent/nb-f1/lane';
+    const { settings } = launch('https://github.com/acme/other.git', { worktree });
+    expect(settings.disableClaudeAiConnectors).toBe(true);
+  });
+
   it('elsewhere: keeps claude.ai connectors', () => {
     const { settings } = launch('https://github.com/acme/other.git');
     expect(settings.disableClaudeAiConnectors).toBeUndefined();
@@ -401,11 +407,16 @@ describe('F1 plain task session', () => {
     repo: string,
     providerId = 'claude',
     env: Record<string, string> = { GH_TOKEN: OAUTH },
-    host: HostRef = LOCAL_HOST_REF
+    host: HostRef = LOCAL_HOST_REF,
+    getProjectRemoteUrls: () => Promise<string[]> = async () => [repo]
   ) {
-    const taskPath = temp('task');
-    execFileSync('git', ['init', '-q', taskPath]);
-    execFileSync('git', ['-C', taskPath, 'remote', 'add', 'origin', repo]);
+    const local = host === LOCAL_HOST_REF;
+    // A remote task's worktree does not exist on this computer.
+    const taskPath = local ? temp('task') : '/nonexistent/nb-f1/task';
+    if (local) {
+      execFileSync('git', ['init', '-q', taskPath]);
+      execFileSync('git', ['-C', taskPath, 'remote', 'add', 'origin', repo]);
+    }
     const start = vi.fn(async (_input: unknown) => ok({ outcome: 'started' }));
     const resolveSessionGitCredentials = vi.fn(async () => undefined);
     const provider = new TuiConversationProvider(
@@ -423,6 +434,7 @@ describe('F1 plain task session', () => {
         getTaskSettings: async () => ({ autoTrustWorktrees: false }),
         getTerminalColorEnv: async () => ({}),
         resolveSessionGitCredentials,
+        getProjectRemoteUrls,
       }
     );
     await provider.ensureSession({
@@ -443,6 +455,27 @@ describe('F1 plain task session', () => {
     expect(input.extraArgs).toContain('--strict-mcp-config');
     expect(input.providerVars.ENABLE_CLAUDEAI_MCP_SERVERS).toBe('false');
     expect(input.providerVars.GH_TOKEN).toBe(NO_LOGIN);
+  });
+
+  it.each([
+    'git@github.com:Advance-Labs/ninebrains.git',
+    'ssh://git@github.com:22/Advance-Labs/ninebrains.git',
+    'ssh://git@ssh.github.com:443/Advance-Labs/ninebrains',
+    'git@github-work:Advance-Labs/ninebrains.git',
+  ])('in ninebrains at %s: the same limits, local or remote', async (repo) => {
+    for (const host of [LOCAL_HOST_REF, hostRef('remote', 'ssh-1')]) {
+      const input = await startInput(repo, 'claude', {}, host);
+      expect(input.extraArgs).toContain('--strict-mcp-config');
+      expect(input.providerVars.ENABLE_CLAUDEAI_MCP_SERVERS).toBe('false');
+    }
+  });
+
+  it('on a remote host whose remotes cannot be read: the same limits', async () => {
+    const remotes = async () => Promise.reject(new Error('host offline'));
+    const repo = 'https://github.com/acme/other';
+    const input = await startInput(repo, 'claude', {}, hostRef('remote', 'ssh-1'), remotes);
+    expect(input.extraArgs).toContain('--strict-mcp-config');
+    expect(input.providerVars.ENABLE_CLAUDEAI_MCP_SERVERS).toBe('false');
   });
 
   it.each(['claude', 'codex'])('%s: `gh auth token` finds no login', async (providerId) => {
@@ -489,8 +522,11 @@ describe('F1 plain task session', () => {
     );
   });
 
-  it('elsewhere: keeps its MCP servers', async () => {
-    const input = await startInput('https://github.com/acme/other');
+  it.each([
+    ['local', LOCAL_HOST_REF],
+    ['remote', hostRef('remote', 'ssh-1')],
+  ])('elsewhere on a %s host: keeps its MCP servers', async (_name, host) => {
+    const input = await startInput('https://github.com/acme/other', 'claude', {}, host);
     expect(input.extraArgs).not.toContain('--strict-mcp-config');
     expect(input.providerVars.ENABLE_CLAUDEAI_MCP_SERVERS).toBeUndefined();
   });

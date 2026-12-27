@@ -2,15 +2,18 @@ import { remote, type RemoteModel } from '@emdash/wire/state';
 import { brainContract, type BrainJobView } from '@core/features/brain/api';
 import { getBrainClient } from '@core/features/brain/api/browser/client';
 import { conversationRegistry } from '@core/features/conversations/api/browser/stores/conversation-registry';
+import { getEscalationsClient } from '@core/features/escalations/api/client';
+import { escalationsContract } from '@core/features/escalations/api/contract';
+import type { LocalSignals } from '@core/features/escalations/api/schemas';
 import { lanesContract, type LaneBoard } from '@core/features/lanes/api';
 import { getLanesClient } from '@core/features/lanes/api/browser/client';
 import { getProjectManagerStore } from '@core/features/projects/api/browser/stores/project-selectors';
 import { getTaskManagerStore } from '@core/features/tasks/api/browser/task-state/task-selectors';
 import { useRemoteModelState } from '@core/primitives/wire/browser/use-remote-model-state';
-import { localSignals } from './local-signals';
 import {
   buildMissionRows,
   digestLines,
+  toMissionJobs,
   type DigestLine,
   type MissionRow,
   type MissionTask,
@@ -19,6 +22,7 @@ import {
 
 let jobsRemote: Promise<RemoteModel<typeof brainContract.allJobs>> | undefined;
 let boardRemote: Promise<RemoteModel<typeof lanesContract.board>> | undefined;
+let signalsRemote: Promise<RemoteModel<typeof escalationsContract.localSignals>> | undefined;
 const memory: RowMemory = new Map();
 
 const getJobsRemote = () =>
@@ -31,8 +35,14 @@ const getBoardRemote = () =>
     remote(lanesContract.board, client.board, { lingerMs: 15_000 })
   ));
 
+const getSignalsRemote = () =>
+  (signalsRemote ??= getEscalationsClient().then((client) =>
+    remote(escalationsContract.localSignals, client.localSignals, { lingerMs: 15_000 })
+  ));
+
 const NO_JOBS: BrainJobView[] = [];
 const NO_BOARD: LaneBoard = { tabs: [] };
+const NO_SIGNALS: LocalSignals = {};
 
 /** Call only inside `observer` components: it reads the task and conversation stores. */
 function readTasks(): MissionTask[] {
@@ -68,22 +78,25 @@ export function useMissionRows(): { rows: MissionRow[]; digest: DigestLine[] } {
   const board = useRemoteModelState(lanesContract.board, getBoardRemote, undefined, 'board', {
     initialValue: NO_BOARD,
   });
+  const signals = useRemoteModelState(
+    escalationsContract.localSignals,
+    getSignalsRemote,
+    undefined,
+    'tasks',
+    { initialValue: NO_SIGNALS }
+  );
   const taskByLane = new Map(
     (board.value ?? NO_BOARD).tabs.flatMap((tab) =>
       tab.slots.flatMap((lane) => (lane ? [[lane.laneId, lane.taskId] as const] : []))
     )
   );
-  const jobs = (jobViews.value ?? NO_JOBS).map((job) => ({
-    ...job,
-    taskId: (job.laneId && taskByLane.get(job.laneId)) || null,
-  }));
+  const jobs = toMissionJobs(jobViews.value ?? NO_JOBS, taskByLane);
   const rows = buildMissionRows(
     {
       tasks: readTasks(),
       jobs,
-      stalls: new Map(localSignals.stalls),
-      escalations: new Map(localSignals.escalations),
-      loaded: jobViews.ready && board.ready,
+      signals: new Map(Object.entries(signals.value ?? NO_SIGNALS)),
+      loaded: jobViews.ready && board.ready && signals.ready,
     },
     memory,
     Date.now()

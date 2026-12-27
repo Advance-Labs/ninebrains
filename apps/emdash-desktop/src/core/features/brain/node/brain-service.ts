@@ -117,6 +117,8 @@ export interface BrainServiceDeps {
     gate: FactoryBudgetGate;
     /** H-10's presence helper. Resume runs only after it resolves true (R5-4). */
     confirmPresence(reason: string): Promise<boolean>;
+    /** Runs once a Resume is stored: a new intake pass, which `gate` waits for. */
+    onResume?(): Promise<void>;
     /** The model profile's own price (SEC-43). */
     priceOf?(profileId: string): ProfilePrice | undefined;
   };
@@ -465,6 +467,24 @@ export class BrainService {
       await factory.gate.resume();
     } catch (error) {
       this.deps.onError('brain: factory resume failed', error);
+      return err({ type: 'internal', message: 'The Brain could not do that.' });
+    }
+    // Not awaited: Resume answers now, and the gate holds factory jobs until the pass is over.
+    void factory
+      .onResume?.()
+      .catch((error: unknown) => this.deps.onError('brain: intake after Resume failed', error));
+    this.dispatcher.schedule();
+    return ok(undefined);
+  }
+
+  /** Holds new factory jobs until Resume. Stopping needs no presence; only starting does. */
+  async pauseFactory(reason: string): Promise<Result<void, BrainError>> {
+    const { factory } = this.deps;
+    if (!factory) return err({ type: 'unavailable', message: 'The factory is off.' });
+    try {
+      await factory.gate.pause('user', reason);
+    } catch (error) {
+      this.deps.onError('brain: factory pause failed', error);
       return err({ type: 'internal', message: 'The Brain could not do that.' });
     }
     this.dispatcher.schedule();

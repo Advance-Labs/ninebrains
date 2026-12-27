@@ -36,16 +36,30 @@ function AcpPermissions({ conversationId }: { conversationId: string }) {
 const RowDetail = observer(function RowDetail({ row }: { row: MissionRow }) {
   const { navigate } = useNavigate();
   const manager = row.taskId ? conversationRegistry.get(row.taskId) : undefined;
-  const conversation = row.conversationId
-    ? manager?.conversations.get(row.conversationId)
-    : undefined;
+  const conversationOf = (id: string) => manager?.conversations.get(id);
+  // The row's own ACP session is live, so it can show a permission before the next signal does.
+  const permissionIds = new Set(row.permissionConversationIds);
+  if (row.conversationId && conversationOf(row.conversationId)?.data.type === 'acp') {
+    permissionIds.add(row.conversationId);
+  }
+  const stalledIds = row.stalledConversationIds.filter((id) => conversationOf(id));
+
+  const stop = async () => {
+    try {
+      await Promise.all(stalledIds.map(async (id) => manager?.killSession(id)));
+    } catch (error) {
+      toast.error('Session not stopped', {
+        description: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
 
   return (
     <div className="flex flex-col gap-3 overflow-y-auto p-4">
       <UntrustedText text={row.activity} />
-      {conversation?.data.type === 'acp' && (
-        <AcpPermissions conversationId={conversation.data.id} />
-      )}
+      {[...permissionIds].map((id) => (
+        <AcpPermissions key={id} conversationId={id} />
+      ))}
       <div className="flex flex-wrap gap-2">
         {row.taskId && (
           <Button
@@ -55,18 +69,8 @@ const RowDetail = observer(function RowDetail({ row }: { row: MissionRow }) {
             Open task
           </Button>
         )}
-        {row.stall && conversation && (
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() =>
-              void manager?.killSession(conversation.data.id).catch((error: unknown) =>
-                toast.error('Session not stopped', {
-                  description: error instanceof Error ? error.message : String(error),
-                })
-              )
-            }
-          >
+        {stalledIds.length > 0 && (
+          <Button size="sm" variant="secondary" onClick={() => void stop()}>
             Stop
           </Button>
         )}

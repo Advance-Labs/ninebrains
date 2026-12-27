@@ -169,6 +169,8 @@ export const factoryContract = defineContract({
     register: call(phoneRegistrationSchema, z.object({ deviceId: z.string(), token: z.string() })),
     list: call(none, z.array(deviceSchema)),
     revoke: act(id),
+    /** What the phone subscribes with; `null` until the host has a VAPID key. */
+    pushKey: call(none, z.object({ applicationServerKey: z.string().nullable() })),
     setPushSubscription: act(pushSubscriptionSchema),
   }),
   heartbeat: live(heartbeatSchema),
@@ -220,6 +222,7 @@ export const FACTORY_ACCESS: Record<string, FactoryAccess> = {
   'devices.register': { none: true },
   'devices.list': desktop,
   'devices.revoke': gated,
+  'devices.pushKey': { phone: 'session' },
   'devices.setPushSubscription': { phone: 'session' },
   heartbeat: both,
 };

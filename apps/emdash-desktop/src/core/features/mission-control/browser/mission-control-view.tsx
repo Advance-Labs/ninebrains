@@ -6,9 +6,10 @@ import { Titlebar } from '@core/features/workbench/contributions/browser/Titleba
 import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import { useViewParams } from '@core/primitives/navigation/browser/navigation-hooks';
 import { defineViewRuntime } from '@core/primitives/views/react';
-import { FactoryPauseBanner } from './factory-pause-banner';
+import { FactoryPauseBanner, FactoryPauseButton } from './factory-pause-banner';
 import { MissionControlList } from './mission-control-list';
 import { PeekDrawer } from './peek-drawer';
+import { ProposalDrawer } from './proposal-drawer';
 import { RowChips } from './row-chips';
 import { StatsPopover } from './stats-popover';
 import { useFactoryPause } from './use-factory-pause';
@@ -18,8 +19,18 @@ function MissionControlViewWrapper({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+function FactoryPauseAction() {
+  const { paused, pause } = useFactoryPause();
+  return <FactoryPauseButton paused={paused} onPause={pause} />;
+}
+
 function MissionControlTitlebar() {
-  return <Titlebar leftSlot={<span className="text-sm font-medium">Mission Control</span>} />;
+  return (
+    <Titlebar
+      leftSlot={<span className="text-sm font-medium">Mission Control</span>}
+      rightSlot={FACTORY_ENABLED && <FactoryPauseAction />}
+    />
+  );
 }
 
 async function loadFactoryStats() {
@@ -48,11 +59,15 @@ const MissionControlMainPanel = observer(function MissionControlMainPanel() {
       <MissionControlList
         rows={rows}
         digest={digest}
-        onOpen={(row) => setOpenId(row.id)}
+        onOpen={(item) => setOpenId(item.id)}
         renderChips={(row) => <RowChips row={row} />}
       />
       <PeekDrawer
         row={rows.find((row) => row.id === openId)}
+        onClose={() => setOpenId(undefined)}
+      />
+      <ProposalDrawer
+        line={digest.find((line) => line.kind === 'proposal' && line.id === openId)}
         onClose={() => setOpenId(undefined)}
       />
     </div>

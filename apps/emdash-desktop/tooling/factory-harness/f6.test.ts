@@ -7,9 +7,8 @@ afterEach(async () => world?.dispose());
 
 describe.skipIf(process.platform === 'win32')('F6 re-sync and close', () => {
   it('keeps one job through two syncs and archives it when the issue closes', async () => {
-    world = await startFactoryWorld();
-    // Held, so the job is still unstarted when the issue closes.
-    await world.app.gate.pause('user', 'held for the test');
+    // No lane, so the job is still unstarted when the issue closes. A Pause would stop intake too.
+    world = await startFactoryWorld({ lanes: 0 });
     const job = await world.file(1);
     await world.app.intake.sync();
     expect(world.jobs()).toEqual([job]);
