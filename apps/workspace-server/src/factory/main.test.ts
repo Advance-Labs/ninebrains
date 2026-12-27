@@ -1,4 +1,4 @@
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -78,6 +78,18 @@ describe('factory process', () => {
     const gateway = await vi.mocked(startGateway).mock.results[0]!.value;
     await factory.dispose();
     expect(gateway.dispose).toHaveBeenCalledOnce();
+  });
+
+  it('starts only when the audit log named by EMDASH_WS_AUDIT_LOG_PATH exists', async () => {
+    const auditLogPath = join(dir, 'audit.log');
+    const env = { EMDASH_WS_FACTORY_ENABLED: 'true', EMDASH_WS_AUDIT_LOG_PATH: auditLogPath };
+    await expect(runFactoryCommand(config(env))).rejects.toThrow(/ENOENT/);
+    expect(await exists(auditLogPath)).toBe(false);
+
+    await writeFile(auditLogPath, '');
+    const factory = await runFactoryCommand(config(env));
+    await factory?.dispose();
+    expect(await exists(join(paths().stateDir, 'audit'))).toBe(false);
   });
 
   it('refuses a factory.db from a newer version', async () => {

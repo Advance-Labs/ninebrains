@@ -12,6 +12,11 @@ import { createFactoryController, type FactorySession } from './controller';
 import { authHelloSchema, type AuthHello } from './devices';
 import type { FactoryRuntime } from './runtime';
 
+/** The only version check (R5-21): a client refuses a challenge from a different major. */
+export function isCompatibleApiVersion(apiVersion: string): boolean {
+  return apiVersion.split('.')[0] === FACTORY_API_VERSION.split('.')[0];
+}
+
 export async function verifyDesktopHello(
   publicKey: string,
   connNonce: string,
@@ -108,6 +113,7 @@ export function acceptFactoryConnection(
         if (!session) return close();
         if (admit?.(session.deviceId) === false) return close();
         const { deviceId, role } = session;
+        if (deviceId) runtime.devices.noteSeen?.(deviceId);
         timer.dispose();
         stopFirst();
         if (role === 'none') timer = runtime.clock.schedule(AUTH_HELLO_TIMEOUT_MS, close);

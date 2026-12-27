@@ -53,6 +53,13 @@ export function randomToken(bytes = 32): string {
   return toBase64Url(globalThis.crypto.getRandomValues(new Uint8Array(bytes)));
 }
 
+/** Compares two secrets-derived strings without stopping at the first difference. */
+export function equalText(a: string, b: string): boolean {
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 /** First 6 decimal digits of sha256(credentialId || publicKeyCose), shown as "123 456". */
 export async function keyFingerprint(
   credentialId: Uint8Array,

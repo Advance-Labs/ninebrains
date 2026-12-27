@@ -75,7 +75,7 @@ export async function startFactory({
 }
 
 /** `meta(schema_version)`: a database from a newer server is never opened for writing. */
-function checkSchemaVersion(path: string): void {
+export function checkSchemaVersion(path: string): void {
   // Loaded here so the other commands do not print Node's experimental-SQLite warning.
   const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
   const db = new DatabaseSync(path);

@@ -22,6 +22,7 @@ describe('loadWorkspaceServerConfig', () => {
     const config = expectLoaded(
       loadWorkspaceServerConfig(['factory'], {
         EMDASH_WS_FACTORY_ENABLED: 'true',
+        EMDASH_WS_AUDIT_LOG_PATH: '/var/log/ninebrains-audit/audit.log',
         EMDASH_WS_GATEWAY_LISTEN: '127.0.0.1:443',
         EMDASH_WS_PINNED_SERVER_SHA256: 'a'.repeat(64),
       })
@@ -33,6 +34,7 @@ describe('loadWorkspaceServerConfig', () => {
       serve: { kind: 'socket', path: undefined },
       factory: {
         enabled: true,
+        auditLogPath: '/var/log/ninebrains-audit/audit.log',
         gatewayListen: '127.0.0.1:443',
         pinnedServerSha256: 'a'.repeat(64),
       },
