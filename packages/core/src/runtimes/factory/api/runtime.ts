@@ -78,6 +78,7 @@ export interface FactoryParts {
   drafts: (
     deps: ServiceDeps & {
       escalations: EscalationService;
+      fleet: FleetService;
       secrets: SecretStore;
       tokenMinter: GitHubAppTokenMinter;
       triage: TriageModel;
@@ -137,6 +138,7 @@ export function composeFactoryRuntime(
   const drafts = parts.drafts({
     ...base,
     escalations,
+    fleet,
     secrets,
     tokenMinter: guardedMinter,
     triage,

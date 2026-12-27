@@ -201,6 +201,14 @@ export function createMonitor(
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
+    async ready() {
+      // A new config, or a retry, starts another check.
+      let checked: Promise<void>;
+      do {
+        checked = current.done;
+        await checked;
+      } while (checked !== current.done);
+    },
     onDraft: pipeline.onDraft,
     status() {
       const status = others.status();

@@ -2251,3 +2251,9 @@ The rules, pipeline, proposals and triage unit (`packages/core/src/runtimes/fact
 | `packages/core/package.json`, `pnpm-lock.yaml` | `@emdash/gates-core` as a workspace dependency | The triage prompt uses the one existing fence for untrusted text (SEC-19) instead of a second copy |
 | `packages/core/tsdown.config.ts` | `@emdash/gates-core` in the external list (`Ninebrains:` comment) | As for `@ninebrains/brain-core` |
 | `apps/workspace-server/scripts/package.ts`, `package-helpers.ts`, `package.test.ts` | Builds `@emdash/core...` instead of a fixed list of three packages (`Ninebrains:` comments) | On a clean checkout `gates-core` and `brain-core` had no `dist`, so the server bundle kept them as externals and packaging failed. `sf/o-01` adds only `brain-core` to the old list: on conflict keep this version |
+
+## 159. Software factory P-05: drafts and send-on-verdict (`sf/p-05`)
+
+No file inherited from Emdash changed. The draft service (`packages/core/src/runtimes/factory/node/drafts/`)
+and the edits to `api/`, `node/audit/`, `node/monitor/index.ts`, `node/secrets/send-identity.ts` and
+`docs/THREAT-MODEL.md` are fork code.

@@ -56,7 +56,8 @@ export interface EscalationService extends Observable {
     check: AssertionCheck
   ): Promise<FactoryResult<Escalation>>;
   list(): Escalation[];
-  verdicts(producerDeviceId: string): Verdict[];
+  /** Null for the host's own producers: P-05's drafts, and `host` alarms. */
+  verdicts(producerDeviceId: string | null): Verdict[];
   settle(
     producerDeviceId: string | null,
     id: string,
@@ -142,6 +143,8 @@ export interface MonitorService extends Disposable {
   configure(config: MonitorConfig): void;
   /** The config with every send that failed the identity check turned off (P-05 reads it). */
   config?(): MonitorConfig;
+  /** Settles once the send identities of the current config have been checked. */
+  ready?(): Promise<void>;
   /**
    * New events, each at least once, in the order the source gave them (P-04 reads it). A listener
    * stores what it needs before it returns: the cursor moves on right after, unless it throws.
@@ -164,7 +167,8 @@ export interface ProposalService extends Disposable {
 }
 
 export interface DraftService {
-  dispose(): void;
+  /** Waits for a send that is under way. */
+  dispose(): void | Promise<void>;
 }
 
 /** The process's state dir and its config keys (`WS/src/config.ts`), for owners to read. */

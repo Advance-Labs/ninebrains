@@ -16,7 +16,12 @@ import type { EscalationService } from '../services';
 
 export function createFakeAuditLog(): AuditLog & { entries: AuditEntry[] } {
   const entries: AuditEntry[] = [];
-  return { entries, append: (entry) => void entries.push(entry) };
+  return {
+    entries,
+    append: (entry) => void entries.push(entry),
+    wasSent: (eventId) =>
+      entries.some((e) => e.type === 'send' && JSON.parse(e.detail).eventId === eventId),
+  };
 }
 
 export function createFakePushSender(): PushSender & {
