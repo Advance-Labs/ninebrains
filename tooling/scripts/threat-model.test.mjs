@@ -82,4 +82,24 @@ describe('threat model: external text and monitor identities', () => {
       assert.match(proof.trim(), /^(Open|Test|Partial|Accepted)\b/, `${id}: ${proof}`);
     }
   });
+
+  it('gives the Sentinel App every permission the GitHub source mints with', () => {
+    const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+    const source = read('packages/core/src/runtimes/factory/node/monitor/github.ts');
+    const minted = /const READ = \{(.*?)\}/s.exec(source)?.[1] ?? '';
+    const names = [...minted.matchAll(/(\w+): 'read'/g)].map(([, name]) => name.replace('_', ' '));
+    assert.equal(names.length, 4);
+    const checklist = read('agents/plans/software-factory/03-lucas-checklist.md');
+    const places = {
+      'SEC-54': /^- \*\*SEC-54 .*?(?=^- \*\*|^#)/ms.exec(monitor)?.[0],
+      'checklist table': /^\| \*\*Ninebrains Sentinel\*\* App.*$/m.exec(checklist)?.[0],
+      'checklist U-4': /Create GitHub App \*\*Ninebrains Sentinel\*\*.*?no Contents/s.exec(
+        checklist
+      )?.[0],
+    };
+    for (const [place, text] of Object.entries(places)) {
+      for (const name of names)
+        assert.match(text ?? '', new RegExp(name, 'i'), `${place}: ${name}`);
+    }
+  });
 });

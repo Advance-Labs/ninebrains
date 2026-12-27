@@ -938,8 +938,10 @@ contracts §3.2 (`agents/plans/software-factory/01-contracts.md`).
     have separate directories. Values are never logged.
   - No token of Lucas's is on the host. GitHub uses installation tokens narrowed per call to one
     repo and the permissions of that call; write tokens are never reused. Only the monitor's reads
-    take a token for all of one org's selected repos, and that form refuses any write permission. Slack sends need an
-    `xoxb-` token whose `auth.test` returns a `bot_id`. Linear sends need an OAuth app actor with
+    take a token for all of one org's selected repos, and that form refuses any write permission.
+    That read token asks for Metadata, Issues, Pull requests and Checks, all read. The Sentinel App
+    must hold all four, or GitHub refuses to mint and the source stays at `auth_expired`.
+    Slack sends need an `xoxb-` token whose `auth.test` returns a `bot_id`. Linear sends need an OAuth app actor with
     exactly `read` and `comments:create` that is not Lucas. Both are checked at start and on every
     config change; a mismatch turns that source's sending off and raises a `host` escalation.
   - Reading is the default. A send needs an applied verdict on a `draft` escalation, goes to the
