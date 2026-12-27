@@ -113,6 +113,8 @@ export interface FleetService extends Observable {
   desktopActiveAt(): number | null;
   /** Host time of the last `fleet.publish`, for the "desktop is publishing" half of that rule. */
   desktopPublishedAt(): number | null;
+  /** The runtime's tick, for what has no change event: E-07 checks the monitor's caps here. */
+  tick?(): void;
 }
 
 export interface HeartbeatService extends Observable {

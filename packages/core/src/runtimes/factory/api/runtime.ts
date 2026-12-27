@@ -38,7 +38,13 @@ export interface FactoryParts {
     deps: ServiceDeps & { onDigest(item: Omit<DigestItem, 'id' | 'at'>): void }
   ) => EscalationService;
   devices: (deps: ServiceDeps & { verifier: Verifier }) => DeviceService;
-  fleet: (deps: ServiceDeps & { escalations: EscalationService }) => FleetService;
+  fleet: (
+    deps: ServiceDeps & {
+      escalations: EscalationService;
+      /** The monitor is composed later: only call this after composition. */
+      monitorStatus?: () => MonitorStatus;
+    }
+  ) => FleetService;
   heartbeat: (
     deps: ServiceDeps & {
       escalations: EscalationService;
@@ -84,7 +90,11 @@ export function composeFactoryRuntime(
   const triage = parts.triage(host);
   const verifier = parts.verifier(host);
   const escalations = parts.escalations({ ...base, onDigest: (item) => fleet.addDigest(item) });
-  const fleet = parts.fleet({ ...base, escalations });
+  const fleet: FleetService = parts.fleet({
+    ...base,
+    escalations,
+    monitorStatus: () => monitor.status(),
+  });
   const devices = parts.devices({ ...base, verifier });
   const heartbeat: HeartbeatService = parts.heartbeat({
     ...base,
@@ -164,6 +174,7 @@ export function composeFactoryRuntime(
   let timer: TimerHandle | undefined;
   const tick = () => {
     escalations.sweep();
+    fleet.tick?.();
     refreshFleet(); // staleness is a function of time
     beat.refresh();
   };

@@ -9,7 +9,8 @@ and does not change when a lane lands.
 The §3.1 lifecycle is `api/lifecycle.ts`, written once over an `EscalationStore`: Maps in the fake,
 `factory.db` on a host. The audit log is the file `EMDASH_WS_AUDIT_LOG_PATH` names, which must exist
 (the host image makes it append-only); without that key it is `<stateDir>/audit/audit.jsonl`. Digest
-lines are kept in `factory.db`. Closed requests and digest lines are dropped after 30 days.
+lines and the last fleet publication are kept in `factory.db`. Closed requests and digest lines are
+dropped after 30 days.
 
 Push needs `EMDASH_WS_VAPID_SUBJECT` (a `mailto:` address). The VAPID key is made on the first start and
 kept in the secret store as `vapid-private.jwk`; without a subject there is no key and nothing is

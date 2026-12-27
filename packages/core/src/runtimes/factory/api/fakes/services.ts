@@ -1,7 +1,7 @@
 /** Small in-memory services: fleet and digest, heartbeat, delivery, monitor, proposals, drafts. */
 import { createEmitter, err, ok } from '@emdash/shared';
 import { randomToken } from '../canonical';
-import { FACTORY_API_VERSION } from '../contract';
+import { FACTORY_API_VERSION, type FleetPublish } from '../contract';
 import type { DigestItem, Proposal } from '../events';
 import { deriveFleetGroup, fleetGroups, type FleetRow } from '../fleet';
 import { hostCapsSchema, type HostCaps, type MonitorConfig, type MonitorStatus } from '../monitor';
@@ -19,7 +19,10 @@ import type {
 export function createInMemoryFleet({
   clock,
   escalations,
-}: ServiceDeps & { escalations: EscalationService }): FleetService {
+}: ServiceDeps & { escalations: EscalationService }): FleetService & {
+  /** `receivedAt` is only passed when E-07 restores the last publication after a restart. */
+  publish(deviceId: string, input: FleetPublish, receivedAt?: number): void;
+} {
   const published = new Map<string, FleetRow>();
   const groups = new Map<string, FleetRow['group']>();
   const digest: DigestItem[] = [];
@@ -37,22 +40,41 @@ export function createInMemoryFleet({
           (e.subject.taskId === row.id ||
             (e.subject.jobId !== null && `job:${e.subject.jobId}` === row.id))
       );
+      // No group is remembered after a host restart: seed it from the signals as of receipt.
+      const asOfReceipt = () =>
+        deriveFleetGroup({
+          ...row.signals,
+          now: row.receivedAt ?? clock.now(),
+          previousGroup: null,
+          receivedAt: row.receivedAt,
+          escalations: [],
+        })?.group ?? null;
       const derived = deriveFleetGroup({
         ...row.signals,
         now: clock.now(),
-        previousGroup: groups.get(row.id) ?? null,
+        previousGroup: groups.get(row.id) ?? asOfReceipt(),
         receivedAt: row.receivedAt,
         escalations: mine,
       });
       if (!derived) return [];
       groups.set(row.id, derived.group);
-      return [{ ...row, ...derived, escalationIds: mine.map((e) => e.id) }];
+      const waiting =
+        derived.signal === 'no_signal' &&
+        derived.group === 'working' &&
+        mine.some((e) => e.state === 'answered');
+      return [
+        {
+          ...row,
+          ...derived,
+          activity: waiting ? 'answered, waiting for the desktop' : row.activity,
+          escalationIds: mine.map((e) => e.id),
+        },
+      ];
     });
   };
 
   return {
-    publish(deviceId, input) {
-      const receivedAt = clock.now();
+    publish(deviceId: string, input: FleetPublish, receivedAt: number = clock.now()) {
       publishedAt = receivedAt;
       activeAt = receivedAt - input.idleMs;
       published.clear(); // one desktop publishes its whole fleet (v1)
