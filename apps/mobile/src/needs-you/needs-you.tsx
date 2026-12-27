@@ -1,5 +1,9 @@
 /** M-02: the waiting requests, one request in full, and the answer (contracts §3.1). */
-import type { Escalation, EscalationChoice } from '@emdash/core/runtimes/factory/api';
+import {
+  canonicalJson,
+  type Escalation,
+  type EscalationChoice,
+} from '@emdash/core/runtimes/factory/api';
 import { Badge, Button, Heading, RelativeTime, Spinner, Text } from '@emdash/ui/react/primitives';
 import { useEffect, useState } from 'react';
 import type { PhoneWire } from '../lib/host';
@@ -97,10 +101,14 @@ function Request({
   answered: Answered;
   onBack: () => void;
 }) {
-  // What the reader is looking at. A new payload never slides in under the finger.
+  // The request on the screen, whose payload is the one checked and signed. `live` gives only the
+  // state, the answer and the expiry. The payload itself is compared, because the host's revision
+  // and hash are only claims about it.
   const [read, setRead] = useState(live);
-  const changed = live.revision !== read.revision || live.bindingHash !== read.bindingHash;
-  const shown = changed ? read : live;
+  const changed =
+    live.revision !== read.revision ||
+    live.bindingHash !== read.bindingHash ||
+    canonicalJson(live.bound) !== canonicalJson(read.bound);
 
   const [ticket, setTicket] = useState<Ticket>();
   const [attempt, setAttempt] = useState(0);
@@ -144,12 +152,12 @@ function Request({
     setBusy(false);
   }
 
-  const tooLong = shown.bound.type === 'tool' && !fits;
-  const choices = phoneChoices(shown);
+  const tooLong = read.bound.type === 'tool' && !fits;
+  const choices = phoneChoices(read);
   return (
     <>
       <Button onClick={onBack}>Back</Button>
-      <Heading level={2}>{shown.title}</Heading>
+      <Heading level={2}>{read.title}</Heading>
       {status && (
         <p role="status" className="outcome">
           <Text>{status}</Text>
@@ -169,9 +177,9 @@ function Request({
           </Button>
         </div>
       )}
-      <Markdown text={shown.body} />
-      <Payload bound={shown.bound} onFits={setFits} />
-      {shown.untrustedText !== null && <UntrustedText text={shown.untrustedText} />}
+      <Markdown text={read.body} />
+      <Payload bound={read.bound} onFits={setFits} />
+      {read.untrustedText !== null && <UntrustedText text={read.untrustedText} />}
       {error && open && !changed && (
         <p role="alert">
           <Text>{error}</Text>
@@ -196,7 +204,7 @@ function Request({
               >
                 {choice.label}
                 {choice.destructive && ' (destructive)'}
-                {choice.id === shown.recommended && ' (recommended)'}
+                {choice.id === read.recommended && ' (recommended)'}
               </Button>
             ))}
           </div>

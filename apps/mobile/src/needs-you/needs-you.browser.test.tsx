@@ -252,6 +252,28 @@ describe('needs you', () => {
     }
   );
 
+  it('keeps what was verified on the screen when the payload changes under the same hash', async () => {
+    const { runtime, id, get } = await reading(permission());
+    await expect.element(button(ALLOW)).toBeEnabled();
+    const { list } = runtime.escalations;
+    vi.spyOn(runtime.escalations, 'list').mockImplementation(() =>
+      list().map((e) => (e.id === id ? swap(e) : e))
+    );
+    await publish(runtime, permission({ dedupeKey: 'permission:x' })); // sends the list again
+
+    await expect.element(page.getByRole('alert')).toHaveTextContent('This request changed');
+    expect(element.textContent).toContain('ls -la');
+    expect(element.textContent).not.toContain('swapped');
+    await expect.element(button(ALLOW)).toBeDisabled();
+    await expect.element(button('Deny')).toBeDisabled();
+
+    await userEvent.click(button('Show the new version'));
+    await expect.element(page.getByRole('alert')).toHaveTextContent('does not match');
+    await expect.element(button(ALLOW)).toBeDisabled();
+    await expect.element(button('Deny')).toBeDisabled();
+    expect(get).not.toHaveBeenCalled();
+  });
+
   it('does not offer allow-once for an input longer than the screen', async () => {
     await reading(permission({}, `echo ${'x'.repeat(4000)}; rm -rf ~`));
     await expect.element(button('Deny')).toBeEnabled();
