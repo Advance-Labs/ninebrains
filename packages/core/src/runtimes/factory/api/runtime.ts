@@ -27,7 +27,7 @@ export const HEARTBEAT_INTERVAL_MS = 30_000;
 
 export interface FactoryParts {
   audit: (deps: HostDeps) => AuditLog;
-  push: (deps: HostDeps) => PushSender;
+  push: (deps: HostDeps & { secrets: SecretStore }) => PushSender;
   secrets: (deps: HostDeps) => SecretStore;
   tokenMinter: (deps: HostDeps) => GitHubAppTokenMinter;
   triage: (deps: HostDeps) => TriageModel;
@@ -67,8 +67,8 @@ export function composeFactoryRuntime(
   const host = { clock, config };
   const audit = parts.audit(host);
   const base = { ...host, audit };
-  const push = parts.push(host);
   const secrets = parts.secrets(host);
+  const push = parts.push({ ...host, secrets });
   const tokenMinter = parts.tokenMinter(host);
   const triage = parts.triage(host);
   const verifier = parts.verifier(host);
@@ -77,7 +77,12 @@ export function composeFactoryRuntime(
   const devices = parts.devices({ ...base, verifier });
   const heartbeat = parts.heartbeat(base);
   const delivery = parts.delivery({ ...base, escalations, fleet, devices, push });
-  const monitor = parts.monitor({ ...base, heartbeat });
+  const sources = parts.monitor({ ...base, heartbeat });
+  // Delivery sends the pushes, so it reports them.
+  const monitor: MonitorService = {
+    ...sources,
+    status: () => ({ ...sources.status(), push: delivery.stats() }),
+  };
   const proposals = parts.proposals(base);
   const drafts = parts.drafts({ ...base, escalations, secrets, tokenMinter, triage });
 

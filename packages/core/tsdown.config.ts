@@ -96,6 +96,7 @@ export default defineConfig({
       'semver',
       'smol-toml',
       'vitest', // Ninebrains: the factory rules suite registers on the consumer's runner
+      'web-push',
       'zod',
     ],
   },

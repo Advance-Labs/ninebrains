@@ -192,6 +192,12 @@ export function createDeviceLifecycle({
       return ok();
     },
 
+    dropPushSubscription(id, endpoint) {
+      if (store.get(id)?.device.pushSubscription?.endpoint !== endpoint) return;
+      update(id, (row) => ({ ...row, device: { ...row.device, pushSubscription: null } }));
+      changed();
+    },
+
     noteTestPush: (id, ref) => void update(id, (row) => ({ ...row, testPushRef: ref })),
     ackTestPush(id, ref) {
       if (store.get(id)?.testPushRef !== ref) return false;

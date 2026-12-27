@@ -2151,3 +2151,14 @@ that changed:
   `node/devices/sqlite.test.ts` fail if that comes back.
 - `packages/core/package.json`, `packages/core/tsdown.config.ts`: the `runtimes/factory/api/webauthn`
   entry point; the package stays external to Core's own build.
+
+## 153. Software factory N-05: web push (`sf/n-05`)
+
+Everything else is fork code in `packages/core/src/runtimes/factory/`. Files inherited from Emdash
+that changed:
+
+- `packages/core/package.json`, `pnpm-lock.yaml`: `web-push@4.0.0` (MPL-2.0, used unmodified, no
+  install script) and `@types/web-push` (dev). It does the RFC 8291 encryption and the VAPID
+  signature; nothing in the repo did, and hand-rolling them in a critical path was refused (decision
+  R2-18).
+- `packages/core/tsdown.config.ts`: the package stays external to Core's own build.

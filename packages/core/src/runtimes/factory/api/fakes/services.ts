@@ -111,6 +111,13 @@ export function createInMemoryDelivery(): DeliveryService {
     setHostCaps: (next) => {
       caps = next;
     },
+    stats: () => ({
+      activeSubscriptions: 0,
+      lastPushOkAt: null,
+      consecutiveFailures: 0,
+      pushesToday: 0,
+      pushesThisWeek: 0,
+    }),
     dispose: () => {},
   };
 }

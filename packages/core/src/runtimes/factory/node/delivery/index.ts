@@ -4,8 +4,6 @@
  * One synchronous `evaluate` decides what leaves, on every escalation or fleet change and on a
  * timer (presence, quiet hours, the coalescing window and the test slot are all functions of time).
  * What was pushed or moved to the digest lives in `factory.db`, so a restart does not push twice.
- *
- * ponytail: a `gone` subscription is only counted as a failure; `DeviceService` cannot drop it yet.
  */
 import type { TimerHandle } from '@emdash/shared/scheduling';
 import { randomToken } from '../../api/canonical';
@@ -21,7 +19,6 @@ import {
   MAX_PUSHES_PER_SUBJECT_PER_HOUR,
   TEST_PUSH_SLOT,
   type HostCaps,
-  type MonitorStatus,
 } from '../../api/monitor';
 import type { PushSender } from '../../api/ports';
 import type {
@@ -97,7 +94,7 @@ export function createDelivery(
     devices: DeviceService;
     push: PushSender;
   }
-): DeliveryService & { stats(): MonitorStatus['push'] } {
+): DeliveryService {
   const { clock, config, audit, escalations, fleet, devices, push } = deps;
   const db = openFactoryDb(config.stateDir, SCHEMA);
 
@@ -190,6 +187,10 @@ export function createDelivery(
             urgency: 'normal',
             ttlSec,
           });
+          // Dropped, it leaves `activeSubscriptions`; the push itself still counts as failed.
+          if (!result.success && result.error === 'gone') {
+            devices.dropPushSubscription?.(device.id, device.pushSubscription.endpoint);
+          }
           return result.success;
         } catch {
           return false;
@@ -344,9 +345,10 @@ export function createDelivery(
       const last = db
         .prepare("SELECT max(at) AS at FROM pushes WHERE kind != 'test' AND ok = 1")
         .get()?.['at'];
+      // Test pushes count here: in a quiet week they are the only sign that sending is broken.
       const failures = db.prepare(
-        `SELECT count(*) AS n FROM pushes WHERE kind != 'test' AND ok = 0 AND rowid >
-           coalesce((SELECT max(rowid) FROM pushes WHERE kind != 'test' AND ok = 1), 0)`
+        `SELECT count(*) AS n FROM pushes WHERE ok = 0 AND rowid >
+           coalesce((SELECT max(rowid) FROM pushes WHERE ok = 1), 0)`
       );
       return {
         activeSubscriptions: phones().length,
