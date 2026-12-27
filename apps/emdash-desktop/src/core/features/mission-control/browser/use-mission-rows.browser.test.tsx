@@ -8,9 +8,9 @@ import { createRoot } from 'react-dom/client';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { escalationsContract } from '@core/features/escalations/api/contract';
 import type { LocalSignals } from '@core/features/escalations/api/schemas';
-import { missionControlContract, type HostState } from '../api/contract';
+import { missionControlContract, type GateLease, type HostState } from '../api/contract';
 import { escalation, hostState } from '../testing/host-fixture';
-import { useMissionRows } from './use-mission-rows';
+import { useGateLeases, useMissionRows } from './use-mission-rows';
 
 const tasks = cell<LocalSignals>({});
 const localSignals = expose(escalationsContract.localSignals, { tasks });
@@ -22,17 +22,22 @@ const wire = createTestWire(
 
 const state = cell<HostState | null>(null);
 const host = expose(missionControlContract.host, { state });
+const leases = cell<GateLease[]>([]);
+const gateLeases = expose(missionControlContract.gateLeases, { leases });
 vi.mock('@core/primitives/app-identity/api/fork-flags', async (original) => ({
   ...(await original<object>()),
   FACTORY_ENABLED: true,
 }));
 vi.mock('../api/browser/client', () => ({
-  getMissionControlClient: async () => ({ host: hostWire.client.host }),
+  getMissionControlClient: async () => hostWire.client,
 }));
 
 const hostWire = createTestWire(
-  defineContract({ host: missionControlContract.host }),
-  { host },
+  defineContract({
+    host: missionControlContract.host,
+    gateLeases: missionControlContract.gateLeases,
+  }),
+  { host, gateLeases },
   { validate: 'full' }
 );
 const never = () => new Promise<never>(() => {});
@@ -70,6 +75,7 @@ beforeAll(() => {
 });
 afterAll(async () => {
   await host.dispose();
+  await gateLeases.dispose();
   await hostWire.dispose();
   await localSignals.dispose();
   await wire.dispose();
@@ -122,5 +128,20 @@ it('takes a request out of Needs you once the host is gone or the phone has answ
   await shows('t1 needs_you ');
   state.set(hostState({ escalations: [{ ...asked, state: 'answered' }] }));
   await shows('t1 working ');
+  act(() => root.unmount());
+});
+
+it('names the gate slots this Mac reports, also without a host', async () => {
+  state.set(null);
+  const Leases = () => useGateLeases().map((lease) => `${lease.pid} ${lease.folder}`);
+  const view = document.createElement('div');
+  const root = createRoot(view);
+  await act(async () => root.render(<Leases />));
+  expect(view.textContent).toBe('');
+  leases.set([{ id: '0:1', pid: 7, folder: 'fix-login' }]);
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(view.textContent).toBe('7 fix-login');
+  });
   act(() => root.unmount());
 });

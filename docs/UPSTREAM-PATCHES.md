@@ -2255,3 +2255,13 @@ Emdash that changed, all under `apps/emdash-desktop/`:
 | `src/core/manifests/node/controllers.ts` | Its controller, and an optional `missionControl` in the context | Without the service it answers "unavailable" |
 | `src/main/bootstrap/boot/phases/services.ts` | Creates the service next to the factory host client | It needs that client, the Brain and the jobs |
 | `src/main/bootstrap/boot/wiring.ts` | Passes it to the controllers | |
+
+## 162. Software factory V-05: long gate leases in the banner (`sf/v-05`)
+
+Mission Control's one banner also lists this Mac's H-06 gate slots held for more than 30 minutes
+(R5-26). The reader (`longHeldLeases` in `src/core/features/gates/node/capabilities/command-slots.ts`)
+and the slice are fork code. One file inherited from Emdash changed, under `apps/emdash-desktop/`:
+
+| File | Change | Why |
+|---|---|---|
+| `src/main/bootstrap/boot/phases/services.ts` | Passes `longHeldLeases` to the Mission Control service (section 161) | The gates slice owns the lease files |

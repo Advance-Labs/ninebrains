@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { digestItem, escalation, hostState, hostStatus, HOST_NOW } from '../testing/host-fixture';
-import { attentionItems } from './attention';
+import { attentionItems, leaseItems } from './attention';
 
 const ids = (...args: Parameters<typeof attentionItems>) =>
   attentionItems(...args).map((item) => item.id);
@@ -66,6 +66,20 @@ it('does not repeat what a host escalation says, also after it was acknowledged'
     alarm('c', 'send-identity:linear'),
   ];
   expect(ids(hostState({ status, escalations }), false, HOST_NOW)).toEqual([]);
+});
+
+it('lists every gate slot held too long, with who holds it', () => {
+  expect(leaseItems([])).toEqual([]);
+  const [first, second] = leaseItems([
+    { id: '0:1', pid: 7, folder: 'fix-login' },
+    { id: '1:2', pid: 8, folder: null },
+  ]);
+  expect(first).toMatchObject({
+    id: 'gate_lease:0:1',
+    title: 'A heavy command has held a gate slot for over 30 minutes',
+  });
+  expect(first!.detail).toContain('Process 7 in fix-login.');
+  expect(second!.detail).toContain('Process 8.');
 });
 
 it('names a paused host only while this Mac is not paused itself', () => {

@@ -7,7 +7,7 @@ import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import { useViewParams } from '@core/primitives/navigation/browser/navigation-hooks';
 import { defineViewRuntime } from '@core/primitives/views/react';
 import { getMissionControlClient } from '../api/browser/client';
-import { attentionItems } from './attention';
+import { attentionItems, leaseItems } from './attention';
 import { FactoryPauseBanner, FactoryPauseButton } from './factory-pause-banner';
 import { MissionControlList } from './mission-control-list';
 import { PeekDrawer } from './peek-drawer';
@@ -15,7 +15,7 @@ import { ProposalDrawer } from './proposal-drawer';
 import { RowChips } from './row-chips';
 import { StatsPopover } from './stats-popover';
 import { useFactoryPause } from './use-factory-pause';
-import { useHostState, useMissionRows } from './use-mission-rows';
+import { useGateLeases, useHostState, useMissionRows } from './use-mission-rows';
 
 function MissionControlViewWrapper({ children }: { children: ReactNode }) {
   return <>{children}</>;
@@ -48,7 +48,10 @@ async function loadFactoryStats() {
 
 function FactoryPause() {
   const { reasons, resume } = useFactoryPause();
-  const items = attentionItems(useHostState(), reasons !== null, Date.now());
+  const items = [
+    ...attentionItems(useHostState(), reasons !== null, Date.now()),
+    ...leaseItems(useGateLeases()),
+  ];
   return <FactoryPauseBanner reasons={reasons} items={items} onResume={resume} />;
 }
 

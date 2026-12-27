@@ -15,7 +15,12 @@ import type { BrainJobView } from '@core/features/brain/api';
 import { createFactoryClient } from '@core/features/machines/node/factory-identity/client';
 import { createFactoryIdentity } from '@core/features/machines/node/factory-identity/identity';
 import { acceptSocket, memorySink, socketPair } from './factory-host-fixture';
-import { createMissionControlHost, HOST_POLL_MS, medianAnswerMs } from './mission-control-host';
+import {
+  createMissionControlHost,
+  HOST_POLL_MS,
+  LEASE_POLL_MS,
+  medianAnswerMs,
+} from './mission-control-host';
 
 const HOST = 'nb.example.ts.net';
 const cleanups: (() => unknown)[] = [];
@@ -74,6 +79,7 @@ async function setup() {
     host: { client, identity },
     brain,
     jobs: () => jobs,
+    longHeldLeases: () => [],
     scope,
     clock,
     onError: () => {},
@@ -326,14 +332,23 @@ it('keeps the desktop-only behaviour without a gateway', async () => {
     resumeFactory: vi.fn(async () => err({ type: 'forbidden' as const, message: 'no' })),
     resumeConfirmedFactory: vi.fn(async () => ok<void>()),
   };
+  const clock = new ManualClock(1_000_000_000);
+  let leases = [{ id: '0:1', pid: 7, folder: 'fix-login' }];
   const service = createMissionControlHost({
     host: undefined,
     brain,
     jobs: () => [],
+    longHeldLeases: () => leases,
     scope,
+    clock,
     onError: () => {},
   });
   expect(peek(service.state)).toBeNull();
+  // The gate slots are this Mac's own.
+  await vi.waitFor(() => expect(peek(service.leases)).toEqual(leases));
+  leases = [];
+  await clock.advanceBy(LEASE_POLL_MS);
+  await vi.waitFor(() => expect(peek(service.leases)).toEqual([]));
   expect(await service.pause({ reason: 'x' })).toMatchObject({ success: true });
   expect(await service.resume({})).toMatchObject({ error: { type: 'presence' } });
   expect(brain.resumeConfirmedFactory).not.toHaveBeenCalled();

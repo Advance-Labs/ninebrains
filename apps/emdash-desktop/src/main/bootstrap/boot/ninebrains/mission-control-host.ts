@@ -22,12 +22,13 @@ import {
   PresenceRefusedError,
   type FactoryApi,
 } from '@core/features/machines/node/factory-identity/client';
-import type { HostError, HostState } from '@core/features/mission-control/api/contract';
+import type { GateLease, HostError, HostState } from '@core/features/mission-control/api/contract';
 import type { MissionControlWireService } from '@core/features/mission-control/node/wire-controller';
 import type { FactoryHost } from './create-factory-host';
 import { perConnection } from './escalation-publisher';
 
 export const HOST_POLL_MS = 15_000;
+export const LEASE_POLL_MS = 60_000;
 const DAY = 24 * 3_600_000;
 /** A held call would otherwise leave Pause waiting for the whole reconnect. */
 const CALL = { timeoutMs: 10_000 };
@@ -91,12 +92,24 @@ export function createMissionControlHost(deps: {
   host: Pick<FactoryHost, 'client' | 'identity'> | undefined;
   brain: Pick<BrainService, 'pauseFactory' | 'resumeFactory' | 'resumeConfirmedFactory'>;
   jobs(): readonly BrainJobView[];
+  /** This Mac's gate slots (H-06) held for more than 30 minutes. */
+  longHeldLeases(): GateLease[];
   scope: Scope;
   clock?: Clock;
   onError(error: unknown): void;
 }): MissionControlWireService {
-  const { host, brain, jobs, scope, clock = systemClock } = deps;
+  const { host, brain, jobs, longHeldLeases, scope, clock = systemClock } = deps;
   const state = cell<HostState | null>(null);
+  const leases = cell<GateLease[]>([]);
+  const leasePoller = startPoller({
+    task: async () => {
+      leases.set(longHeldLeases());
+    },
+    everyMs: LEASE_POLL_MS,
+    clock,
+    onError: deps.onError,
+  });
+  scope.add(() => leasePoller.dispose());
   /** The list as the host sends it, closed requests included. */
   let listed: Escalation[] = [];
   let wake = () => {};
@@ -173,6 +186,7 @@ export function createMissionControlHost(deps: {
 
   return {
     state,
+    leases,
 
     async answer({ id, choiceId, bindingHash, revision }) {
       if (!host) return err(NO_HOST);

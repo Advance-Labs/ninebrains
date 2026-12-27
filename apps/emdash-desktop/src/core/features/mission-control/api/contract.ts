@@ -51,6 +51,15 @@ export const hostStatsSchema = z.object({
 });
 export type HostStats = z.infer<typeof hostStatsSchema>;
 
+/** A heavy command on this Mac that has held a gate slot (H-06) for more than 30 minutes. */
+export const gateLeaseSchema = z.object({
+  id: z.string(),
+  pid: z.number().int(),
+  /** The folder it runs in, by name. */
+  folder: z.string().nullable(),
+});
+export type GateLease = z.infer<typeof gateLeaseSchema>;
+
 const none = z.object({});
 const error = hostErrorSchema;
 
@@ -59,6 +68,11 @@ export const missionControlContract = defineContract({
   host: liveModel({
     key: z.void().optional(),
     states: { state: liveState({ data: hostStateSchema.nullable() }) },
+  }),
+  /** This Mac's own, so also there without a gateway. */
+  gateLeases: liveModel({
+    key: z.void().optional(),
+    states: { leases: liveState({ data: z.array(gateLeaseSchema) }) },
   }),
   /** `bindingHash` and `revision` are of what was on screen; the host refuses anything newer. */
   answer: fallible({

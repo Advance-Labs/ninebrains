@@ -25,6 +25,7 @@ import { createConversationDeletionSweepKind } from '@core/features/conversation
 import { ConversationBackfillService } from '@core/features/conversations/node/sync/conversation-backfill';
 import { ConversationSyncService } from '@core/features/conversations/node/sync/conversation-sync-service';
 import { TuiConversationProvider } from '@core/features/conversations/node/tui-conversation-provider';
+import { longHeldLeases } from '@core/features/gates/node/capabilities/command-slots';
 import {
   createGitCredentialsService,
   type GitCredentialsService,
@@ -1004,6 +1005,7 @@ export async function bootServices(
         host: factoryHost,
         brain: ninebrains.brain,
         jobs: () => peek(ninebrains.brain.views.allJobs),
+        longHeldLeases,
         scope: appScope,
         onError: (error) => log.warn('factory host not reachable', { error: String(error) }),
       })

@@ -12,7 +12,7 @@ import { getTaskManagerStore } from '@core/features/tasks/api/browser/task-state
 import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import { useRemoteModelState } from '@core/primitives/wire/browser/use-remote-model-state';
 import { getMissionControlClient } from '../api/browser/client';
-import { missionControlContract, type HostState } from '../api/contract';
+import { missionControlContract, type GateLease, type HostState } from '../api/contract';
 import {
   buildMissionRows,
   digestLines,
@@ -27,6 +27,7 @@ let jobsRemote: Promise<RemoteModel<typeof brainContract.allJobs>> | undefined;
 let boardRemote: Promise<RemoteModel<typeof lanesContract.board>> | undefined;
 let signalsRemote: Promise<RemoteModel<typeof escalationsContract.localSignals>> | undefined;
 let hostRemote: Promise<RemoteModel<typeof missionControlContract.host>> | undefined;
+let leasesRemote: Promise<RemoteModel<typeof missionControlContract.gateLeases>> | undefined;
 const memory: RowMemory = new Map();
 
 const getJobsRemote = () =>
@@ -49,12 +50,26 @@ const getHostRemote = () =>
     remote(missionControlContract.host, client.host, { lingerMs: 15_000 })
   ));
 
+const getLeasesRemote = () =>
+  (leasesRemote ??= getMissionControlClient().then((client) =>
+    remote(missionControlContract.gateLeases, client.gateLeases, { lingerMs: 15_000 })
+  ));
+
 /** Null without a gateway, and always with the factory off. */
 export const useHostState = (): HostState | null =>
   useRemoteModelState(missionControlContract.host, getHostRemote, undefined, 'state', {
     enabled: FACTORY_ENABLED,
     initialValue: null,
   }).value ?? null;
+
+const NO_LEASES: GateLease[] = [];
+
+/** The gate slots on this Mac held for more than 30 minutes. */
+export const useGateLeases = (): GateLease[] =>
+  useRemoteModelState(missionControlContract.gateLeases, getLeasesRemote, undefined, 'leases', {
+    enabled: FACTORY_ENABLED,
+    initialValue: NO_LEASES,
+  }).value ?? NO_LEASES;
 
 const NO_JOBS: BrainJobView[] = [];
 const NO_BOARD: LaneBoard = { tabs: [] };

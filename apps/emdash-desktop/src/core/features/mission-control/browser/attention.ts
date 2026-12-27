@@ -1,6 +1,6 @@
-/** What the factory host needs from Lucas, for the one banner (V-05, R3-26). Pure. */
+/** What the factory host and this Mac's gate need from Lucas, for the one banner (V-05). Pure. */
 import type { Escalation } from '@emdash/core/runtimes/factory/api';
-import type { HostState } from '../api/contract';
+import type { GateLease, HostState } from '../api/contract';
 
 export type AttentionItem = {
   id: string;
@@ -21,6 +21,14 @@ const SOURCE_ERROR = {
 } as const;
 const VERSIONS_LOCK_OLD_DAYS = 60;
 const RUN_DOCTOR = 'Run doctor on the host for details.';
+
+/** One line per gate slot held for more than 30 minutes (R5-26): it keeps other checks waiting. */
+export const leaseItems = (leases: readonly GateLease[]): AttentionItem[] =>
+  leases.map(({ id, pid, folder }) => ({
+    id: `gate_lease:${id}`,
+    title: 'A heavy command has held a gate slot for over 30 minutes',
+    detail: `Process ${pid}${folder ? ` in ${folder}` : ''}. Other checks may be waiting for it. It is stopped after 90 minutes.`,
+  }));
 
 export function attentionItems(
   host: HostState | null | undefined,
