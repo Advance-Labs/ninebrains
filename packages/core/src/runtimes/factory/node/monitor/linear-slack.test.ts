@@ -400,6 +400,25 @@ describe('Linear source', () => {
     expect(kinds()).toEqual(['issue_opened', 'assigned', 'issue_updated', 'assigned']);
   });
 
+  it('reports an assignment with no history entry once, after the issue was reported', async () => {
+    const at = START + MINUTE;
+    const issue: FakeIssue = { identifier: 'ADV-3', createdAt: at, updatedAt: at };
+    const server = await serve(linearApi({ issues: [issue], comments: [] }));
+    const run = await start({ url: server.url, clock: new ManualClock(START), config: linear });
+    const assigned = () => run.events.filter((e) => e.kind === 'assigned');
+    await run.advance(2 * MINUTE);
+    expect(run.events.map((e) => e.kind)).toEqual(['issue_opened']);
+
+    Object.assign(issue, { assignee: 'Lucas', updatedAt: at + 0.5 * MINUTE });
+    await run.advance(2 * MINUTE);
+    expect(assigned()).toMatchObject([{ id: `linear:ADV-3:assigned:${iso(at)}` }]);
+
+    issue.updatedAt += MINUTE;
+    await run.advance(2 * MINUTE);
+    await run.advance(2 * MINUTE);
+    expect(assigned()).toHaveLength(1);
+  });
+
   // Linear can group nearby changes into one history entry, which keeps its first `createdAt`.
   it.each([
     ['whose id was already reported', { age: 90 * MINUTE, later: 0.5 * MINUTE, other: false }],
