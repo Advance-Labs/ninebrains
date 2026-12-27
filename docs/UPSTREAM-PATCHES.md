@@ -2203,3 +2203,8 @@ another. Files inherited from Emdash that changed:
 - `packages/core/src/runtimes/acp/api/models/permissions.ts`: comments.
 - `permission-broker.test.ts`, `cell.test.ts` and Claude's `acp-transform.test.ts`: the cases. Two
   Claude cases that expected an unchanged event now expect the added `toolName`.
+
+## 156. Software factory E-06: host heartbeat, dead-man, Pause, alarms (`sf/e-06`)
+
+No Emdash file changed. Everything is in the factory runtime
+(`packages/core/src/runtimes/factory/`) and `apps/workspace-server/src/factory/`, both fork-only.

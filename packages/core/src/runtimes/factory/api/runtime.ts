@@ -2,11 +2,13 @@
  * Composes the factory from one service per owner folder and keeps the live models current. The
  * node composition root and the in-memory runtime both build on this.
  */
+import { err } from '@emdash/shared';
 import { systemClock, type Clock, type TimerHandle } from '@emdash/shared/scheduling';
 import type { LeasedLiveModelProvider } from '@emdash/wire/rpc';
 import { cell, expose } from '@emdash/wire/state';
 import { factoryContract } from './contract';
 import type { DigestItem } from './events';
+import type { MonitorStatus } from './monitor';
 import type { AuditLog, PushSender, SecretStore, TriageModel, GitHubAppTokenMinter } from './ports';
 import type {
   DeliveryService,
@@ -37,7 +39,16 @@ export interface FactoryParts {
   ) => EscalationService;
   devices: (deps: ServiceDeps & { verifier: Verifier }) => DeviceService;
   fleet: (deps: ServiceDeps & { escalations: EscalationService }) => FleetService;
-  heartbeat: (deps: ServiceDeps) => HeartbeatService;
+  heartbeat: (
+    deps: ServiceDeps & {
+      escalations: EscalationService;
+      fleet: FleetService;
+      devices: DeviceService;
+      secrets: SecretStore;
+      /** The monitor is composed later: only call this after composition. */
+      monitorStatus: () => MonitorStatus;
+    }
+  ) => HeartbeatService;
   delivery: (
     deps: ServiceDeps & {
       escalations: EscalationService;
@@ -75,8 +86,17 @@ export function composeFactoryRuntime(
   const escalations = parts.escalations({ ...base, onDigest: (item) => fleet.addDigest(item) });
   const fleet = parts.fleet({ ...base, escalations });
   const devices = parts.devices({ ...base, verifier });
-  const heartbeat = parts.heartbeat(base);
-  const delivery = parts.delivery({ ...base, escalations, fleet, devices, push });
+  const heartbeat: HeartbeatService = parts.heartbeat({
+    ...base,
+    escalations,
+    fleet,
+    devices,
+    secrets,
+    monitorStatus: () => monitor.status(),
+  });
+  const guardedPush = guardPush(push, heartbeat);
+  const guardedMinter = guardMinter(tokenMinter, heartbeat);
+  const delivery = parts.delivery({ ...base, escalations, fleet, devices, push: guardedPush });
   const sources = parts.monitor({ ...base, heartbeat });
   // Delivery sends the pushes, so it reports them.
   const monitor: MonitorService = {
@@ -84,7 +104,13 @@ export function composeFactoryRuntime(
     status: () => ({ ...sources.status(), push: delivery.stats() }),
   };
   const proposals = parts.proposals(base);
-  const drafts = parts.drafts({ ...base, escalations, secrets, tokenMinter, triage });
+  const drafts = parts.drafts({
+    ...base,
+    escalations,
+    secrets,
+    tokenMinter: guardedMinter,
+    triage,
+  });
 
   const disposables: Array<() => unknown> = [];
   const model = <Def extends LiveModel, T>(def: Def, read: () => T) => {
@@ -156,9 +182,9 @@ export function composeFactoryRuntime(
   return {
     clock,
     audit,
-    push,
+    push: guardedPush,
     secrets,
-    tokenMinter,
+    tokenMinter: guardedMinter,
     triage,
     verifier,
     escalations,
@@ -179,6 +205,40 @@ export function composeFactoryRuntime(
       }
       for (const store of [fleet, devices, escalations]) await store.dispose?.();
       for (const dispose of disposables) await dispose();
+    },
+  };
+}
+
+/** Pause stops every push, a refused VAPID key is a host alarm, and a delivered test is owed an ack. */
+function guardPush(push: PushSender, heartbeat: HeartbeatService): PushSender {
+  return {
+    applicationServerKey: () => push.applicationServerKey(),
+    async send(sub, payload, options) {
+      // `network` leaves the item waiting, so it goes out after Resume.
+      // The ack can arrive before the send resolves, so the time is taken first.
+      const { paused, hostTime } = heartbeat.current();
+      if (paused) return err('network' as const);
+      const result = await push.send(sub, payload, options);
+      if (result.success || result.error === 'rejected') {
+        heartbeat.noteCredential('vapid-private.jwk', !result.success);
+      }
+      if (result.success && payload.kind === 'test') heartbeat.noteTestPush(sub, hostTime);
+      return result;
+    },
+  };
+}
+
+function guardMinter(
+  minter: GitHubAppTokenMinter,
+  heartbeat: HeartbeatService
+): GitHubAppTokenMinter {
+  return {
+    async mint(repo, permissions) {
+      const result = await minter.mint(repo, permissions);
+      if (result.success || result.error === 'auth') {
+        heartbeat.noteCredential('github-sentinel-app.pem', !result.success);
+      }
+      return result;
     },
   };
 }
