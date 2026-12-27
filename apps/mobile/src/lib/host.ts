@@ -73,8 +73,10 @@ export async function hello(openHost: OpenHost, input: AuthHello) {
   const result = await Promise.race([wire.auth.hello(input).catch(() => null), dropped]);
   if (result?.success) {
     // Hashed now, so a tap reaches Face ID with nothing awaited in between.
-    const uvChallenge = await sha256(canonicalJson({ op: 'uv', connNonce: challenge.connNonce }));
-    return { refused: false as const, wire, transport, uvChallenge };
+    const { connNonce } = challenge;
+    const uvChallenge = await sha256(canonicalJson({ op: 'uv', connNonce }));
+    const pauseChallenge = await sha256(canonicalJson({ op: 'factory.pause', connNonce }));
+    return { refused: false as const, wire, transport, uvChallenge, pauseChallenge };
   }
   transport.close?.();
   return { refused: true as const };

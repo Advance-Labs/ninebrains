@@ -2279,3 +2279,8 @@ Everything else is fork code in `apps/mobile/`. Files inherited from Emdash that
 - `pnpm-lock.yaml`: `react-markdown@10.1.0` (MIT, no install script) for `@emdash/mobile`. The
   version was already locked for `packages/ui`. `@emdash/ui`'s own `Markdown` cannot be used on the
   phone: it renders links and images and brings mermaid, shiki and katex.
+
+## 162. Software factory M-03: phone fleet, digest, status and Pause (`sf/m-03`)
+
+No file inherited from Emdash changed. The screens are in `apps/mobile/`, which is new fork code
+(§148), and need no new dependency.

@@ -1,9 +1,9 @@
 import { Button, Field, Heading, Input, Spinner, Text } from '@emdash/ui/react/primitives';
 import { useEffect, useState } from 'react';
+import { Home } from './fleet/home';
 import { hello, type OpenHost, type PhoneSession, type PhoneWire } from './lib/host';
 import { ensurePush } from './lib/push';
 import { loadDevice, saveDevice, type StoredDevice } from './lib/store';
-import { Home } from './needs-you/home';
 import type { Answered } from './needs-you/needs-you';
 import { createRegistration, parsePairingCode } from './pairing/pairing';
 
@@ -12,6 +12,8 @@ export interface AppDeps {
   code: string | null;
   openHost: OpenHost;
   pollMs?: number;
+  /** How long a connected host may say nothing before it counts as offline. */
+  silentMs?: number;
 }
 
 const UNREACHABLE = "Can't reach nb-host: is Tailscale on?";
@@ -334,7 +336,9 @@ function Paired({
         </>
       )}
       {link === 'connecting' && <Spinner />}
-      {session && <Home session={session} device={device} answered={answered} />}
+      {session && (
+        <Home session={session} device={device} answered={answered} silentMs={deps.silentMs} />
+      )}
       {pushFailed && (
         <p role="alert">
           <Text>Could not turn on notifications.</Text>
