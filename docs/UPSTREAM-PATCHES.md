@@ -2327,3 +2327,18 @@ and the slice are fork code. One file inherited from Emdash changed, under `apps
 | File | Change | Why |
 |---|---|---|
 | `src/main/bootstrap/boot/phases/services.ts` | Passes `longHeldLeases` to the Mission Control service (section 161) | The gates slice owns the lease files |
+
+## 166. Software factory J-05: host Pause and proposals on the desktop (`sf/j-05`)
+
+Everything else is fork code: `src/core/features/intake/node/{host-pause,host-proposals}.ts`, the Brain
+slice's Resume and `src/main/bootstrap/boot/ninebrains/`. Files inherited from Emdash that changed, all
+under `apps/emdash-desktop/`:
+
+- `src/main/bootstrap/boot/phases/services.ts`: creates the factory client before intake and gives it to
+  `createIntake`, only with `FACTORY_ENABLED` and a stored gateway URL.
+
+`ninebrains/create-factory-host.ts` is the part of `sf/e-03`'s file of that name that J-05 needs, so on
+conflict keep E-03's, and in `services.ts` call it before `createIntake` with
+`factoryClient: factoryHost?.client`. `onConnected` in the factory client and `factory-host-fixture.ts`
+are byte-identical to E-03's. `sf/v-02` makes the client in `create-factory-host-service.ts` and can
+replace it while the app runs: there must be one client, and intake must follow the one that is current.

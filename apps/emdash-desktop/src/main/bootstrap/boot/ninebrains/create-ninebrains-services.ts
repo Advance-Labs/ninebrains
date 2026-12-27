@@ -138,7 +138,7 @@ export type NinebrainsServices = {
    * Starts following PRs and base CI, and lets factory jobs run once `intake` has read their issues.
    * Called last: the first poll already needs the project's GitHub account.
    */
-  startFactory(intake: FactoryInputs['intake']): void;
+  startFactory(intake: FactoryInputs['intake'], hostPause?: FactoryInputs['hostPause']): void;
   resolveLaneLaunch(
     conversationId: string,
     upstream: NinebrainsLaunchInput
@@ -356,6 +356,7 @@ export async function createNinebrainsServices(
           // `baseCi` is bound below, once the landing sync exists.
         }),
         confirmPresence: (reason: string) => confirmPresence(reason),
+        resumeWithHost: readiness.resumeWithHost,
         onResume: readiness.onResume,
         priceOf: (profileId: string) => factoryProfiles.get(profileId)?.price,
       }
@@ -620,9 +621,9 @@ export async function createNinebrainsServices(
     routing,
     landing,
     factoryGate: factory?.gate,
-    startFactory(intake) {
+    startFactory(intake, hostPause) {
       if (!landingSync) return;
-      readiness.bind({ intake, landing: landingSync });
+      readiness.bind({ intake, landing: landingSync, hostPause });
       deps.scope.add(landingSync.start());
     },
     resolveLaneLaunch: (conversationId, upstream) =>

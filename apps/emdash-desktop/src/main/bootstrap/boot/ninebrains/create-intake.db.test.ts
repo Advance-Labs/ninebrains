@@ -39,14 +39,14 @@ it('does not sync while the stored factory Pause is on, also right after a resta
         brain: new Brain({ store: new InMemoryBrainStore() }),
         dispatcher: { state: { paused: false, stopLatched: false } },
       } as unknown as Parameters<typeof createIntake>[0]['ninebrains']['brain'],
-      factoryGate: { load: async () => stored },
+      factoryGate: { load: async () => stored, pause: vi.fn() },
       startFactory,
     },
     github: { listAccounts: async () => [], getToken: vi.fn() },
     resolveProjectRepositoryUrls,
   });
 
-  expect(startFactory).toHaveBeenCalledWith(intake);
+  expect(startFactory).toHaveBeenCalledWith(intake, undefined);
   await intake.sync();
   expect(resolveProjectRepositoryUrls).not.toHaveBeenCalled();
 

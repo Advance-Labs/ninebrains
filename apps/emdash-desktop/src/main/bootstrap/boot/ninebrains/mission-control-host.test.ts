@@ -5,14 +5,17 @@ import {
   type EscalationInput,
   type HostCaps,
 } from '@emdash/core/runtimes/factory/api';
-import { err, ok } from '@emdash/shared';
+import { err, ok, type Result } from '@emdash/shared';
 import { createScope } from '@emdash/shared/concurrency';
 import { ManualClock } from '@emdash/shared/testing';
 import { WireError, type WebSocketLike } from '@emdash/wire/rpc';
 import { peek } from '@emdash/wire/state';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { BrainJobView } from '@core/features/brain/api';
-import { createFactoryClient } from '@core/features/machines/node/factory-identity/client';
+import type { BrainError, BrainJobView } from '@core/features/brain/api';
+import {
+  createFactoryClient,
+  PresenceRefusedError,
+} from '@core/features/machines/node/factory-identity/client';
 import { createFactoryIdentity } from '@core/features/machines/node/factory-identity/identity';
 import { acceptSocket, memorySink, socketPair } from './factory-host-fixture';
 import {
@@ -70,8 +73,16 @@ async function setup() {
   });
   const brain = {
     pauseFactory: vi.fn(async (_reason: string) => ok<void>()),
-    resumeFactory: vi.fn(async () => err({ type: 'forbidden' as const, message: 'no' })),
-    resumeConfirmedFactory: vi.fn(async () => ok<void>()),
+    // As `BrainService` does it with J-05's `resumeWithHost`.
+    resumeFactory: vi.fn(async (): Promise<Result<void, BrainError>> => {
+      try {
+        const told = await client.withPresence('resume', (api) => api.factory.resume());
+        return told.success ? ok<void>() : err({ type: 'unavailable', message: 'no answer' });
+      } catch (error) {
+        const type = error instanceof PresenceRefusedError ? 'forbidden' : 'unavailable';
+        return err({ type, message: 'no' });
+      }
+    }),
   };
   const jobs: BrainJobView[] = [];
   const scope = createScope({ label: 'test' });
@@ -234,19 +245,20 @@ it('says the versions differ when the host was unreachable first', async () => {
   });
 });
 
-it('resumes both sides with one question, and neither without it', async () => {
+it('resumes with one question, and says why when it did not', async () => {
   const { service, runtime, brain, confirmPresence } = await setup();
   await service.pause({ reason: 'lunch' });
   confirmPresence.mockResolvedValueOnce(false);
   expect(await service.resume({})).toMatchObject({ error: { type: 'presence' } });
-  expect(brain.resumeConfirmedFactory).not.toHaveBeenCalled();
   expect(runtime.heartbeat.current().paused).toBe(true);
 
   confirmPresence.mockClear();
   expect(await service.resume({})).toMatchObject({ success: true });
   expect(confirmPresence).toHaveBeenCalledOnce();
-  expect(brain.resumeConfirmedFactory).toHaveBeenCalledOnce();
   expect(runtime.heartbeat.current().paused).toBe(false);
+
+  brain.resumeFactory.mockResolvedValueOnce(err({ type: 'unavailable', message: 'no answer' }));
+  expect(await service.resume({})).toMatchObject({ error: { type: 'unreachable' } });
 });
 
 it('reads and saves the host settings, each save behind presence', async () => {
@@ -330,7 +342,6 @@ it('keeps the desktop-only behaviour without a gateway', async () => {
   const brain = {
     pauseFactory: vi.fn(async () => ok<void>()),
     resumeFactory: vi.fn(async () => err({ type: 'forbidden' as const, message: 'no' })),
-    resumeConfirmedFactory: vi.fn(async () => ok<void>()),
   };
   const clock = new ManualClock(1_000_000_000);
   let leases = [{ id: '0:1', pid: 7, folder: 'fix-login' }];
@@ -351,6 +362,5 @@ it('keeps the desktop-only behaviour without a gateway', async () => {
   await vi.waitFor(() => expect(peek(service.leases)).toEqual([]));
   expect(await service.pause({ reason: 'x' })).toMatchObject({ success: true });
   expect(await service.resume({})).toMatchObject({ error: { type: 'presence' } });
-  expect(brain.resumeConfirmedFactory).not.toHaveBeenCalled();
   expect(await service.settings({})).toMatchObject({ error: { type: 'unavailable' } });
 });

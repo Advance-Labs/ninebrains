@@ -90,7 +90,7 @@ export function medianAnswerMs(escalations: readonly Escalation[]): number | nul
 export function createMissionControlHost(deps: {
   /** Undefined without a gateway address. */
   host: Pick<FactoryHost, 'client' | 'identity'> | undefined;
-  brain: Pick<BrainService, 'pauseFactory' | 'resumeFactory' | 'resumeConfirmedFactory'>;
+  brain: Pick<BrainService, 'pauseFactory' | 'resumeFactory'>;
   jobs(): readonly BrainJobView[];
   /** This Mac's gate slots (H-06) held for more than 30 minutes. */
   longHeldLeases(): GateLease[];
@@ -228,32 +228,14 @@ export function createMissionControlHost(deps: {
       });
     },
 
+    /** The Brain's Resume asks once and also tells the host (J-05). */
     async resume() {
-      if (!host) {
-        const local = await brain.resumeFactory();
-        if (local.success) return ok<void>();
-        const type = local.error.type === 'forbidden' ? 'presence' : 'refused';
-        return err({ type, message: local.error.message });
-      }
-      try {
-        return await host.client.withPresence('resume the factory', async (api) => {
-          const local = await brain.resumeConfirmedFactory();
-          if (!local.success) {
-            return err<HostError>({ type: 'refused', message: local.error.message });
-          }
-          const remotely = await attempt(() => api.factory.resume(undefined, CALL));
-          wake();
-          if (remotely.success) return ok<void>();
-          return err<HostError>({
-            ...remotely.error,
-            message:
-              'New jobs run again on this Mac, but the host did not confirm that it resumed.',
-          });
-        });
-      } catch (error) {
-        if (!(error instanceof PresenceRefusedError)) throw error;
-        return err({ type: 'presence', message: 'Resume was not confirmed.' });
-      }
+      const resumed = await brain.resumeFactory();
+      wake();
+      if (resumed.success) return ok<void>();
+      const { type, message } = resumed.error;
+      if (type === 'forbidden') return err({ type: 'presence', message });
+      return err({ type: host && type === 'unavailable' ? 'unreachable' : 'refused', message });
     },
 
     async stats() {

@@ -117,6 +117,14 @@ export interface BrainServiceDeps {
     gate: FactoryBudgetGate;
     /** H-10's presence helper. Resume runs only after it resolves true (R5-4). */
     confirmPresence(reason: string): Promise<boolean>;
+    /**
+     * J-05: Resume with a factory host, which asks for presence itself and runs `resumeHere` once
+     * confirmed. Undefined without a host.
+     */
+    resumeWithHost?(
+      reason: string,
+      resumeHere: () => Promise<void>
+    ): Promise<'refused' | 'resumed' | 'host_unanswered'> | undefined;
     /** Runs once a Resume is stored: a new intake pass, which `gate` waits for. */
     onResume?(): Promise<void>;
     /** The model profile's own price (SEC-43). */
@@ -460,27 +468,33 @@ export class BrainService {
   async resumeFactory(): Promise<Result<void, BrainError>> {
     const { factory } = this.deps;
     if (!factory) return err({ type: 'unavailable', message: 'The factory is off.' });
-    if (!(await factory.confirmPresence('resume factory dispatch'))) {
-      return err({ type: 'forbidden', message: 'Resume was not confirmed.' });
-    }
-    return this.resumeConfirmedFactory();
-  }
-
-  /** Main only, after its own presence check: one question also resumes the host (V-05). */
-  async resumeConfirmedFactory(): Promise<Result<void, BrainError>> {
-    const { factory } = this.deps;
-    if (!factory) return err({ type: 'unavailable', message: 'The factory is off.' });
-    try {
+    const reason = 'resume factory dispatch';
+    const resumeHere = async () => {
       await factory.gate.resume();
+      // Not awaited: Resume answers now, and the gate holds factory jobs until the pass is over.
+      void factory
+        .onResume?.()
+        .catch((error: unknown) => this.deps.onError('brain: intake after Resume failed', error));
+      this.dispatcher.schedule();
+    };
+    try {
+      const withHost = await factory.resumeWithHost?.(reason, resumeHere);
+      if (withHost === 'host_unanswered') {
+        return err({
+          type: 'unavailable',
+          message:
+            'Resumed here, but the factory host did not answer. If it is still paused, it pauses this desktop again.',
+        });
+      }
+      if (withHost === 'resumed') return ok(undefined);
+      if (withHost === 'refused' || !(await factory.confirmPresence(reason))) {
+        return err({ type: 'forbidden', message: 'Resume was not confirmed.' });
+      }
+      await resumeHere();
     } catch (error) {
       this.deps.onError('brain: factory resume failed', error);
       return err({ type: 'internal', message: 'The Brain could not do that.' });
     }
-    // Not awaited: Resume answers now, and the gate holds factory jobs until the pass is over.
-    void factory
-      .onResume?.()
-      .catch((error: unknown) => this.deps.onError('brain: intake after Resume failed', error));
-    this.dispatcher.schedule();
     return ok(undefined);
   }
 

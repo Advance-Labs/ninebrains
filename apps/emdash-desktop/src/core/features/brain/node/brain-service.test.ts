@@ -217,6 +217,44 @@ describe('BrainService', () => {
     expect(pausedAtSync).toEqual([false]);
   });
 
+  it('leaves the question and the host to resumeWithHost, and says when the host is silent', async () => {
+    const brain = new Brain({ store: new InMemoryBrainStore() });
+    let state = DEFAULT_FACTORY_STATE;
+    const gate = new FactoryBudgetGate({
+      brain,
+      budgets: async () => factoryBudgetsSchema.parse({}),
+      state: { get: async () => state, set: async (next) => void (state = next) },
+      freeDiskGb: async () => 100,
+    });
+    let answer: 'refused' | 'resumed' | 'host_unanswered' = 'refused';
+    const confirmPresence = vi.fn(async () => true);
+    const onResume = vi.fn(async () => {});
+    const { service } = await setup({
+      brain,
+      factory: {
+        gate,
+        confirmPresence,
+        onResume,
+        resumeWithHost: async (_reason, resumeHere) => {
+          if (answer !== 'refused') await resumeHere();
+          return answer;
+        },
+      },
+    });
+    await gate.pause('host', 'phone');
+    expect(await service.resumeFactory()).toMatchObject({ error: { type: 'forbidden' } });
+    expect(state.pause.paused).toBe(true);
+    expect(onResume).not.toHaveBeenCalled();
+
+    answer = 'host_unanswered';
+    expect(await service.resumeFactory()).toMatchObject({ error: { type: 'unavailable' } });
+    expect(state.pause.paused).toBe(false);
+    answer = 'resumed';
+    expect(await service.resumeFactory()).toMatchObject({ success: true });
+    expect(onResume).toHaveBeenCalledTimes(2);
+    expect(confirmPresence).not.toHaveBeenCalled();
+  });
+
   it('pauses the factory without presence, across a restart, holding only factory jobs', async () => {
     const brain = new Brain({ store: new InMemoryBrainStore() });
     let state = DEFAULT_FACTORY_STATE;
