@@ -167,14 +167,15 @@ it('publishes the rows Mission Control shows, with what the host needs to derive
 it('does nothing without a gateway', async () => {
   const scope = createScope({ label: 'test' });
   const runtimes = { client: vi.fn() };
-  const host = await createFactoryHost({ db, scope, runtimes, localSignals } as never);
-  expect(host).toBeUndefined();
+  const service = await createFactoryHost({ db, scope, runtimes, localSignals } as never);
+  expect(service.current()).toBeUndefined();
   expect(runtimes.client).not.toHaveBeenCalled();
   await scope.dispose();
 });
 
 it('publishes the fleet with the idle time and the stored Pause, and again on a change', async () => {
   await factoryHostSettingsStore(db).setOrThrow('settings', {
+    machineId: 'm1',
     gatewayUrl: 'https://nb.example.ts.net',
   });
   await addSession('c1', 'working');
@@ -193,7 +194,7 @@ it('publishes the fleet with the idle time and the stored Pause, and again on a 
   const pause = { paused: true, reason: 'lunch', at: 1, source: 'user' as const };
   const scope = createScope({ label: 'test' });
   const signals = { ...localSignals, tasks: cell<LocalSignals>({}) };
-  const host = await createFactoryHost({
+  const service = await createFactoryHost({
     db,
     scope,
     localSignals: signals,
@@ -206,7 +207,7 @@ it('publishes the fleet with the idle time and the stored Pause, and again on a 
     budgets: async () => ({ notifyAttendedAwaitingInput: true }),
     onSettingsChanged: () => () => {},
   } as never);
-  expect(host?.client).toBe(client);
+  expect(service.current()?.client.host).toBe(client.host);
   await vi.waitFor(() => expect(publish).toHaveBeenCalled());
   expect(publish.mock.calls[0]![0]).toMatchObject({
     rows: [{ id: 'task-c1', group: 'working' }],

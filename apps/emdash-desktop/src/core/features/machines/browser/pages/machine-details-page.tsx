@@ -429,7 +429,14 @@ export const MachineDetailsPage = observer(function MachineDetailsPage({
             </SettingsCard>
           ))}
 
-        {section === 'devices' && <DevicesPanel />}
+        {/* Ninebrains: V-02. */}
+        {section === 'devices' && (
+          <DevicesPanel
+            machineId={machine.id}
+            machineName={(id) => machinesStore.connections.find((c) => c.id === id)?.name}
+            hostVersion={workspaceServer.state?.version}
+          />
+        )}
 
         {section === 'skills' &&
           (serverUsable ? (

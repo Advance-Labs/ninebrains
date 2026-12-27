@@ -1,19 +1,16 @@
 /**
- * Desktop wiring for the factory host: the one gateway client (N-04), the escalation bridge and the
- * fleet publisher (E-03). `FACTORY_ENABLED` only, and nothing runs until a gateway is set.
+ * Desktop wiring for the factory host: Machines → Devices, which holds the one gateway client (V-02,
+ * N-04), and on each client the escalation bridge and the fleet publisher (E-03). `FACTORY_ENABLED`
+ * only, and nothing runs until a gateway is set.
  */
 import { LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
 import type { RuntimeBroker } from '@emdash/core/services/runtime-broker/api';
-import type { Scope } from '@emdash/shared/concurrency';
+import { createScope, type Scope } from '@emdash/shared/concurrency';
 import { systemClock } from '@emdash/shared/scheduling';
 import { observe, peek } from '@emdash/wire/state';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { powerMonitor } from 'electron';
-import {
-  factoryHostSettingsSchema,
-  type FactoryBudgets,
-  type FactoryHostSettings,
-} from '@core/features/brain/api/factory-budgets';
+import type { FactoryBudgets } from '@core/features/brain/api/factory-budgets';
 import {
   EscalationBridge,
   type EscalationSession,
@@ -23,15 +20,15 @@ import type { LocalSignalsService } from '@core/features/escalations/node/local-
 import { startPoller } from '@core/features/escalations/node/poller';
 import { createVerdictRecords } from '@core/features/escalations/node/verdict-records';
 import { factoryTaskId } from '@core/features/lanes/api/factory-task';
+import { createFactoryClient } from '@core/features/machines/node/factory-identity/client';
 import {
-  createFactoryClient,
-  type FactoryClient,
-} from '@core/features/machines/node/factory-identity/client';
+  createFactoryHostService,
+  type FactoryHost,
+  type FactoryHostService,
+} from '@core/features/machines/node/factory-identity/host-service';
 import {
   createFactoryIdentity,
   createPinnedPhones,
-  type FactoryIdentity,
-  type PinnedPhones,
 } from '@core/features/machines/node/factory-identity/identity';
 import type { MissionTask, RowMemory } from '@core/features/mission-control/browser/rows';
 import type { AgentStatus } from '@core/primitives/agents/api';
@@ -158,44 +155,69 @@ export async function loadMissionTasks({ db, localSignals }: LocalSources): Prom
   return [...byId.values()];
 }
 
-/** Read at start. No renderer path writes it; the Machines field (V-02) goes through main. */
+/** No renderer path writes it; the Machines field (V-02) goes through main. */
 export const factoryHostSettingsStore = (db: AppDb) =>
-  new AppDbKeyValueStore<{ settings: FactoryHostSettings }>(db, 'factory-host', log);
+  new AppDbKeyValueStore<{ settings: unknown }>(db, 'factory-host', log);
 
-export type FactoryHost = {
-  /** The desktop's one factory client. Nobody makes a second. */
-  client: FactoryClient;
-  identity: FactoryIdentity;
-  pinnedPhones: PinnedPhones;
+type BridgeDeps = LocalSources & {
+  runtimes: Pick<RuntimeBroker, 'client'>;
+  ninebrains: Pick<NinebrainsServices, 'brain' | 'lanes' | 'factoryGate'>;
+  budgets(): Promise<FactoryBudgets>;
+  onSettingsChanged(listener: () => void): () => void;
 };
 
-/** Resolves to `undefined` without a gateway: the desktop then works alone. */
-export async function createFactoryHost(
-  deps: LocalSources & {
-    scope: Scope;
-    runtimes: Pick<RuntimeBroker, 'client'>;
-    ninebrains: Pick<NinebrainsServices, 'brain' | 'lanes' | 'factoryGate'>;
-    budgets(): Promise<FactoryBudgets>;
-    onSettingsChanged(listener: () => void): () => void;
-  }
-): Promise<FactoryHost | undefined> {
-  const { db, scope, runtimes, ninebrains, localSignals } = deps;
-  const stored = factoryHostSettingsSchema.safeParse(
-    await factoryHostSettingsStore(db).get('settings')
-  );
-  const gatewayUrl = stored.data?.gatewayUrl;
-  if (!gatewayUrl) return undefined;
-
+/** Resolves once the stored gateway was read. Without one the desktop works alone. */
+export async function createFactoryHost({
+  scope,
+  localSignals,
+  ...deps
+}: Omit<BridgeDeps, 'localSignals'> & {
+  scope: Scope;
+  /** Absent with Mission Control off: then there are devices, but no bridge. */
+  localSignals: BridgeDeps['localSignals'] | undefined;
+}): Promise<FactoryHostService> {
+  const store = factoryHostSettingsStore(deps.db);
   const identity = createFactoryIdentity(encryptedAppSecretsStore);
   const pinnedPhones = createPinnedPhones(encryptedAppSecretsStore);
-  const client = createFactoryClient({ gatewayUrl, identity, confirmPresence });
-  scope.add(() => client.dispose());
-
-  const records = createVerdictRecords(db);
+  const records = createVerdictRecords(deps.db);
   await records
     .prune()
     .catch((error) => log.warn('factory verdict records not pruned', { error: String(error) }));
 
+  const service = createFactoryHostService({
+    settings: {
+      get: () => store.get('settings'),
+      set: (settings) => store.setOrThrow('settings', settings),
+    },
+    // The only place that makes a factory client; whatever else uses the host starts here too.
+    open: (gatewayUrl) => {
+      const client = createFactoryClient({ gatewayUrl, identity, confirmPresence });
+      if (!localSignals) return { client, identity, pinnedPhones };
+      const live = createScope({ label: 'factory-bridge' });
+      startBridge({ ...deps, localSignals }, { client, identity, pinnedPhones }, records, live);
+      const dispose = () => {
+        void live.dispose();
+        client.dispose();
+      };
+      return { client: { ...client, dispose }, identity, pinnedPhones };
+    },
+    confirmPresence,
+  });
+  scope.add(() => service.dispose());
+  await service
+    .loaded()
+    .catch((error) => log.warn('factory host address not read', { error: String(error) }));
+  return service;
+}
+
+/** The escalation bridge and the fleet publisher (E-03), as long as this client lives. */
+function startBridge(
+  deps: BridgeDeps,
+  { client, identity, pinnedPhones }: FactoryHost,
+  records: ReturnType<typeof createVerdictRecords>,
+  scope: Scope
+): void {
+  const { db, runtimes, ninebrains, localSignals } = deps;
   const bridge = new EscalationBridge({
     publisher: createEscalationPublisher(client),
     rpId: client.host,
@@ -262,5 +284,4 @@ export async function createFactoryHost(
   observe(localSignals.tasks, () => fleet.wake(), { scope });
   observe(views.allJobs, () => fleet.wake(), { scope });
   scope.add(deps.onSettingsChanged(() => fleet.wake()));
-  return { client, identity, pinnedPhones };
 }

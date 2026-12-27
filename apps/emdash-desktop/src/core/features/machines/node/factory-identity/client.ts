@@ -57,6 +57,13 @@ export interface FactoryClientDeps {
   openSocket?: (url: string, headers: Record<string, string>) => WebSocketLike;
 }
 
+/** Why the last attempt to connect failed. */
+export type FactoryProblem =
+  | { type: 'unreachable' }
+  /** The host answered, and closed the connection on this desktop's hello: it does not know the key. */
+  | { type: 'refused' }
+  | { type: 'version_mismatch'; apiVersion: string };
+
 export interface FactoryClient {
   /** The gateway's host name, which is also the phones' RP ID. */
   readonly host: string;
@@ -68,6 +75,8 @@ export interface FactoryClient {
   ready(): Promise<void>;
   /** After each connection the host accepted, the first included. */
   onConnected(listener: () => void): Unsubscribe;
+  /** `null` while connected, and until a first attempt has failed. */
+  problem(): FactoryProblem | null;
   dispose(): void;
 }
 
@@ -98,7 +107,24 @@ export function createFactoryClient(deps: FactoryClientDeps): FactoryClient {
   /** New for each app start: the host drops what an older epoch published and never republished. */
   const epoch = randomToken(16);
 
+  let problem: FactoryProblem | null = null;
+
   const connectOnce = async (): Promise<WireTransport> => {
+    let answered = false;
+    try {
+      const transport = await dial(() => (answered = true));
+      problem = null;
+      return transport;
+    } catch (error) {
+      problem =
+        error instanceof FactoryVersionError
+          ? { type: 'version_mismatch', apiVersion: error.apiVersion }
+          : { type: answered ? 'refused' : 'unreachable' };
+      throw error;
+    }
+  };
+
+  const dial = async (onChallenge: () => void): Promise<WireTransport> => {
     // `Origin` as a browser on that host sends it: the gateway accepts no other (R4-28).
     const socket = openSocket(`wss://${host}/wire`, { origin: `https://${host}` });
     const challenge = readChallenge(socket, clock);
@@ -106,6 +132,7 @@ export function createFactoryClient(deps: FactoryClientDeps): FactoryClient {
     const transport = await openWebSocketTransport(socket);
     try {
       const { apiVersion, connNonce } = await challenge;
+      onChallenge();
       if (!isCompatibleApiVersion(apiVersion)) throw new FactoryVersionError(apiVersion);
       const connection = connect(transport, { clock, callTimeoutMs: AUTH_HELLO_TIMEOUT_MS });
       const [deviceId, signature] = await Promise.all([
@@ -149,6 +176,7 @@ export function createFactoryClient(deps: FactoryClientDeps): FactoryClient {
     },
     ready: () => transport.ready(),
     onConnected: (listener) => transport.onReconnect(listener),
+    problem: () => problem,
     dispose() {
       connection.dispose();
       transport.close();

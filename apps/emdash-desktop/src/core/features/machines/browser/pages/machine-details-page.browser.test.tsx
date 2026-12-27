@@ -107,6 +107,11 @@ vi.mock('../components/workspaces-list-view', () => ({
   WorkspacesListView: () => <div>Workspaces panel</div>,
 }));
 
+// Ninebrains: V-02 has its own test.
+vi.mock('../devices/devices-panel', () => ({
+  DevicesPanel: ({ machineId }: { machineId: string }) => <div>Devices of {machineId}</div>,
+}));
+
 vi.mock('../use-host-server-state', () => ({
   useHostServerState: () => ({
     loading: false,
@@ -191,6 +196,9 @@ describe('MachineDetailsPage', () => {
     expect(workspaces?.getAttribute('aria-selected')).toBe('true');
     expect(panel?.getAttribute('aria-labelledby')).toBe('machine-details-panel-tab-workspaces');
     expect(panel?.textContent).toContain('Workspaces panel');
+
+    await act(async () => tabs.at(-1)?.click());
+    expect(panel?.textContent).toContain('Devices of machine-1');
   });
 
   const renderPage = async () => {
