@@ -108,7 +108,8 @@ export class LiveStateSource<T> {
    */
   reseed(next?: T): void {
     if (next !== undefined) this.current = next;
-    this.generation = Date.now();
+    // Ninebrains: always advance, or a follower takes the restarted sequence for an older snapshot.
+    this.generation = Math.max(this.generation + 1, Date.now());
     this.sequence = 0;
   }
 
