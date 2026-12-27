@@ -2139,3 +2139,9 @@ The rules, pipeline, proposals and triage unit (`packages/core/src/runtimes/fact
 | `packages/core/package.json`, `pnpm-lock.yaml` | `@emdash/gates-core` as a workspace dependency | The triage prompt uses the one existing fence for untrusted text (SEC-19) instead of a second copy |
 | `packages/core/tsdown.config.ts` | `@emdash/gates-core` in the external list (`Ninebrains:` comment) | As for `@ninebrains/brain-core` |
 | `apps/workspace-server/scripts/package.ts`, `package-helpers.ts`, `package.test.ts` | Builds `@emdash/core...` instead of a fixed list of three packages (`Ninebrains:` comments) | On a clean checkout `gates-core` and `brain-core` had no `dist`, so the server bundle kept them as externals and packaging failed. `sf/o-01` adds only `brain-core` to the old list: on conflict keep this version |
+
+## 153. Software factory E-01: audit log path (`sf/e-01`)
+
+- `apps/workspace-server/src/config.ts`: `EMDASH_WS_AUDIT_LOG_PATH`, one more factory key. The host
+  image points it at its append-only file, so the factory cannot rewrite its own audit log.
+- `apps/workspace-server/src/config.test.ts`: the case for that key.
