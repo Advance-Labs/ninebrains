@@ -40,6 +40,7 @@ export function createInMemoryDevices({
   const devices = new Map<string, Device>();
   const pairings = new Map<string, PhonePairing & { deviceId: string | null }>();
   const pending = new Map<string, PendingRegistration>();
+  const testPushes = new Map<string, string>(); // deviceId -> latest ref
   const changes = createEmitter<void>();
   const changed = () => changes.emit();
 
@@ -144,6 +145,14 @@ export function createInMemoryDevices({
       devices.set(id, { ...device, pushSubscription: sub });
       changed();
       return ok();
+    },
+
+    noteTestPush: (id, ref) => void testPushes.set(id, ref),
+    ackTestPush(id, ref) {
+      const device = devices.get(id);
+      if (!device || testPushes.get(id) !== ref) return false;
+      devices.set(id, { ...device, lastTestPushAckAt: clock.now() });
+      return true;
     },
 
     async authenticatePhone(token) {

@@ -2117,3 +2117,15 @@ code. Files inherited from Emdash that changed:
   `@types/ws` (dev).
 - `apps/emdash-desktop/vitest.config.ts`: a `globalSetup` on the browser project that runs the
   WebSocket peer (`apps/workspace-server/src/factory/gateway/websocket-test-peer.ts`).
+
+## 149. Software factory N-03: phone gateway (`sf/n-03`)
+
+No file inherited from Emdash changes. The gateway is in
+`apps/workspace-server/src/factory/gateway/` (new); it adds two optional `DeviceService` methods and
+an `admit` argument to `acceptFactoryConnection` in Ninebrains' own factory runtime.
+
+## 150. Software factory N-03: review fixes (`sf/n-03`)
+
+No file inherited from Emdash changes. In Ninebrains' factory handshake and gateway, an unpaired
+connection is rate limited per IP and closes after one `devices.register` call or 5 s, and a failed
+hello closes the connection instead of crashing the process.
