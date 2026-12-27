@@ -2227,21 +2227,21 @@ fork code. Files inherited from Emdash that changed:
 | `packages/wire/src/live/state/source.ts` | `reseed` always advances the generation, like `LiveLogSource` | Two reseeds in one millisecond would otherwise look like an older snapshot |
 | `packages/wire/src/live/log/live-log.test.ts`, `packages/wire/src/live/state/live-state.test.ts` | One case each | Guard both |
 
-## 150. Software factory P-02: Sentinel GitHub source (`sf/p-02`)
+## 159. Software factory P-02: Sentinel GitHub source (`sf/p-02`)
 
 No file inherited from Emdash changed. The GitHub source, the monitor's config, cursors and
 send-identity wiring (`packages/core/src/runtimes/factory/node/monitor/`, `node/db.ts`) and the edits
 to `api/`, `node/secrets/github-app.ts` and `docs/THREAT-MODEL.md` are all fork code. `node/db.ts` is
 byte-identical to E-01's, so either branch may merge first.
 
-## 151. Software factory P-03: Sentinel Linear and Slack sources (`sf/p-03`)
+## 160. Software factory P-03: Sentinel Linear and Slack sources (`sf/p-03`)
 
 No file inherited from Emdash changed. The two sources (`packages/core/src/runtimes/factory/node/monitor/`)
 and the edits to `api/monitor.ts`, `api/runtime.ts` and `docs/THREAT-MODEL.md` are fork code. The Linear
 query mirrors `packages/plugins/src/issues/impl/linear/queries.ts` instead of importing it, because
 `@emdash/plugins` depends on `@emdash/core`.
 
-## 152. Software factory P-04: rules, digest and triage (`sf/p-04`)
+## 161. Software factory P-04: rules, digest and triage (`sf/p-04`)
 
 The rules, pipeline, proposals and triage unit (`packages/core/src/runtimes/factory/`,
 `apps/workspace-server/src/commands/triage.ts`) are fork code. Files inherited from Emdash that changed:
@@ -2252,13 +2252,13 @@ The rules, pipeline, proposals and triage unit (`packages/core/src/runtimes/fact
 | `packages/core/tsdown.config.ts` | `@emdash/gates-core` in the external list (`Ninebrains:` comment) | As for `@ninebrains/brain-core` |
 | `apps/workspace-server/scripts/package.ts`, `package-helpers.ts`, `package.test.ts` | Builds `@emdash/core...` instead of a fixed list of three packages (`Ninebrains:` comments) | On a clean checkout `gates-core` and `brain-core` had no `dist`, so the server bundle kept them as externals and packaging failed. `sf/o-01` adds only `brain-core` to the old list: on conflict keep this version |
 
-## 159. Software factory P-05: drafts and send-on-verdict (`sf/p-05`)
+## 162. Software factory P-05: drafts and send-on-verdict (`sf/p-05`)
 
 No file inherited from Emdash changed. The draft service (`packages/core/src/runtimes/factory/node/drafts/`)
 and the edits to `api/`, `node/audit/`, `node/monitor/index.ts`, `node/secrets/send-identity.ts` and
 `docs/THREAT-MODEL.md` are fork code.
 
-## 160. Software factory M-01: phone PWA scaffold and pairing (`sf/m-01`)
+## 163. Software factory M-01: phone PWA scaffold and pairing (`sf/m-01`)
 
 The phone app (`apps/mobile/`) is new fork code, picked up by the existing `apps/*` workspace glob.
 It ships dark: nothing serves it until the factory gateway exists. Files inherited from Emdash that
@@ -2272,7 +2272,7 @@ The app's browser tests are skipped under `CI`, as in `packages/chat-ui`. The `t
 entry that runs them is not applied: it is in
 `agents/plans/software-factory/patches/M-01-mobile-browser-tests.patch` (swarm rule 12).
 
-## 161. Software factory M-02: Needs you on the phone (`sf/m-02`)
+## 164. Software factory M-02: Needs you on the phone (`sf/m-02`)
 
 Everything else is fork code in `apps/mobile/`. Files inherited from Emdash that changed:
 
@@ -2280,12 +2280,12 @@ Everything else is fork code in `apps/mobile/`. Files inherited from Emdash that
   version was already locked for `packages/ui`. `@emdash/ui`'s own `Markdown` cannot be used on the
   phone: it renders links and images and brings mermaid, shiki and katex.
 
-## 162. Software factory M-03: phone fleet, digest, status and Pause (`sf/m-03`)
+## 165. Software factory M-03: phone fleet, digest, status and Pause (`sf/m-03`)
 
 No file inherited from Emdash changed. The screens are in `apps/mobile/`, which is new fork code
 (§148), and need no new dependency.
 
-## 163. Software factory V-02: Devices and phone pairing on the desktop (`sf/v-02`)
+## 166. Software factory V-02: Devices and phone pairing on the desktop (`sf/v-02`)
 
 Everything else is fork code: `src/core/features/machines/{api/factory-host.ts,browser/devices/}`,
 `src/core/features/machines/node/factory-identity/` and `src/main/bootstrap/boot/ninebrains/`. Files
@@ -2303,7 +2303,7 @@ inherited from Emdash that changed, all under `apps/emdash-desktop/`:
 - `src/main/bootstrap/boot/phases/services.ts`, `src/main/bootstrap/boot/wiring.ts`: the service,
   made only with `FACTORY_ENABLED`.
 
-## 164. Software factory V-05: the host in Mission Control and Settings (`sf/v-05`)
+## 167. Software factory V-05: the host in Mission Control and Settings (`sf/v-05`)
 
 The slice (`src/core/features/mission-control/`), its Settings sections
 (`src/core/features/settings/browser/factory/`), the main-process service
@@ -2318,7 +2318,7 @@ Emdash that changed, all under `apps/emdash-desktop/`:
 | `src/main/bootstrap/boot/phases/services.ts` | Creates the service next to the factory host client | It needs that client, the Brain and the jobs |
 | `src/main/bootstrap/boot/wiring.ts` | Passes it to the controllers | |
 
-## 165. Software factory V-05: long gate leases in the banner (`sf/v-05`)
+## 168. Software factory V-05: long gate leases in the banner (`sf/v-05`)
 
 Mission Control's one banner also lists this Mac's H-06 gate slots held for more than 30 minutes
 (R5-26). The reader (`longHeldLeases` in `src/core/features/gates/node/capabilities/command-slots.ts`)
@@ -2328,7 +2328,7 @@ and the slice are fork code. One file inherited from Emdash changed, under `apps
 |---|---|---|
 | `src/main/bootstrap/boot/phases/services.ts` | Passes `longHeldLeases` to the Mission Control service (section 161) | The gates slice owns the lease files |
 
-## 166. Software factory J-05: host Pause and proposals on the desktop (`sf/j-05`)
+## 169. Software factory J-05: host Pause and proposals on the desktop (`sf/j-05`)
 
 Everything else is fork code: `src/core/features/intake/node/{host-pause,host-proposals}.ts`, the Brain
 slice's Resume and `src/main/bootstrap/boot/ninebrains/`. Files inherited from Emdash that changed, all
@@ -2343,7 +2343,7 @@ conflict keep E-03's, and in `services.ts` call it before `createIntake` with
 are byte-identical to E-03's. `sf/v-02` makes the client in `create-factory-host-service.ts` and can
 replace it while the app runs: there must be one client, and intake must follow the one that is current.
 
-## 167. Software factory O-01: host image (`sf/o-01`)
+## 170. Software factory O-01: host image (`sf/o-01`)
 
 One file inherited from Emdash changed:
 
@@ -2354,7 +2354,7 @@ One file inherited from Emdash changed:
 `apps/workspace-server/docs/host-image.md` are new fork code. `host-setup/setup-wsl.sh`, itself fork
 code, is now `setup-linux.sh` (with `--sha256`); the old name stays as a wrapper.
 
-## 168. Software factory O-04: catalog.db backup and restore (`sf/o-04`)
+## 171. Software factory O-04: catalog.db backup and restore (`sf/o-04`)
 
 `backup`, `restore` and `doctor` (the backup's age only) replace C0-C's stubs. They and
 `src/daemon/catalog-backup.ts`, the timer units in `image/units/` and `docs/catalog-backup.md` are
@@ -2363,7 +2363,7 @@ new fork files. One file inherited from Emdash changed:
 - `apps/workspace-server/vitest.config.ts`: aliases `better-sqlite3` to the system-Node copy, as
   `packages/core` does (`Ninebrains:` comment).
 
-## 169. Software factory O-05: release workflow, host image workflow and runbooks (`sf/o-05`)
+## 172. Software factory O-05: release workflow, host image workflow and runbooks (`sf/o-05`)
 
 Workflow changes ship as `agents/plans/software-factory/patches/O-05-*.patch` for Lucas to apply.
 `apps/workspace-server/scripts/github-release.test.ts` (fork code) judges the workflows with the
@@ -2374,7 +2374,7 @@ patches applied. `host-image.yml`, `docs/zephyr-host.md` and `docs/host-image.md
 | `apps/workspace-server/scripts/package.ts`, `apps/workspace-server/scripts/package-helpers.ts`, `apps/workspace-server/scripts/package.test.ts` | Optional `--mobile <dir>` copies a built phone app into the artifact as `mobile/` | The factory gateway serves it from the root-owned server version |
 | `apps/workspace-server/docs/packaging.md` | Documents `--mobile`, attestation and the frozen channel pointers | Follows the release workflow patch |
 
-## 170. Software factory O-06: pinned host upgrade, rollback and doctor (`sf/o-06`)
+## 173. Software factory O-06: pinned host upgrade, rollback and doctor (`sf/o-06`)
 
 One file inherited from Emdash changed:
 
