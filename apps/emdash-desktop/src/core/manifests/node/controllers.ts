@@ -64,6 +64,10 @@ import { createPromptLibraryWireController } from '@core/features/library/node/w
 import { createMachinesWireController } from '@core/features/machines/node/wire-controller';
 import { createMcpWireController } from '@core/features/mcp/node/wire-controller';
 import {
+  createMissionControlWireController,
+  type MissionControlWireService,
+} from '@core/features/mission-control/node/wire-controller';
+import {
   createFallbackPacksService,
   type PacksService,
 } from '@core/features/packs/node/packs-service';
@@ -214,6 +218,8 @@ export type DesktopControllerContext = {
   readonly landing?: LandingWireService;
   /** Ninebrains local needs-you signals (E-05). Present only with Mission Control on. */
   readonly localSignals?: LocalSignalsService;
+  /** Ninebrains: the factory host for Mission Control (V-05). Present only with the factory on. */
+  readonly missionControl?: MissionControlWireService;
 };
 
 type DesktopDomain = Extract<keyof typeof desktopDomainContracts, string>;
@@ -549,6 +555,14 @@ export const desktopNodeControllers = {
       controllerFromImpl(
         desktopDomainContracts.escalations,
         createEscalationsWireController(localSignals),
+        scope
+      ),
+  },
+  missionControl: {
+    create: ({ missionControl, scope }) =>
+      controllerFromImpl(
+        desktopDomainContracts.missionControl,
+        createMissionControlWireController(missionControl),
         scope
       ),
   },

@@ -4,6 +4,8 @@
  */
 import {
   deriveFleetGroup,
+  type DigestItem,
+  type Escalation,
   type FleetGroup,
   type FleetSignals,
 } from '@emdash/core/runtimes/factory/api';
@@ -11,6 +13,7 @@ import type { BrainJobView } from '@core/features/brain/api';
 import { localFleetInput, type LocalTaskSignal } from '@core/features/escalations/api/schemas';
 import { computeCheckRunsSummary, type CheckRun } from '@core/features/github/api/browser/checks';
 import type { AgentStatus } from '@core/primitives/agents/api';
+import type { HostState } from '../api/contract';
 
 export type MissionConversation = {
   id: string;
@@ -64,6 +67,8 @@ export type MissionInput = {
   jobs: MissionJob[];
   /** Row id → E-05's stall window and pending ACP permissions (stages A and B). */
   signals: ReadonlyMap<string, LocalTaskSignal>;
+  /** What the host lists (stage C). Absent without one, and in the rows the desktop publishes. */
+  hostEscalations?: readonly Escalation[];
   /** False while jobs, lanes or signals are still loading: `memory` is then neither read nor written. */
   loaded: boolean;
 };
@@ -86,6 +91,8 @@ export type MissionRow = {
   stalledConversationIds: string[];
   /** Conversations with a pending ACP permission: not always `conversationId`. */
   permissionConversationIds: string[];
+  /** The host's open requests about this row. Its drafts and alarms are not rows. */
+  hostEscalations: Escalation[];
   ci: NonNullable<FleetSignals['landing']>['ci'] | null;
   /** The factory job's pull request, from its landing. */
   pr: { number: number; url: string } | null;
@@ -109,7 +116,8 @@ function activityFor(
   group: FleetGroup,
   conversation: MissionConversation | undefined,
   job: MissionJob | undefined,
-  stall: MissionRow['stall']
+  stall: MissionRow['stall'],
+  asked: Escalation | undefined
 ): string {
   if (group === 'needs_you') {
     if (conversation?.status === 'error') return 'agent error';
@@ -118,6 +126,7 @@ function activityFor(
       if (conversation.notificationType === 'elicitation_dialog') return 'has a question';
       return 'waiting for input';
     }
+    if (asked) return asked.kind === 'permission' ? 'waiting for permission' : 'has a question';
     if (stall === 'second') return 'stalled';
     return job?.reason ?? job?.landing?.reason ?? 'needs you';
   }
@@ -141,6 +150,15 @@ function toRow(
   const conversation = [...conversations].sort((a, b) => rank(a) - rank(b))[0];
   const signal = input.signals.get(base.id);
   const { stall, escalations } = localFleetInput(signal);
+  const jobId = job?.id;
+  const hostEscalations = (input.hostEscalations ?? []).filter(
+    ({ kind, state, subject }) =>
+      state === 'open' &&
+      (kind === 'permission' || kind === 'question') &&
+      (subject.taskId === null
+        ? jobId !== undefined && subject.jobId === jobId
+        : subject.taskId === base.taskId)
+  );
   const previous = memory.get(base.id);
   const derived = deriveFleetGroup({
     job: job ? { state: job.state, proposed: job.proposed } : null,
@@ -156,7 +174,7 @@ function toRow(
     now,
     previousGroup: previous?.group ?? null,
     receivedAt: null,
-    escalations,
+    escalations: [...escalations, ...hostEscalations],
   });
   if (!derived) return null;
 
@@ -175,11 +193,15 @@ function toRow(
     ...derived,
     conversationId: conversation?.id ?? null,
     jobId: job?.id ?? null,
-    activity: activityFor(derived.group, conversation, job, stall).slice(0, 120),
+    activity: activityFor(derived.group, conversation, job, stall, hostEscalations[0]).slice(
+      0,
+      120
+    ),
     since,
     stall,
     stalledConversationIds: signal?.stalledConversationIds ?? [],
     permissionConversationIds: signal?.permissionConversationIds ?? [],
+    hostEscalations,
     tier: job?.landing?.tier ?? null,
     ci: job?.landing?.ci ?? null,
     pr:
@@ -264,17 +286,63 @@ export function groupRows(rows: readonly MissionRow[]): Record<FleetGroup, Missi
 
 export type DigestLine = {
   id: string;
-  kind: 'proposal' | 'blocked' | 'stall';
+  kind: 'proposal' | 'blocked' | 'stall' | 'draft' | 'event' | 'factory';
   title: string;
-  /** Untrusted: a job's reason can quote an agent. */
+  /** Untrusted: a job's reason can quote an agent, a draft or a quote is someone's text. */
   detail: string | null;
+  /** Written by the host, never untrusted text. */
+  summary?: string;
+  /** From the source, so only opened after a confirm. */
+  url?: string | null;
+  /** Events folded into this line. */
+  count?: number;
+  /** A reply that waits for Send or Discard. */
+  draft?: Escalation;
 };
+
+/** This Mac derives these from its own rows, jobs and Pause; the host's copies come from them. */
+const SHOWN_HERE: readonly DigestItem['kind'][] = [
+  'blocked',
+  'stall',
+  'paused',
+  'budget',
+  'proposal',
+];
+
+const hostLine = (item: DigestItem): DigestLine => ({
+  id: `host:${item.id}`,
+  kind: item.source === 'factory' ? 'factory' : 'event',
+  title: item.title,
+  detail: item.quote,
+  summary: item.summary,
+  url: item.url,
+  count: item.count,
+});
 
 /** One line per subject. Ready PRs live in Ready for review only (R5-16). */
 export function digestLines(
   rows: readonly MissionRow[],
-  jobs: readonly MissionJob[]
+  jobs: readonly MissionJob[],
+  host?: Pick<HostState, 'escalations' | 'digest'> | null
 ): DigestLine[] {
+  const drafts = (host?.escalations ?? []).filter((e) => e.kind === 'draft' && e.state === 'open');
+  // A draft stands for its whole thread.
+  const subjects = new Set(drafts.map((e) => e.dedupeKey.slice('draft:'.length)));
+  const fromHost = (host?.digest ?? []).filter(
+    (item) => !SHOWN_HERE.includes(item.kind) && !subjects.has(item.subjectKey)
+  );
+  const waiting = drafts.map(
+    (e): DigestLine => ({
+      id: `draft:${e.id}`,
+      kind: 'draft',
+      title: e.title,
+      detail: e.bound.type === 'draft' ? e.bound.text : null,
+      summary: e.body,
+      url: e.subject.url,
+      draft: e,
+    })
+  );
+
   const lines = new Map<string, DigestLine>();
   for (const job of jobs) {
     if (job.proposed) {
@@ -294,5 +362,10 @@ export function digestLines(
       lines.set(row.id, { id: row.id, kind: 'stall', title: row.name, detail: null });
     }
   }
-  return [...lines.values()];
+  return [
+    ...fromHost.filter((item) => item.pinned).map(hostLine),
+    ...waiting,
+    ...lines.values(),
+    ...fromHost.filter((item) => !item.pinned).map(hostLine),
+  ];
 }

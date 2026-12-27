@@ -197,6 +197,7 @@ export function createMonitor(
 
   return {
     config: () => effective,
+    settings: () => ({ config: configured, identities: { ...identities } }),
     onEvent(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);

@@ -162,6 +162,7 @@ export function createInMemoryMonitor({
       },
       host: heartbeat.host(),
     }),
+    settings: () => ({ config, identities: {} }),
     configure(next) {
       config = next;
       audit.append({

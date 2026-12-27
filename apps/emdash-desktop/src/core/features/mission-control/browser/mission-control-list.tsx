@@ -1,5 +1,8 @@
-import { Badge, RelativeTime } from '@emdash/ui/react/primitives';
+import { DIGEST_LINES } from '@emdash/core/runtimes/factory/api';
+import { Badge, Button, RelativeTime } from '@emdash/ui/react/primitives';
 import { useState, type ReactNode } from 'react';
+import { EscalationActions } from './escalation-actions';
+import { HostLink } from './host-link';
 import { groupRows, type DigestLine, type MissionRow } from './rows';
 import { UntrustedText } from './untrusted-text';
 
@@ -7,6 +10,9 @@ const DIGEST_LABEL: Record<DigestLine['kind'], string> = {
   proposal: 'Proposal',
   blocked: 'Blocked',
   stall: 'Quiet for 15 minutes',
+  draft: 'Draft reply',
+  event: 'Event',
+  factory: 'Factory',
 };
 
 export type MissionControlListProps = {
@@ -46,12 +52,45 @@ function Row({
   );
 }
 
+function DigestEntry({
+  line,
+  onOpen,
+}: { line: DigestLine } & Pick<MissionControlListProps, 'onOpen'>) {
+  const text = `${DIGEST_LABEL[line.kind]}: ${line.title}`;
+  return (
+    <li data-testid="digest-line" className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-2">
+        {line.kind === 'proposal' ? (
+          <button
+            type="button"
+            className="cursor-pointer text-left text-xs text-foreground-muted hover:underline"
+            onClick={() => onOpen(line)}
+          >
+            {text}
+          </button>
+        ) : (
+          <span className="text-xs text-foreground-muted">{text}</span>
+        )}
+        {(line.count ?? 1) > 1 && <Badge>{line.count}</Badge>}
+        <HostLink url={line.url} />
+      </div>
+      {line.summary && <p className="text-xs text-foreground-muted">{line.summary}</p>}
+      {line.draft?.untrustedText && <UntrustedText text={line.draft.untrustedText} />}
+      {line.draft && <span className="text-xs text-foreground-muted">Sends exactly this:</span>}
+      {line.detail && <UntrustedText text={line.detail} />}
+      {line.draft && <EscalationActions escalation={line.draft} choiceIds={['send', 'discard']} />}
+    </li>
+  );
+}
+
 function Heading({ children }: { children: ReactNode }) {
   return <h2 className="text-sm font-semibold text-foreground">{children}</h2>;
 }
 
 export function MissionControlList({ rows, digest, onOpen, renderChips }: MissionControlListProps) {
   const [showDone, setShowDone] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const folded = !showAll && digest.length > DIGEST_LINES;
   const groups = groupRows(rows);
   const list = (items: MissionRow[]) => (
     <ul className="flex flex-col gap-1.5">
@@ -98,25 +137,17 @@ export function MissionControlList({ rows, digest, onOpen, renderChips }: Missio
         <section className="flex flex-col gap-2" data-testid="mission-digest">
           <Heading>Digest</Heading>
           <ul className="flex flex-col gap-2">
-            {digest.map((line) => (
-              <li key={line.id} className="flex flex-col gap-1">
-                {line.kind === 'proposal' ? (
-                  <button
-                    type="button"
-                    className="cursor-pointer text-left text-xs text-foreground-muted hover:underline"
-                    onClick={() => onOpen(line)}
-                  >
-                    {DIGEST_LABEL.proposal}: {line.title}
-                  </button>
-                ) : (
-                  <span className="text-xs text-foreground-muted">
-                    {DIGEST_LABEL[line.kind]}: {line.title}
-                  </span>
-                )}
-                {line.detail && <UntrustedText text={line.detail} />}
-              </li>
+            {(folded ? digest.slice(0, DIGEST_LINES - 1) : digest).map((line) => (
+              <DigestEntry key={line.id} line={line} onOpen={onOpen} />
             ))}
           </ul>
+          {folded && (
+            <div>
+              <Button size="sm" variant="ghost" onClick={() => setShowAll(true)}>
+                {digest.length - DIGEST_LINES + 1} more
+              </Button>
+            </div>
+          )}
         </section>
       )}
     </div>

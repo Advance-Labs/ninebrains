@@ -2240,3 +2240,18 @@ The rules, pipeline, proposals and triage unit (`packages/core/src/runtimes/fact
 | `packages/core/package.json`, `pnpm-lock.yaml` | `@emdash/gates-core` as a workspace dependency | The triage prompt uses the one existing fence for untrusted text (SEC-19) instead of a second copy |
 | `packages/core/tsdown.config.ts` | `@emdash/gates-core` in the external list (`Ninebrains:` comment) | As for `@ninebrains/brain-core` |
 | `apps/workspace-server/scripts/package.ts`, `package-helpers.ts`, `package.test.ts` | Builds `@emdash/core...` instead of a fixed list of three packages (`Ninebrains:` comments) | On a clean checkout `gates-core` and `brain-core` had no `dist`, so the server bundle kept them as externals and packaging failed. `sf/o-01` adds only `brain-core` to the old list: on conflict keep this version |
+
+## 161. Software factory V-05: the host in Mission Control and Settings (`sf/v-05`)
+
+The slice (`src/core/features/mission-control/`), its Settings sections
+(`src/core/features/settings/browser/factory/`), the main-process service
+(`src/main/bootstrap/boot/ninebrains/mission-control-host.ts`) and the factory runtime's new
+`monitor.config` read are fork code. Everything stays behind `FACTORY_ENABLED`. Files inherited from
+Emdash that changed, all under `apps/emdash-desktop/`:
+
+| File | Change | Why |
+|---|---|---|
+| `src/core/manifests/shared/domain-contracts.ts` | The `missionControl` domain | Its Wire contract |
+| `src/core/manifests/node/controllers.ts` | Its controller, and an optional `missionControl` in the context | Without the service it answers "unavailable" |
+| `src/main/bootstrap/boot/phases/services.ts` | Creates the service next to the factory host client | It needs that client, the Brain and the jobs |
+| `src/main/bootstrap/boot/wiring.ts` | Passes it to the controllers | |

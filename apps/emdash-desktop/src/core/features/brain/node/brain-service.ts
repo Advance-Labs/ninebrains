@@ -463,6 +463,13 @@ export class BrainService {
     if (!(await factory.confirmPresence('resume factory dispatch'))) {
       return err({ type: 'forbidden', message: 'Resume was not confirmed.' });
     }
+    return this.resumeConfirmedFactory();
+  }
+
+  /** Main only, after its own presence check: one question also resumes the host (V-05). */
+  async resumeConfirmedFactory(): Promise<Result<void, BrainError>> {
+    const { factory } = this.deps;
+    if (!factory) return err({ type: 'unavailable', message: 'The factory is off.' });
     try {
       await factory.gate.resume();
     } catch (error) {

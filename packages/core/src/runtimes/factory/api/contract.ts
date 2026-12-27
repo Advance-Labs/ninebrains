@@ -22,6 +22,7 @@ import {
   heartbeatSchema,
   hostCapsSchema,
   monitorConfigSchema,
+  monitorSettingsSchema,
   monitorStatusSchema,
 } from './monitor';
 
@@ -152,6 +153,8 @@ export const factoryContract = defineContract({
   }),
   monitor: defineContract({
     status: call(none, monitorStatusSchema),
+    /** So a settings form changes one field without dropping the others. */
+    config: call(none, monitorSettingsSchema),
     configure: act(monitorConfigSchema),
   }),
   hostCaps: defineContract({ get: call(none, hostCapsSchema), set: act(hostCapsSchema) }),
@@ -211,6 +214,7 @@ export const FACTORY_ACCESS: Record<string, FactoryAccess> = {
   'proposals.consume': gated,
   'proposals.dismiss': desktop,
   'monitor.status': read,
+  'monitor.config': desktop,
   'monitor.configure': gated,
   'hostCaps.get': desktop,
   'hostCaps.set': gated,

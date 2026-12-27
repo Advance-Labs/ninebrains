@@ -2,6 +2,7 @@ import '@emdash/ui/style.css';
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { escalation } from '../testing/host-fixture';
 import { FactoryPauseBanner, FactoryPauseButton } from './factory-pause-banner';
 import { MissionControlList } from './mission-control-list';
 import { PeekDrawer } from './peek-drawer';
@@ -21,6 +22,13 @@ vi.mock('@core/features/intake/api/browser/client', () => ({
 }));
 vi.mock('@core/features/conversations/api/browser/client', () => ({
   getConversationsClient: async () => ({ acp: { resolvePermission } }),
+}));
+
+const answer = vi.hoisted(() => vi.fn());
+vi.mock('../api/browser/client', () => ({ getMissionControlClient: async () => ({ answer }) }));
+const confirmOpenExternalLink = vi.hoisted(() => vi.fn());
+vi.mock('@core/features/workbench/api/browser/open-external-link', () => ({
+  confirmOpenExternalLink,
 }));
 
 const openExternal = vi.hoisted(() => vi.fn(async () => {}));
@@ -81,6 +89,7 @@ const row = (id: string, over: Partial<MissionRow> = {}): MissionRow => ({
   stall: null,
   stalledConversationIds: [],
   permissionConversationIds: [],
+  hostEscalations: [],
   ci: null,
   pr: null,
   ...over,
@@ -96,6 +105,9 @@ describe('mission control', () => {
   beforeEach(() => {
     resolvePermission.mockClear();
     killSession.mockClear();
+    answer.mockReset().mockResolvedValue({ success: true });
+    confirmOpenExternalLink.mockClear();
+    openExternal.mockClear();
     host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);
@@ -121,9 +133,127 @@ describe('mission control', () => {
   });
 
   it('shows merged unchanged over opened in the Stats popover', async () => {
-    await render(<StatsPopover load={async () => ({ opened: 4, mergedUnchanged: 3 })} />);
+    await render(
+      <StatsPopover load={async () => ({ opened: 4, mergedUnchanged: 3, host: null })} />
+    );
     await act(async () => button('Stats')!.click());
     await vi.waitFor(() => expect(document.body.textContent).toContain('3 / 4'));
+    expect(document.body.textContent).not.toContain('Pushes');
+  });
+
+  it('adds what the host counts to the Stats popover', async () => {
+    const counted = { pushesToday: 1, pushesThisWeek: 9, pingsPerJob: 1.5 };
+    const load = async () => ({
+      opened: 0,
+      mergedUnchanged: 0,
+      host: { ...counted, medianAnswerMs: 125 * 60_000 },
+    });
+    await render(<StatsPopover load={load} />);
+    await act(async () => button('Stats')!.click());
+    await vi.waitFor(() => expect(document.body.textContent).toContain('1 / 9'));
+    expect(document.body.textContent).toContain('last 7 days: 1.5');
+    expect(document.body.textContent).toContain('2 h 5 min');
+  });
+
+  it('folds the Pause and every host problem into one banner', async () => {
+    const onResume = vi.fn();
+    const alarm = escalation('host', { title: 'Host: disk low', body: 'Run doctor.' });
+    const items = [
+      { id: alarm.id, title: alarm.title, detail: alarm.body, escalation: alarm },
+      { id: 'push_failing', title: 'Push notifications are failing', detail: null },
+    ];
+    await render(<FactoryPauseBanner reasons={null} items={[]} onResume={onResume} />);
+    expect(host.textContent).toBe('');
+
+    await render(<FactoryPauseBanner reasons={null} items={[items[1]!]} onResume={onResume} />);
+    expect(host.textContent).toContain('Push notifications are failing');
+    expect(button('Resume')).toBeUndefined();
+
+    await render(<FactoryPauseBanner reasons={['$30 spent']} items={items} onResume={onResume} />);
+    expect(host.querySelectorAll('[data-testid="factory-pause-banner"]')).toHaveLength(1);
+    expect(host.textContent).toContain('3 things need attention');
+    expect(host.textContent).not.toContain('disk low');
+    expect(button('Resume')).toBeDefined();
+
+    await act(async () => button('Show')!.click());
+    expect(host.textContent).toContain('$30 spent');
+    await act(async () => button('Acknowledge')!.click());
+    expect(answer).toHaveBeenCalledWith({
+      id: alarm.id,
+      choiceId: 'ack',
+      bindingHash: alarm.bindingHash,
+      revision: 0,
+    });
+  });
+
+  it('sends or discards a draft from the digest, and shows its texts inert', async () => {
+    const hostile = 'Hi <img src=x onerror="window.__pwned = 1"> [x](javascript:alert(1))';
+    const draft = escalation('draft', { untrustedText: hostile, revision: 4 });
+    const line: DigestLine = {
+      id: 'draft:draft-1',
+      kind: 'draft',
+      title: 'Reply on o/r#1',
+      summary: 'A reply is suggested.',
+      detail: `Reply ${hostile}`,
+      url: 'https://github.com/o/r/issues/1',
+      draft,
+    };
+    await render(<MissionControlList rows={[]} digest={[line]} onOpen={() => {}} />);
+    expect(host.querySelector('img, a, script')).toBeNull();
+    const boxes = [...host.querySelectorAll('[data-testid="untrusted-text"]')];
+    expect(boxes.map((box) => box.textContent)).toEqual([hostile, `Reply ${hostile}`]);
+    expect(boxes.some((box) => box.textContent?.includes('A reply is suggested.'))).toBe(false);
+    expect(button('Send')!.dataset['tone']).toBe('destructive');
+    expect(button('Later')).toBeUndefined();
+
+    const sent = { id: 'draft-1', bindingHash: draft.bindingHash, revision: 4 };
+    await act(async () => button('Send')!.click());
+    expect(answer).toHaveBeenLastCalledWith({ ...sent, choiceId: 'send' });
+    await act(async () => button('Discard')!.click());
+    expect(answer).toHaveBeenLastCalledWith({ ...sent, choiceId: 'discard' });
+  });
+
+  it('opens a source link only over https, and only through the confirm', async () => {
+    const line = (id: string, url: string): DigestLine => ({
+      id,
+      kind: 'event',
+      title: id,
+      detail: null,
+      url,
+    });
+    await render(
+      <MissionControlList
+        rows={[]}
+        digest={[
+          line('js', 'javascript:alert(1)'),
+          line('http', 'http://example.invalid/'),
+          line('file', 'file:///etc/passwd'),
+        ]}
+        onOpen={() => {}}
+      />
+    );
+    expect(button('Open source')).toBeUndefined();
+    const url = 'https://github.com/o/r/issues/1';
+    await render(<MissionControlList rows={[]} digest={[line('ok', url)]} onOpen={() => {}} />);
+    await act(async () => button('Open source')!.click());
+    expect(confirmOpenExternalLink).toHaveBeenCalledWith(url);
+    expect(openExternal).not.toHaveBeenCalled();
+  });
+
+  it('folds a long digest behind a count', async () => {
+    const digest = Array.from(
+      { length: 20 },
+      (_, i): DigestLine => ({
+        id: `e${i}`,
+        kind: 'event',
+        title: `Event ${i}`,
+        detail: null,
+      })
+    );
+    await render(<MissionControlList rows={[]} digest={digest} onOpen={() => {}} />);
+    expect(host.querySelectorAll('[data-testid="digest-line"]')).toHaveLength(14);
+    await act(async () => button('6 more')!.click());
+    expect(host.querySelectorAll('[data-testid="digest-line"]')).toHaveLength(20);
   });
 
   it('offers Pause only while the factory is known to be running', async () => {
@@ -144,7 +274,9 @@ describe('mission control', () => {
     expect(host.textContent).toContain('#12');
     expect(host.textContent).toContain('CI green');
     await act(async () => button('Open PR')!.click());
-    expect(openExternal).toHaveBeenCalledWith(pr.url);
+    // The confirm shows the full URL, and only then opens it (F20).
+    expect(confirmOpenExternalLink).toHaveBeenCalledWith(pr.url);
+    expect(openExternal).not.toHaveBeenCalled();
 
     await render(<RowChips row={{ ...factory, pr: null }} />);
     expect(button('Open PR')).toBeUndefined();
@@ -280,6 +412,17 @@ describe('mission control', () => {
       requestId: 'rb',
       optionId: 'allow',
     });
+  });
+
+  it("offers Later on the host's request, never a second Allow", async () => {
+    const asked = escalation('permission', { title: 'Run a command' });
+    await render(<PeekDrawer row={row('t1', { hostEscalations: [asked] })} onClose={() => {}} />);
+    expect(document.querySelector('[data-testid="host-escalation"]')?.textContent).toContain(
+      'Run a command'
+    );
+    expect(drawerButton('Allow once')).toBeUndefined();
+    await act(async () => drawerButton('Later')!.click());
+    expect(answer).toHaveBeenCalledWith(expect.objectContaining({ choiceId: 'later' }));
   });
 
   it('renders untrusted text inert', async () => {

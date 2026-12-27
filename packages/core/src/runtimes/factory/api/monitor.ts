@@ -45,6 +45,21 @@ export const monitorConfigSchema = z.object({
 });
 export type MonitorConfig = z.infer<typeof monitorConfigSchema>;
 
+/** The send-identity check (SEC-54): only `bot` may send. */
+export const sendIdentitySchema = z.enum(['bot', 'mismatch', 'unverified']);
+export type SendIdentity = z.infer<typeof sendIdentitySchema>;
+
+/** What the desktop's settings edit: the config as it was set, before the check turns sends off. */
+export const monitorSettingsSchema = z.object({
+  config: monitorConfigSchema,
+  /** No entry for a source that is off. GitHub needs no check. */
+  identities: z.object({
+    linear: sendIdentitySchema.optional(),
+    slack: sendIdentitySchema.optional(),
+  }),
+});
+export type MonitorSettings = z.infer<typeof monitorSettingsSchema>;
+
 /** Only these are tunable (R5-21); dispatch budgets are desktop-side (§4). */
 export const hostCapsSchema = z.object({
   quietHours: z

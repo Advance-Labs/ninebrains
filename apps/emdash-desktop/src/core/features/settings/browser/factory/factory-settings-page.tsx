@@ -6,6 +6,7 @@ import { factoryBudgetsSchema } from '@core/features/brain/api/factory-budgets';
 import { getIntakeClient } from '@core/features/intake/api/browser/client';
 import { useAppSettingsKey } from '@core/features/settings/api/browser/use-app-settings-key';
 import { FactorySettingsForm, type FactorySettingsFormProps } from './factory-settings-form';
+import { HostSettingsSection } from './host-settings';
 
 const queryKey = ['factory-intake-settings'];
 
@@ -47,6 +48,7 @@ export function FactorySettingsPage() {
           onBudgets={budgets.update}
         />
       )}
+      <HostSettingsSection />
     </div>
   );
 }
