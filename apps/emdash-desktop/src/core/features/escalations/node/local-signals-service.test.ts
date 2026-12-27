@@ -1,9 +1,11 @@
 import { deriveFleetGroup, type FleetInput } from '@emdash/core/runtimes/factory/api';
 import { peek } from '@emdash/wire/state';
+import { Brain, InMemoryBrainStore, type Job, type JobLanding } from '@ninebrains/brain-core';
 import { describe, expect, it, vi } from 'vitest';
 import { localFleetInput } from '../api/schemas';
 import {
   LocalSignalsService,
+  stuckJobs,
   type BlockedJob,
   type ConversationRow,
 } from './local-signals-service';
@@ -87,6 +89,27 @@ describe('LocalSignalsService', () => {
     });
   });
 
+  it('names the stalled conversations of a task, not its healthy ones', async () => {
+    const { state, service, runUntil } = setup();
+    state.rows = [row('working', 'healthy'), row('working', 'late'), row('working', 'stalled')];
+    // `healthy` is not watched; `late` starts 15 minutes after `stalled`.
+    state.sessions = [{ conversationId: 'stalled' }];
+    await service.tick();
+    await runUntil(15 * MIN);
+    state.sessions = [{ conversationId: 'late' }, { conversationId: 'stalled' }];
+    expect(peek(service.tasks)['t1']).toMatchObject({
+      stall: 'first',
+      stalledConversationIds: ['stalled'],
+    });
+
+    // `late` is only in its first window, so the row's second-window stall is not its.
+    await runUntil(31 * MIN);
+    expect(peek(service.tasks)['t1']).toMatchObject({
+      stall: 'second',
+      stalledConversationIds: ['stalled'],
+    });
+  });
+
   it('does not watch a session that is not local', async () => {
     const { state, service, runUntil } = setup();
     state.rows = [row('working')];
@@ -160,6 +183,86 @@ describe('LocalSignalsService', () => {
     expect(publish.mock.calls.map(([n]) => [n.target.taskId, n.body])).toEqual([
       ['t1', 'Your agent hit an error'],
       ['t3', 'A job is blocked'],
+    ]);
+  });
+
+  it('notifies once for a factory job that needs a human, on its own Task', async () => {
+    const APP = { role: 'brain', brainId: 'app' } as const;
+    const brain = new Brain({ store: new InMemoryBrainStore() });
+    const factory = (n: number, over: Partial<Job>): Job => ({
+      ...brain.createJob(APP, { projectId: 'p1', title: `Factory ${n}` }),
+      source: {
+        kind: 'manual',
+        externalId: `m${n}`,
+        url: null,
+        trusted: true,
+        trustedLabelAt: 1,
+        trustedContentHash: 'x',
+      },
+      laneId: 'A',
+      ...over,
+    });
+    const landing = (state: JobLanding['state']): JobLanding => ({
+      state,
+      tier: 'low',
+      repo: 'o/r',
+      branch: 'factory/j',
+      baseBranch: 'main',
+      prNumber: 1,
+      prHeadSha: null,
+      ci: 'red',
+      mergeable: null,
+      lastFactoryPushSha: null,
+      baseSyncSha: null,
+      mergedSha: null,
+      mergedHeadSha: null,
+      mergedTreeMatches: null,
+      mergedBy: null,
+      mergedAt: null,
+      reason: null,
+      updatedAt: 1,
+    });
+    const { state, service, publish } = setup();
+    // Both factory jobs sit on a lane whose attended task is t1; neither works there.
+    const lane = { projectId: 'p1', taskId: 't1', conversationId: 'c1' };
+    const pr = factory(1, { state: 'done', landing: landing('ci_pending') });
+    const noWorktree = factory(2, { state: 'ready' });
+    const tick = async (...jobs: Job[]) => {
+      state.blocked = stuckJobs(jobs, () => lane);
+      await service.tick();
+    };
+    await tick(pr, noWorktree);
+
+    const stuck = { ...pr, landing: landing('needs_human') };
+    await tick(stuck, { ...noWorktree, state: 'blocked' });
+    await tick(stuck, { ...noWorktree, state: 'blocked' });
+    expect(publish.mock.calls.map(([n]) => [n.groupKey, n.title, n.body, n.target])).toEqual([
+      [
+        `needs-you:job:${pr.id}`,
+        'Factory 1',
+        'A pull request needs you',
+        { kind: 'task', projectId: 'p1', taskId: `factory-${pr.id}` },
+      ],
+      [`needs-you:job:${noWorktree.id}`, 'Factory 2', 'A job is blocked', { kind: 'none' }],
+    ]);
+    for (const [n] of publish.mock.calls) expect(n.source).toEqual({ kind: 'app' });
+
+    await tick(pr);
+    await tick(stuck);
+    expect(publish).toHaveBeenCalledTimes(3);
+  });
+
+  it('leaves the user’s own jobs as they were: blocked only, on the lane’s task', () => {
+    const brain = new Brain({ store: new InMemoryBrainStore() });
+    const own = brain.createJob({ role: 'brain', brainId: 'app' }, { projectId: 'p1', title: 'x' });
+    const lane = { projectId: 'p1', taskId: 't1', conversationId: 'c1' };
+    const jobs: Job[] = [
+      { ...own, laneId: 'A', state: 'blocked' },
+      { ...own, laneId: 'A', state: 'failed' },
+      { ...own, laneId: null, state: 'blocked' },
+    ];
+    expect(stuckJobs(jobs, (id) => (id === 'A' ? lane : undefined))).toEqual([
+      { ...lane, title: 'x' },
     ]);
   });
 

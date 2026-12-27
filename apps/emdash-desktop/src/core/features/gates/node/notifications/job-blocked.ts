@@ -54,8 +54,9 @@ export function installJobBlockedNotifications(
       const target = (await deps.resolveTarget?.(job).catch(() => undefined)) ?? {
         kind: 'none' as const,
       };
-      // Mission Control's needs-you notification covers a job with a task (features/escalations).
-      if (MISSION_CONTROL_ENABLED && target.kind === 'task') return;
+      // Mission Control's needs-you notification covers a job with a task, and every factory job
+      // (features/escalations).
+      if (MISSION_CONTROL_ENABLED && (target.kind === 'task' || job.source)) return;
       service.publish(jobBlockedNotification(job, reason, target));
     })().catch((error: unknown) => deps.onError?.('gates: blocked notification failed', error));
   });

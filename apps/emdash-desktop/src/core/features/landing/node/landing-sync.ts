@@ -20,7 +20,7 @@ import type {
   PullRequestCheck,
   PullRequestsRuntimeClient,
 } from '@core/services/pull-requests/api';
-import type { BaseCiStatus } from '../api';
+import { SPEC_CHANGED, type BaseCiStatus } from '../api';
 import {
   checkBuilderCredential,
   markReadyForReview,
@@ -256,6 +256,8 @@ export function createLandingSync(deps: LandingSyncDeps) {
     const hand = (reason: string | null) =>
       write(jobId, { ...facts, state: 'needs_human', reason });
 
+    // Intake withdrew the approval: no redo, no un-draft, until a maintainer trusts it again.
+    if (job.source?.trusted === false) return hand(SPEC_CHANGED);
     if (head === 'foreign') return hand(FOREIGN);
     if (pr.baseRefName !== (record.base ?? last.baseBranch)) {
       return hand('The PR base branch was changed outside the factory.');
@@ -309,32 +311,61 @@ export function createLandingSync(deps: LandingSyncDeps) {
     return write(jobId, { ...facts, state: 'ci_pending', reason: edited });
   }
 
+  type Base = { projectId: string; repo: string; baseBranch: string };
+  const keyOf = ({ repo, baseBranch }: Base) => `${repo}#${baseBranch}`;
+
+  async function readBase(base: Base): Promise<void> {
+    const key = keyOf(base);
+    try {
+      const token = await deps.builderToken(base.projectId);
+      baseStatus.set(
+        key,
+        token ? await readBranchCi(github, token, base.repo, base.baseBranch) : 'unknown'
+      );
+    } catch (error) {
+      baseStatus.set(key, 'unknown');
+      deps.onError(`landing: base CI of ${key}`, error);
+    }
+  }
+
+  const baseReads = new Set<string>();
+  /**
+   * Whether the job's base CI was read at least once; if not, starts the read. A failed read counts:
+   * the base is then `unknown`, as after a failed poll.
+   */
+  function baseRead(job: Pick<Job, 'projectId' | 'repo' | 'baseBranch'>): boolean {
+    const { projectId, repo, baseBranch } = job;
+    if (!repo || !baseBranch) return true;
+    const base = { projectId, repo, baseBranch };
+    const key = keyOf(base);
+    if (baseStatus.has(key)) return true;
+    if (!baseReads.has(key)) {
+      baseReads.add(key);
+      void readBase(base).finally(() => baseReads.delete(key));
+    }
+    return false;
+  }
+
   async function syncBaseCi(jobs: Job[]): Promise<void> {
-    const branches = new Map<string, Job>();
-    for (const job of jobs) {
-      branches.set(`${job.landing!.repo}#${job.landing!.baseBranch}`, job);
+    const branches = new Map<string, Base>();
+    for (const { projectId, landing, source, state, ...job } of jobs) {
+      // A job waiting to start counts too: the dispatcher asks about its base before it has a PR.
+      const { repo, baseBranch } = landing ?? (source && state === 'ready' ? job : {});
+      if (repo && baseBranch)
+        branches.set(keyOf({ projectId, repo, baseBranch }), { projectId, repo, baseBranch });
     }
-    for (const [key, job] of branches) {
-      try {
-        const token = await deps.builderToken(job.projectId);
-        const { repo, baseBranch } = job.landing!;
-        baseStatus.set(
-          key,
-          token ? await readBranchCi(github, token, repo, baseBranch) : 'unknown'
-        );
-      } catch (error) {
-        baseStatus.set(key, 'unknown');
-        deps.onError(`landing: base CI of ${key}`, error);
-      }
-    }
+    // Nobody refreshes these any more: the next job on such a base must read it again.
+    for (const key of baseStatus.keys()) if (!branches.has(key)) baseStatus.delete(key);
+    for (const base of branches.values()) await readBase(base);
   }
 
   let running: Promise<void> | undefined;
   async function pollOnce(): Promise<void> {
-    const jobs = deps.brain.listJobs(APP).filter((job) => job.landing);
+    const jobs = deps.brain.listJobs(APP);
     await syncBaseCi(jobs);
     for (const job of jobs) {
-      const { state, prNumber, lastFactoryPushSha } = job.landing!;
+      if (!job.landing) continue;
+      const { state, prNumber, lastFactoryPushSha } = job.landing;
       if (state === 'landed' || state === 'closed') continue;
       if (prNumber === null || lastFactoryPushSha === null) continue;
       try {
@@ -353,11 +384,14 @@ export function createLandingSync(deps: LandingSyncDeps) {
     baseCi: {
       get: (repo, branch) => baseStatus.get(`${repo}#${branch}`) ?? 'unknown',
     } satisfies BaseCiStatus,
-    /** Polls until the returned function is called. */
+    /** The budget gate holds a job until this is true. */
+    baseRead,
+    /** Polls now and every minute until the returned function is called. */
     start(): () => void {
-      const timer = setInterval(() => {
+      const tick = () =>
         void poll().catch((error: unknown) => deps.onError('landing: poll failed', error));
-      }, POLL_MS);
+      tick();
+      const timer = setInterval(tick, POLL_MS);
       return () => clearInterval(timer);
     },
   };

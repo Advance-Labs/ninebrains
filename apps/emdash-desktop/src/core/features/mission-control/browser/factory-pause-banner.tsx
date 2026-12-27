@@ -1,4 +1,4 @@
-/** Ninebrains: one banner for the factory's Pause, listing every tripped budget rule (J-02). */
+/** Ninebrains: one banner for the factory's Pause, listing every tripped budget rule (J-02), and the Pause button. */
 import { Alert, Button } from '@emdash/ui/react/primitives';
 
 export function FactoryPauseBanner({
@@ -24,5 +24,21 @@ export function FactoryPauseBanner({
         </Alert.Description>
       </Alert.Root>
     </div>
+  );
+}
+
+/** `paused` is undefined until main has published the factory's state; nothing shows before that. */
+export function FactoryPauseButton({
+  paused,
+  onPause,
+}: {
+  paused: boolean | undefined;
+  onPause: () => void;
+}) {
+  if (paused !== false) return null;
+  return (
+    <Button size="sm" variant="ghost" onClick={onPause}>
+      Pause factory
+    </Button>
   );
 }

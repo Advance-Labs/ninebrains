@@ -2,11 +2,9 @@
  * F10, stage A: attended Claude TUI sessions that block, fail, finish, flap, block while focused
  * and sleep. The stage C part (the answerless phone notice) belongs to I-C.
  *
- * F10 has NOT passed. Two gaps belong to other lanes, each written below as `it.fails` with the
+ * F10 has NOT passed. One gap belongs to another lane, written below as `it.fails` with the
  * required assertions. Drop `.fails` with the fix.
  * - An elicitation dialog is read as `idle_prompt` (provider plugin).
- * - The product renderer never fills Mission Control's `localSignals` from the escalations live
- *   model, so a stall reaches no row (see `desktop.ts`).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startDesktop, type Desktop } from './desktop';
@@ -187,8 +185,7 @@ describe.skipIf(process.platform === 'win32')('F10 attended sessions', () => {
     expect(kinds()).toHaveLength(2);
   });
 
-  // Ninebrains: known gap, for V-01 or E-05. No renderer subscription to the signals live model.
-  it.fails('KNOWN GAP: shows a stall on its row, in Needs you in the second window', async () => {
+  it('shows a stall on its row, in Needs you in the second window', async () => {
     await startWorking(['one']);
     await desktop.run(16);
     expect(desktop.row('one')).toMatchObject({ group: 'working', stall: 'first' });

@@ -1,5 +1,5 @@
 import type { GitCredentialsSessionSpec } from '@emdash/core/primitives/git-credentials/api';
-import type { HostRef } from '@emdash/core/primitives/host/api';
+import { isLocalHostRef, type HostRef } from '@emdash/core/primitives/host/api';
 import type { TuiAgentStartInput } from '@emdash/core/runtimes/tui-agents/api';
 import { and, eq } from 'drizzle-orm';
 import { conversationRegistryTable as conversations } from '@core/features/conversations/api/node/registry';
@@ -11,6 +11,7 @@ import type {
 import { pluginSkipArgs } from '@core/features/conversations/api/plugin-skip';
 import {
   agentGitHubCliEnv,
+  isNinebrainsProject,
   isNinebrainsRepo,
 } from '@core/features/exec-runs/api/node/factory-credentials';
 import type { TaskSessionLaunchContextSource } from '@core/features/tasks/api/node/task-session-launch-context';
@@ -58,6 +59,11 @@ export type TuiConversationProviderDependencies = {
     host: HostRef;
     agent?: boolean;
   }): Promise<GitCredentialsSessionSpec | undefined>;
+  /**
+   * Ninebrains: H-05, every remote URL of the project's repository, read on the project's host.
+   * Rejects when they cannot be read.
+   */
+  getProjectRemoteUrls(projectId: string): Promise<string[]>;
   /**
    * Ninebrains: per-lane launch overrides (extra CLI args and env), merged
    * after the provider config. `undefined` leaves the launch untouched.
@@ -193,7 +199,10 @@ export class TuiConversationProvider implements ConversationProvider {
       FACTORY_ENABLED &&
       !laneLaunch &&
       conversation.providerId === 'claude' &&
-      isNinebrainsRepo(this.taskPath);
+      (isLocalHostRef(this.host)
+        ? isNinebrainsRepo(this.taskPath)
+        : // The task path is on the other host, so the project's repository decides.
+          await isNinebrainsProject(() => this.dependencies.getProjectRemoteUrls(this.projectId)));
     const sessionId = makePtySessionId(this.projectId, this.taskId, conversation.id);
 
     return {

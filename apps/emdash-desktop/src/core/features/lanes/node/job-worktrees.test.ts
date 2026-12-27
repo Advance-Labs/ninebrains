@@ -59,7 +59,7 @@ function setup(options: { provider?: 'claude' | 'codex'; freeGb?: number; baseRe
     freeDiskGb: async () => options.freeGb ?? 100,
   });
   let n = 0;
-  const assigned = () => {
+  const assigned = (baseBranch?: string) => {
     const laneId = `lane${++n}`;
     brain.upsertLane(APP, {
       id: laneId,
@@ -72,6 +72,7 @@ function setup(options: { provider?: 'claude' | 'codex'; freeGb?: number; baseRe
       projectId: 'p1',
       title: 't',
       repo: 'o/r',
+      ...(baseBranch ? { baseBranch } : {}),
       source: {
         kind: 'manual',
         externalId,
@@ -124,6 +125,19 @@ describe('factory job worktrees', () => {
     expect((await f.worktrees.provision(job)).success).toBe(true);
     expect(f.brain.getJob(APP, job.id).landing?.baseBranch).toBe('main');
     await f.worktrees.reap(job.id);
+  });
+
+  it('forks a job on the project base from the ref the project tracks', async () => {
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    const f = setup({ baseRef: 'origin/main' });
+    const [same, other] = [f.assigned('main'), f.assigned('dev')];
+    git('branch', '-f', 'dev', 'main');
+    for (const job of [same, other]) {
+      expect((await f.worktrees.provision(job)).success).toBe(true);
+      expect(f.brain.getJob(APP, job.id).landing?.baseBranch).toBe(job.baseBranch);
+    }
+    expect(f.create.mock.calls.map(([input]) => input.baseRef)).toEqual(['origin/main', 'dev']);
+    for (const job of [same, other]) await f.worktrees.reap(job.id);
   });
 
   it.each([
