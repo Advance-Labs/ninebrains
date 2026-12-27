@@ -9,7 +9,11 @@ import {
   createFakeSecretStore,
   createFakeTokenMinter,
 } from '../../api/fakes/ports';
-import { createInMemoryFleet, createInMemoryHeartbeat } from '../../api/fakes/services';
+import {
+  createInMemoryFleet,
+  createInMemoryHeartbeat,
+  createInMemoryProposals,
+} from '../../api/fakes/services';
 import type { MonitorConfig } from '../../api/monitor';
 import { createMonitor } from './index';
 
@@ -47,6 +51,7 @@ function setup() {
         heartbeat: createInMemoryHeartbeat(base),
         secrets,
         tokenMinter: createFakeTokenMinter(),
+        proposals: createInMemoryProposals(),
       },
       { fetch: request as typeof fetch }
     );

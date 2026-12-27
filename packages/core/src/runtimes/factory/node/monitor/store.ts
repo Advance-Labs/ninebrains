@@ -2,7 +2,7 @@
 import type { FactoryEvent } from '../../api/events';
 import { openFactoryDb } from '../db';
 
-/** Longer than any source looks back, so a pruned event cannot come back as a new one. */
+/** Since a source last returned the event: a quiet one returns its newest on every poll. */
 const SEEN_RETENTION_MS = 30 * 24 * 3_600_000;
 
 const SCHEMA = `
@@ -18,7 +18,7 @@ export function createMonitorStore(stateDir: string, now: () => number) {
   const write = db.prepare('INSERT OR REPLACE INTO monitor (key, data) VALUES (?, ?)');
   const remove = db.prepare('DELETE FROM monitor WHERE key = ?');
   const seen = db.prepare('SELECT 1 FROM monitor_seen WHERE id = ?');
-  const see = db.prepare('INSERT OR IGNORE INTO monitor_seen (id, at) VALUES (?, ?)');
+  const see = db.prepare('INSERT OR REPLACE INTO monitor_seen (id, at) VALUES (?, ?)');
   const prune = db.prepare('DELETE FROM monitor_seen WHERE at < ?');
 
   return {
@@ -44,7 +44,7 @@ export function createMonitorStore(stateDir: string, now: () => number) {
       db.exec('BEGIN IMMEDIATE');
       try {
         const at = now();
-        for (const id of fresh.keys()) see.run(id, at);
+        for (const { id } of events) see.run(id, at);
         prune.run(at - SEEN_RETENTION_MS);
         write.run(source, JSON.stringify(cursor));
         db.exec('COMMIT');

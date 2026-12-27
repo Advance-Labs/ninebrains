@@ -7,7 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FactoryEvent } from '../../api/events';
 import { createInMemoryEscalations } from '../../api/fakes/escalations';
 import { createFakeAuditLog, createFakeSecretStore } from '../../api/fakes/ports';
-import { createInMemoryFleet, createInMemoryHeartbeat } from '../../api/fakes/services';
+import {
+  createInMemoryFleet,
+  createInMemoryHeartbeat,
+  createInMemoryProposals,
+} from '../../api/fakes/services';
 import type { FleetRow } from '../../api/fleet';
 import type { GitHubAppTokenMinter } from '../../api/ports';
 import { startFakeGitHub } from './fake-github';
@@ -116,6 +120,7 @@ async function start({
       escalations,
       fleet,
       secrets: createFakeSecretStore(),
+      proposals: createInMemoryProposals(),
       tokenMinter: { mint },
     },
     { fetch: github.fetch }

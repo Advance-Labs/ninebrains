@@ -2233,3 +2233,10 @@ No file inherited from Emdash changed. The GitHub source, the monitor's config, 
 send-identity wiring (`packages/core/src/runtimes/factory/node/monitor/`, `node/db.ts`) and the edits
 to `api/`, `node/secrets/github-app.ts` and `docs/THREAT-MODEL.md` are all fork code. `node/db.ts` is
 byte-identical to E-01's, so either branch may merge first.
+
+## 151. Software factory P-03: Sentinel Linear and Slack sources (`sf/p-03`)
+
+No file inherited from Emdash changed. The two sources (`packages/core/src/runtimes/factory/node/monitor/`)
+and the edits to `api/monitor.ts`, `api/runtime.ts` and `docs/THREAT-MODEL.md` are fork code. The Linear
+query mirrors `packages/plugins/src/issues/impl/linear/queries.ts` instead of importing it, because
+`@emdash/plugins` depends on `@emdash/core`.

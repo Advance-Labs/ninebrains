@@ -22,6 +22,7 @@ async function run(options: {
   linear?: string;
   botId?: string | null;
   viewer?: object;
+  config?: MonitorConfig;
   offline?: boolean;
 }) {
   const secrets = createFakeSecretStore();
@@ -42,7 +43,7 @@ async function run(options: {
     onDigest: () => {},
   });
   const check = () =>
-    checkSendIdentities(config, {
+    checkSendIdentities(options.config ?? config, {
       secrets,
       fetch,
       publish: (input) => escalations.publish({ role: 'host', deviceId: null }, input),
@@ -92,6 +93,19 @@ describe('send identity check', () => {
       dedupeKey: `host:send-identity:${source}`,
     });
     expect(JSON.stringify(escalations)).not.toContain('fixture');
+  });
+
+  it.each([
+    ['a different GitHub login', config.github],
+    ['no GitHub source', null],
+  ])('knows Lucas by `linear.user` with %s', async (_name, github) => {
+    const linear = { teams: ['ADV'], user: 'Lucas K', sendAllowed: true };
+    const { result } = await run({
+      config: { ...config, github, linear },
+      viewer: { ...app, displayName: 'lucas k' },
+    });
+    expect(result.identities.linear).toBe('mismatch');
+    expect(result.config.linear?.sendAllowed).toBe(false);
   });
 
   it('never sends an xoxp- token anywhere', async () => {

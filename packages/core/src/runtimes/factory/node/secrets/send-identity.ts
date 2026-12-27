@@ -62,7 +62,7 @@ async function slackIdentity(request: typeof fetch, token: string): Promise<Iden
 async function linearIdentity(
   request: typeof fetch,
   secret: string,
-  userLogin: string | null
+  userName: string | null
 ): Promise<Identity> {
   const { token, scopes } = parseLinearSecret(secret);
   if (!scopes || [...new Set(scopes)].sort().join(' ') !== LINEAR_SCOPES) return 'mismatch';
@@ -71,9 +71,9 @@ async function linearIdentity(
   });
   const viewer = (reply['data'] as { viewer?: Record<string, unknown> } | undefined)?.viewer;
   if (!viewer) return 'unverified';
-  const login = userLogin?.toLowerCase();
+  const user = userName?.toLowerCase();
   const isUser = [viewer['name'], viewer['displayName']].some(
-    (name) => login !== undefined && String(name).toLowerCase() === login
+    (name) => user !== undefined && String(name).toLowerCase() === user
   );
   return viewer['app'] === true && !isUser ? 'bot' : 'mismatch';
 }
@@ -95,7 +95,11 @@ export async function checkSendIdentities(
         identity =
           source === 'slack'
             ? await slackIdentity(request, secret.data)
-            : await linearIdentity(request, secret.data, config.github?.user ?? null);
+            : await linearIdentity(
+                request,
+                secret.data,
+                config.linear?.user ?? config.github?.user ?? null
+              );
       }
     } catch {
       // stays unverified
