@@ -1,0 +1,7 @@
+[Unit]
+Description=Write the tailnet status the factory reads
+RequiresMountsFor=/var/lib/ninebrains-state /var/lib/ninebrains-factory
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/ninebrains/tailnet-status.sh

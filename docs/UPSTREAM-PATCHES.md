@@ -2342,3 +2342,14 @@ conflict keep E-03's, and in `services.ts` call it before `createIntake` with
 `factoryClient: factoryHost?.client`. `onConnected` in the factory client and `factory-host-fixture.ts`
 are byte-identical to E-03's. `sf/v-02` makes the client in `create-factory-host-service.ts` and can
 replace it while the app runs: there must be one client, and intake must follow the one that is current.
+
+## 167. Software factory O-01: host image (`sf/o-01`)
+
+One file inherited from Emdash changed:
+
+- `apps/workspace-server/scripts/package.ts`: builds `@ninebrains/brain-core` before
+  `@emdash/core`. Without it the server bundle is not self-contained (C0-C's factory contracts).
+
+`apps/workspace-server/image/`, its tests and
+`apps/workspace-server/docs/host-image.md` are new fork code. `host-setup/setup-wsl.sh`, itself fork
+code, is now `setup-linux.sh` (with `--sha256`); the old name stays as a wrapper.
