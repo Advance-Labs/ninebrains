@@ -152,8 +152,9 @@ function toRow(
   const { stall, escalations } = localFleetInput(signal);
   const jobId = job?.id;
   const hostEscalations = (input.hostEscalations ?? []).filter(
-    ({ kind, state, subject }) =>
+    ({ kind, state, subject, expiresAt }) =>
       state === 'open' &&
+      expiresAt > now &&
       (kind === 'permission' || kind === 'question') &&
       (subject.taskId === null
         ? jobId !== undefined && subject.jobId === jobId

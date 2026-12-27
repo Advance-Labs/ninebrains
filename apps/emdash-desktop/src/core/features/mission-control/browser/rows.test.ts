@@ -429,7 +429,7 @@ describe('the host', () => {
     return escalation('question', { subject: { ...subject, taskId: 't1' }, ...over });
   };
 
-  it('puts a row in Needs you while the host lists its request, and not after a phone answer', () => {
+  it('puts a row in Needs you while the host lists its request, and not once answered or expired', () => {
     const tasks = [task('t1', conversation())];
     const memory: RowMemory = new Map();
     const group = (hostEscalations: MissionInput['hostEscalations']) =>
@@ -439,10 +439,9 @@ describe('the host', () => {
       activity: 'has a question',
       hostEscalations: [{ id: 'question-1' }],
     });
-    expect(group([ask({ state: 'answered' })])).toMatchObject({
-      group: 'working',
-      hostEscalations: [],
-    });
+    for (const over of [{ state: 'answered' as const }, { expiresAt: NOW }]) {
+      expect(group([ask(over)])).toMatchObject({ group: 'working', hostEscalations: [] });
+    }
   });
 
   it('finds the row of a job, and leaves drafts and host alarms out of the rows', () => {

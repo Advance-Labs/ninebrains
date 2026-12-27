@@ -8,7 +8,7 @@ import {
 import { err, ok } from '@emdash/shared';
 import { createScope } from '@emdash/shared/concurrency';
 import { ManualClock } from '@emdash/shared/testing';
-import type { WebSocketLike } from '@emdash/wire/rpc';
+import { WireError, type WebSocketLike } from '@emdash/wire/rpc';
 import { peek } from '@emdash/wire/state';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { BrainJobView } from '@core/features/brain/api';
@@ -233,6 +233,22 @@ it('reads and saves the host settings, each save behind presence', async () => {
   expect(await service.saveMonitor(config)).toMatchObject({ success: true });
   expect(runtime.delivery.hostCaps()).toEqual(caps);
   expect(await service.settings({})).toMatchObject({ data: { caps, monitor: { config } } });
+});
+
+it('says a host is too old for its sources only when the host itself says so', async () => {
+  const { service, runtime, sockets, link } = await setup();
+  const settings = vi.spyOn(runtime.monitor, 'settings');
+  settings.mockImplementationOnce(() => {
+    throw new WireError('HANDLER_ERROR', 'forbidden: monitor.config');
+  });
+  expect(await service.settings({})).toMatchObject({ data: { monitor: null } });
+
+  settings.mockImplementationOnce(() => {
+    link.up = false;
+    sockets.at(-1)!.close();
+    throw new Error('gone');
+  });
+  expect(await service.settings({})).toMatchObject({ error: { type: 'unreachable' } });
 });
 
 it('counts pushes per factory job and the median time to answer', async () => {

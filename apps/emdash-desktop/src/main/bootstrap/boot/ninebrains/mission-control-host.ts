@@ -12,6 +12,7 @@ import {
 import { err, ok, type Result } from '@emdash/shared';
 import type { Scope } from '@emdash/shared/concurrency';
 import { systemClock, type Clock } from '@emdash/shared/scheduling';
+import { WireError } from '@emdash/wire/rpc';
 import { cell, observe, peek, remote } from '@emdash/wire/state';
 import type { BrainJobView } from '@core/features/brain/api';
 import type { BrainService } from '@core/features/brain/node/brain-service';
@@ -46,6 +47,12 @@ const MESSAGES: Partial<Record<FactoryError, HostError>> = {
   expired: { type: 'changed', message: 'This request expired.' },
 };
 
+/** The host answered, but does not know the call (it is older) or does not allow it. */
+const isRefusedCall = (error: unknown) =>
+  error instanceof WireError &&
+  (error.code === 'UNKNOWN_PROCEDURE' ||
+    (error.code === 'HANDLER_ERROR' && error.message.startsWith('forbidden:')));
+
 /** Every failure of a host call as one the renderer can show. */
 async function attempt<T>(
   run: () => Promise<Result<T, { type: FactoryError }>>
@@ -58,6 +65,9 @@ async function attempt<T>(
   } catch (error) {
     if (error instanceof PresenceRefusedError) {
       return err({ type: 'presence', message: error.message });
+    }
+    if (isRefusedCall(error)) {
+      return err({ type: 'refused', message: 'The host does not offer this. Update it.' });
     }
     return err(UNREACHABLE);
   }
@@ -240,8 +250,9 @@ export function createMissionControlHost(deps: {
     async settings() {
       const caps = await call((api) => api.hostCaps.get(undefined, CALL));
       if (!caps.success) return caps;
-      // An older host does not know this call.
       const monitor = await call((api) => api.monitor.config(undefined, CALL));
+      // Only an older host, which refuses this call, has no sources to show.
+      if (!monitor.success && monitor.error.type !== 'refused') return monitor;
       return ok({ caps: caps.data, monitor: monitor.success ? monitor.data : null });
     },
 

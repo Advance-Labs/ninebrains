@@ -113,7 +113,8 @@ export function useMissionRows(): { rows: MissionRow[]; digest: DigestLine[] } {
       tasks: readTasks(),
       jobs,
       signals: new Map(Object.entries(signals.value ?? NO_SIGNALS)),
-      hostEscalations: host?.escalations,
+      // Without the host its last list is old news, and this Mac's own signals cover its sessions.
+      hostEscalations: host?.connection === 'connected' ? host.escalations : undefined,
       loaded: jobViews.ready && board.ready && signals.ready,
     },
     memory,

@@ -1,10 +1,18 @@
 import '@emdash/ui/style.css';
 import { hostCapsSchema, type MonitorConfig } from '@emdash/core/runtimes/factory/api';
+import { err, ok } from '@emdash/shared';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import { HostSettingsSection } from './host-settings';
 import { HostSettingsForm, type HostSettingsFormProps } from './host-settings-form';
+
+const settings = vi.fn();
+vi.mock('@core/features/mission-control/api/browser/client', () => ({
+  getMissionControlClient: async () => ({ settings }),
+}));
 
 beforeAll(() => {
   (
@@ -102,4 +110,42 @@ it('offers no sources when the host cannot say what it watches', async () => {
   await render({ settings: { caps, monitor: null } });
   expect(host.textContent).toContain('Update it');
   expect(field('Watch GitHub')).toBeNull();
+});
+
+it('keeps an unsaved edit while the host does not answer', async () => {
+  const gone = err({ type: 'unreachable', message: 'The factory host did not answer.' });
+  const queryClient = new QueryClient();
+  const poll = () => act(async () => queryClient.refetchQueries());
+  settings.mockResolvedValue(gone);
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <HostSettingsSection />
+      </QueryClientProvider>
+    )
+  );
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(host.textContent).toBe('The factory host did not answer.');
+  });
+
+  settings.mockResolvedValue(ok({ caps, monitor: { config, identities: {} } }));
+  await poll();
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(field('Pushes per day')).not.toBeNull();
+  });
+  expect(host.textContent).not.toContain('did not answer');
+  await act(() => userEvent.fill(field('Pushes per day'), '2'));
+  await act(() => userEvent.fill(field('Your GitHub name'), 'bob'));
+
+  settings.mockResolvedValue(gone);
+  await poll();
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(host.textContent).toContain('did not answer');
+  });
+  expect(field('Pushes per day')?.value).toBe('2');
+  expect(field('Your GitHub name')?.value).toBe('bob');
+  queryClient.clear();
 });

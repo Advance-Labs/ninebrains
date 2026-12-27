@@ -98,7 +98,7 @@ it('shows a stall from the escalations live model on the row of its task', async
   act(() => root.unmount());
 });
 
-it('takes a request out of Needs you once the phone has answered it', async () => {
+it('takes a request out of Needs you once the host is gone or the phone has answered it', async () => {
   tasks.set({});
   const view = document.createElement('div');
   const root = createRoot(view);
@@ -109,7 +109,15 @@ it('takes a request out of Needs you once the phone has answered it', async () =
       expect(view.textContent).toBe(text);
     });
   const { subject } = escalation('question');
-  const asked = escalation('question', { subject: { ...subject, taskId: 't1' } });
+  const asked = escalation('question', {
+    subject: { ...subject, taskId: 't1' },
+    expiresAt: Date.now() + 60_000,
+  });
+  state.set(hostState({ escalations: [asked] }));
+  await shows('t1 needs_you ');
+  // The host's last list is old news once it is gone: this Mac knows its own sessions.
+  state.set(hostState({ connection: 'unreachable', escalations: [asked] }));
+  await shows('t1 working ');
   state.set(hostState({ escalations: [asked] }));
   await shows('t1 needs_you ');
   state.set(hostState({ escalations: [{ ...asked, state: 'answered' }] }));

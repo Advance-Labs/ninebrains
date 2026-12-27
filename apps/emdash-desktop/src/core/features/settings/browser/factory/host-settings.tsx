@@ -9,14 +9,21 @@ const queryKey = ['factory-host-settings'];
 /** The host checks an identity right after a save; this shows its result without a reload. */
 const REFRESH_MS = 10_000;
 
-async function load(): Promise<HostSettings | HostError> {
+/** Throws, so that the query keeps the last settings (and the form its edits) on a failed poll. */
+async function load(): Promise<HostSettings> {
   const result = await (await getMissionControlClient()).settings({});
-  return result.success ? result.data : result.error;
+  if (!result.success) throw new Error(result.error.message);
+  return result.data;
 }
 
 export function HostSettingsSection() {
   const queryClient = useQueryClient();
-  const { data, error } = useQuery({ queryKey, queryFn: load, refetchInterval: REFRESH_MS });
+  const { data, error } = useQuery({
+    queryKey,
+    queryFn: load,
+    refetchInterval: REFRESH_MS,
+    retry: false, // the next refresh is the retry
+  });
 
   const saved = async (
     result: { success: true } | { success: false; error: HostError }
@@ -26,16 +33,18 @@ export function HostSettingsSection() {
     return result.success;
   };
 
-  if (error) return <p className="text-sm text-foreground-error">{error.message}</p>;
-  if (!data) return null;
-  if ('type' in data) return <p className="text-sm text-foreground-muted">{data.message}</p>;
   return (
-    <HostSettingsForm
-      settings={data}
-      onSaveCaps={async (caps) => saved(await (await getMissionControlClient()).saveCaps(caps))}
-      onSaveMonitor={async (config) =>
-        saved(await (await getMissionControlClient()).saveMonitor(config))
-      }
-    />
+    <>
+      {error && <p className="text-sm text-foreground-muted">{error.message}</p>}
+      {data && (
+        <HostSettingsForm
+          settings={data}
+          onSaveCaps={async (caps) => saved(await (await getMissionControlClient()).saveCaps(caps))}
+          onSaveMonitor={async (config) =>
+            saved(await (await getMissionControlClient()).saveMonitor(config))
+          }
+        />
+      )}
+    </>
   );
 }
