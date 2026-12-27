@@ -2,12 +2,15 @@
  * The factory process: the host runtime plus its own status socket (contracts §3.6, R4-25). The
  * gateway (`./gateway`, N-03's) starts here; the placeholder leaves nothing reachable from the network.
  */
-import { chmod, mkdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { heartbeatSchema, monitorStatusSchema } from '@emdash/core/runtimes/factory/api';
 import { createFactoryRuntime } from '@emdash/core/runtimes/factory/node';
 import { createController, defineContract, procedure } from '@emdash/wire/rpc';
 import { z } from 'zod';
 import type { FactoryConfig } from '../config';
+import { EXPIRE_ESCALATIONS_MARKER } from '../daemon/host-databases';
 import { serveSocket } from '../wire/serve-socket';
 import { startGateway } from './gateway';
 
@@ -20,7 +23,12 @@ export const factoryStatusContract = defineContract({
   health: procedure({ input: z.void().optional(), output: healthSchema }),
   doctor: procedure({
     input: z.void().optional(),
-    output: healthSchema.extend({ schemaVersion: z.number(), paused: z.boolean() }),
+    output: healthSchema.extend({
+      schemaVersion: z.number(),
+      paused: z.boolean(),
+      heartbeat: heartbeatSchema,
+      monitor: monitorStatusSchema,
+    }),
   }),
 });
 
@@ -50,6 +58,12 @@ export async function startFactory({
 
   const hostConfig = { ...config, stateDir };
   const runtime = createFactoryRuntime({ config: hostConfig });
+  // Left by a rollback (O-06): nothing open or answered before it is served to anyone.
+  const expireMarker = join(stateDir, EXPIRE_ESCALATIONS_MARKER);
+  if (existsSync(expireMarker)) {
+    runtime.escalations.expireAllOpen();
+    await rm(expireMarker);
+  }
   const startedAt = Date.now();
   const health = () => ({ version: appVersion, uptimeMs: Date.now() - startedAt });
   const controller = createController(factoryStatusContract, {
@@ -58,6 +72,8 @@ export async function startFactory({
       ...health(),
       schemaVersion: FACTORY_DB_SCHEMA_VERSION,
       paused: runtime.heartbeat.current().paused,
+      heartbeat: runtime.heartbeat.current(),
+      monitor: runtime.monitor.status(),
     }),
   });
 
@@ -85,10 +101,27 @@ function checkSchemaVersion(path: string): void {
       String(FACTORY_DB_SCHEMA_VERSION)
     );
     const row = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
-    if (Number(row?.['value']) > FACTORY_DB_SCHEMA_VERSION) {
-      throw new Error('factory.db is from a newer version; upgrade or roll back the server');
-    }
+    refuseNewer(row);
   } finally {
     db.close();
+  }
+}
+
+/** `factory --check`: whether this version can run on the database, without changing it. */
+export function checkFactoryDb(stateDir: string): void {
+  const path = join(stateDir, 'factory.db');
+  if (!existsSync(path)) return;
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    refuseNewer(db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get());
+  } finally {
+    db.close();
+  }
+}
+
+function refuseNewer(row: Record<string, unknown> | undefined): void {
+  if (Number(row?.['value']) > FACTORY_DB_SCHEMA_VERSION) {
+    throw new Error('factory.db is from a newer version; upgrade or roll back the server');
   }
 }

@@ -1,6 +1,13 @@
+import { runDoctor, printAuditLog } from '../daemon/host-doctor';
+import { requireRoot, systemHost } from '../daemon/host-system';
 import type { FactoryCommand } from './types';
 
-/** Stub; owner: O. */
-export const run: FactoryCommand = async () => {
-  throw new Error('doctor is not implemented yet');
+/** `doctor [--audit]`: the one entry point for looking at the host (O-06), with sudo. */
+export const run: FactoryCommand = async ({ args = [] }) => {
+  const audit = args[0] === '--audit';
+  if (args.length > (audit ? 1 : 0)) throw new Error('usage: doctor [--audit]');
+  requireRoot('doctor');
+  const host = systemHost();
+  if (audit) return printAuditLog(host);
+  if (!(await runDoctor(host))) process.exitCode = 1;
 };

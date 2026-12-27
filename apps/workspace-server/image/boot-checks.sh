@@ -49,6 +49,7 @@ check 'dev cannot write anything under /opt/ninebrains' is "runuser -u dev -- fi
 check 'dev cannot move the current link' not as_dev ln -sfn /tmp "$opt/current"
 check 'server, node, claude and codex are installed' \
   test -x "$opt/current/node" -a -x "$opt/current/tools/node/bin/node" -a -x "$opt/current/tools/bin/claude" -a -x "$opt/current/tools/bin/codex"
+check 'the tools have their versions.lock' test -s "$opt/current/versions.lock"
 check 'the pinned claude runs' as_dev env DISABLE_AUTOUPDATER=1 "$opt/current/tools/bin/claude" --version
 check 'unprivileged ports start at 1024' is 'sysctl -n net.ipv4.ip_unprivileged_port_start' 1024
 check 'dev cannot bind port 844' not as_dev "$opt/current/node" -e \

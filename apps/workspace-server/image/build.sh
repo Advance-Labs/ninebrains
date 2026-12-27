@@ -160,6 +160,7 @@ cp -R "$here/rootfs" "$here/units" "$iso/"
 cp "$here/../../../tooling/scripts/gated.mjs" "$here/../../../tooling/scripts/gate-slots.mjs" \
   "$iso/rootfs/usr/local/lib/ninebrains/gate/"
 cp "${files[@]}" "$payloads/$artifact" "$here/../install.sh" "$iso/payloads/"
+cp "$versions_lock" "$iso/payloads/versions.lock"
 if [ -n "$mobile" ]; then cp -R "$mobile" "$iso/payloads/mobile"; fi
 # Removed first: writing over an old file would keep its old mode.
 rm -f "${out:?}/seed.iso"

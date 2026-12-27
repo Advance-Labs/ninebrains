@@ -2107,3 +2107,10 @@ One file inherited from Emdash changed:
 `apps/workspace-server/image/`, its tests and
 `apps/workspace-server/docs/host-image.md` are new fork code. `host-setup/setup-wsl.sh`, itself fork
 code, is now `setup-linux.sh` (with `--sha256`); the old name stays as a wrapper.
+
+## 149. Software factory O-06: pinned host upgrade, rollback and doctor (`sf/o-06`)
+
+No file inherited from Emdash changed. `upgrade`, `rollback` and `doctor` replace C0-C's stubs; they,
+`src/daemon/{host-system,host-upgrade,host-databases,host-doctor,claude-probe}.ts`,
+`src/factory/probe.ts` and the edits to `src/factory/main.ts` and `image/` (all under
+`apps/workspace-server/`) are fork code.
