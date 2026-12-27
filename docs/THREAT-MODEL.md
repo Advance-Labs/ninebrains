@@ -48,6 +48,10 @@ send-identity check have code so far.
 Updated 2026-12-27 (lane P-02): §11's GitHub source has code. Factory PRs are matched by author, head
 repo and published number (X12), and the send-identity check runs at start and on every config change.
 
+Updated 2026-12-27 (lane P-03): §11's Linear and Slack sources have code. Both only read, a Slack token
+that is not `xoxb-` is never sent anywhere, bot and own messages are dropped, and a `factory:ready`
+Linear issue only ever becomes a proposal.
+
 Inputs: plan `2026-09-10-oss-agent-workbench.md` (D5, D6, Phase 6), `docs/SEAMS.md` (§3.6–3.8,
 §3.12–3.14, §3.16–3.17), `brain-remediation-spec.md` (a real RCE in our earlier voice orchestrator),
 the `gates-core` and `citations` READMEs, the brain-core/brain-mcp checkpoint (`06f5d8284`), and the

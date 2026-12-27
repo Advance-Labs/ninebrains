@@ -16,6 +16,8 @@ export const monitorConfigSchema = z.object({
     .object({
       channels: z.array(z.string()),
       dmsAndMentionsOnly: z.boolean().default(true),
+      /** Lucas's Slack member id (`U…`). Without it only mentions of the bot are seen. */
+      user: z.string().optional(),
       sendAllowed: z.boolean().default(false),
     })
     .nullable(),

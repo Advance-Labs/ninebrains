@@ -53,6 +53,7 @@ export interface FactoryParts {
       fleet: FleetService;
       secrets: SecretStore;
       tokenMinter: GitHubAppTokenMinter;
+      proposals: ProposalService;
     }
   ) => MonitorService;
   proposals: (deps: ServiceDeps) => ProposalService;
@@ -85,6 +86,7 @@ export function composeFactoryRuntime(
   const devices = parts.devices({ ...base, verifier });
   const heartbeat = parts.heartbeat(base);
   const delivery = parts.delivery({ ...base, escalations, fleet, devices, push });
+  const proposals = parts.proposals(base);
   const monitor = parts.monitor({
     ...base,
     heartbeat,
@@ -92,8 +94,8 @@ export function composeFactoryRuntime(
     fleet,
     secrets,
     tokenMinter,
+    proposals,
   });
-  const proposals = parts.proposals(base);
   const drafts = parts.drafts({ ...base, escalations, secrets, tokenMinter, triage });
 
   const disposables: Array<() => unknown> = [];

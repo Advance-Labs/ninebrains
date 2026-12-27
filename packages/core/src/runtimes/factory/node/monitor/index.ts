@@ -1,6 +1,6 @@
 /**
- * Owner: P-02 (GitHub, config, send identities) and P-03 (Linear, Slack). Their status, the triage,
- * push and host lines still come from C0-C's fake until the owners replace them.
+ * Owner: P-02 (GitHub, config, send identities) and P-03 (Linear, Slack). The triage, push and host
+ * lines of the status still come from C0-C's fake until the owners replace them.
  *
  * A rejected credential is `auth_expired` in the status; E-06's `credential_rejected` check turns
  * that into the one `host` escalation, so nothing here raises a second one.
@@ -15,14 +15,19 @@ import type {
   FleetService,
   HeartbeatService,
   MonitorService,
+  ProposalService,
   ServiceDeps,
 } from '../../api/services';
 import { checkSendIdentities, type Identity, type SendSource } from '../secrets/send-identity';
 import { createGitHubSource, GITHUB_POLL_MS } from './github';
+import { createLinearSource } from './linear';
 import { createPoller, type Poller } from './poller';
+import { createSlackSource } from './slack';
 import { createMonitorStore } from './store';
 
 const IDENTITY_RETRY_MS = 10 * 60_000;
+/** Linear and Slack (P-03). */
+const CHAT_POLL_MS = 2 * 60_000;
 const OFF: MonitorConfig = { github: null, linear: null, slack: null };
 
 const unverified = (config: MonitorConfig): MonitorConfig => ({
@@ -38,16 +43,25 @@ export function createMonitor(
     fleet: FleetService;
     secrets: SecretStore;
     tokenMinter: GitHubAppTokenMinter;
+    proposals: ProposalService;
   },
   { fetch: request = fetch }: { fetch?: typeof fetch } = {}
 ): Required<MonitorService> {
-  const { clock, audit, heartbeat, escalations, fleet, secrets, tokenMinter } = deps;
+  const { clock, audit, heartbeat, escalations, fleet, secrets, tokenMinter, proposals } = deps;
   const store = createMonitorStore(deps.config.stateDir, () => clock.now());
   // Not an emitter: a listener's error must stop the cursor, and an emitter swallows it.
   const listeners = new Set<(event: FactoryEvent) => void>();
   const others = createInMemoryMonitor({ ...deps, audit: { append: () => {} } });
 
+  const read = {
+    linear: createLinearSource({ secrets, fetch: request }),
+    slack: createSlackSource({ secrets, fetch: request }),
+  };
+
   let github: Poller | null = null;
+  let chat: Partial<Record<SendSource, Poller>> = {};
+  /** Slack is optional: configured without a token it is off, not failing. */
+  let slackOff = false;
   let identities: Partial<Record<SendSource, Identity>> = {};
   let effective = OFF;
   let current = { stop: new AbortController(), done: Promise.resolve() };
@@ -72,6 +86,29 @@ export function createMonitor(
       intervalMs: GITHUB_POLL_MS,
       isPaused: () => heartbeat.current().paused,
       poll: (stop) => source.poll(stop),
+    });
+  }
+
+  function startChat(source: SendSource, config: MonitorConfig, signal: AbortSignal): Poller {
+    return createPoller({
+      clock,
+      intervalMs: CHAT_POLL_MS,
+      isPaused: () => heartbeat.current().paused,
+      async poll(stop) {
+        const cursors = (store.get(source) ?? {}) as Record<string, string>;
+        const found = await read[source](config, { cursors, now: clock.now(), signal: stop });
+        signal.throwIfAborted();
+        if (source === 'slack') slackOff = !found.enabled;
+        // Before the cursor moves, so a crash proposes again rather than never. One issue is one
+        // proposal, also after it was consumed or dismissed.
+        for (const proposal of found.proposals) {
+          if (!proposals.list().some(({ id }) => id === proposal.id)) proposals.add(proposal);
+        }
+        store.deliver(source, found.events, found.cursors, (event) =>
+          listeners.forEach((l) => l(event))
+        );
+        return { error: found.error, retryAt: found.retryAt ?? undefined };
+      },
     });
   }
 
@@ -124,7 +161,11 @@ export function createMonitor(
   function stop(): Promise<unknown> {
     current.stop.abort();
     retry?.dispose();
-    return Promise.all([current.done, github?.dispose()]);
+    return Promise.all([
+      current.done,
+      github?.dispose(),
+      ...Object.values(chat).map((poller) => poller.dispose()),
+    ]);
   }
 
   function start(config: MonitorConfig): void {
@@ -134,6 +175,11 @@ export function createMonitor(
     effective = unverified(config);
     others.configure(config);
     github = config.github && startGitHub(config.github, signal);
+    chat = {};
+    slackOff = false;
+    for (const source of ['linear', 'slack'] as const) {
+      if (config[source]) chat[source] = startChat(source, config, signal);
+    }
     current.done = verify(config, signal);
   }
 
@@ -150,15 +196,21 @@ export function createMonitor(
     status() {
       const status = others.status();
       for (const source of ['linear', 'slack'] as const) {
-        if (identities[source] === 'mismatch') status[source].error = 'config';
+        const poller = chat[source];
+        if (poller) status[source] = poller.status();
+        // The source's own error says more.
+        if (identities[source] === 'mismatch') status[source].error ??= 'config';
       }
+      if (slackOff) status.slack.enabled = false;
       return github ? { ...status, github: github.status() } : status;
     },
     configure(next) {
       stopping = Promise.all([stopping, stop()]);
       store.set('config', next);
       // Turned on again later, the source starts at "now", not where it was left.
-      if (!next.github) store.clear('github');
+      for (const source of ['github', 'linear', 'slack'] as const) {
+        if (!next[source]) store.clear(source);
+      }
       audit.append({
         at: clock.now(),
         type: 'configure',
