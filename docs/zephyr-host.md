@@ -41,9 +41,10 @@ You need a published server version, a Tailscale tailnet, and two SSH key pairs:
    holds the Tailscale key.
 6. **Set up [break-glass SSH](../apps/workspace-server/docs/host-image.md#break-glass-ssh)** and check
    that `ssh nb-host-admin true` asks for your FIDO key and works.
-7. **Sign in as `dev`** to the tools agents use: `git config`, `gh auth login`, `claude`,
-   `codex login`. Every agent on the host can use these, so give GitHub a token limited to the
-   repositories they work on, never your admin login.
+7. **Sign in as `dev`** to the tools agents use: `git config`, `claude`, `codex login`, and GitHub
+   [with the `nb-bot` builder token only](../apps/workspace-server/docs/host-image.md#github-sign-in-for-dev).
+   Never use a token of your own account, however narrow: every agent on the host could approve pull
+   requests as you.
 8. **On each computer**, add `dev@nb-host` as a machine in Ninebrains and turn on tmux for it.
 
 Know these limits:

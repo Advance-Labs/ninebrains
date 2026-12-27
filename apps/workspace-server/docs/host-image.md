@@ -242,6 +242,33 @@ This proves that the inputs still download.
 
 The running host does not change. It gets Ubuntu updates from apt.
 
+### GitHub sign-in for `dev`
+
+Every agent on the host can use `dev`'s GitHub login. Code owner approval is what stops an agent from
+landing its own work, so `dev` signs in **only** with the `nb-bot` builder token: a fine-grained token
+that `nb-bot` owns, for the ninebrains repository, without workflow or administration permission.
+
+- **Never use a token of your own account, however narrow.** Any agent could approve pull requests as
+  you.
+- **Never use the browser flow**, which is what plain `gh auth login` offers. It stores a broad token
+  for whoever is signed in to that browser.
+
+As `dev`, run this alone, paste the token, press Enter, then press Ctrl-D:
+
+```sh
+gh auth login --hostname github.com --git-protocol https --with-token
+```
+
+Then let git use it, and check whose it is:
+
+```sh
+gh auth setup-git --hostname github.com
+gh api user --jq .login
+```
+
+The last command must print `nb-bot`. If it prints anything else, run `gh auth logout` and revoke that
+token on GitHub.
+
 ### Disaster recovery
 
 `factory.db` is never backed up. It **starts empty**: no phones, no push subscriptions, no permission
@@ -258,8 +285,9 @@ to send, and every monitor source starts from now.
 6. After the first boot, run `setup-vbox.ps1 -DetachSeed` and delete `seed.iso`.
 7. Run `doctor`. It must show that the MagicDNS name, the gateway host and the RP ID are the same, and
    that the node is tagged, not ephemeral, with key expiry off.
-8. As `dev`, [restore](catalog-backup.md) the newest `catalog.db` copy, and sign in to git, Claude and
-   Codex again.
+8. As `dev`, [restore](catalog-backup.md) the newest `catalog.db` copy. Sign in to Claude and Codex
+   again, and to GitHub [with the `nb-bot` builder token only](#github-sign-in-for-dev), never with a
+   token of your own account.
 9. Redo these, in this order:
    1. **Secrets.** Enter each one again as `admin`: paste the value, then press Ctrl-D.
 
