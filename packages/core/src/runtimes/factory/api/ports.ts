@@ -101,10 +101,15 @@ export interface AuditEntry {
   deviceId: string | null;
   requestId: string | null;
   bindingHash: string | null;
-  detail: string; // `send` names the exact endpoint
+  detail: string; // `send`: canonical JSON of {endpoint, eventId, target}
 }
 
 /** E-01 implements; the file is chattr +a (O-01). */
 export interface AuditLog {
   append(entry: AuditEntry): void;
+  /**
+   * Whether a `send` entry names this event, in the log or a rotated part of it. P-05 refuses to send
+   * without it.
+   */
+  wasSent?(eventId: string): boolean;
 }

@@ -40,6 +40,16 @@ export function parseLinearSecret(value: string): { token: string; scopes: strin
   return { token: value, scopes: null };
 }
 
+/**
+ * The token to send with, or null when the secret's own shape shows that it is not a bot's. `send`
+ * (P-05) asks again, because the file can be replaced after the check below.
+ */
+export function sendToken(source: SendSource, secret: string): string | null {
+  if (source === 'slack') return secret.startsWith('xoxb-') ? secret : null;
+  const { token, scopes } = parseLinearSecret(secret);
+  return scopes && [...new Set(scopes)].sort().join(' ') === LINEAR_SCOPES ? token : null;
+}
+
 async function postJson(request: typeof fetch, url: string, token: string, body: object) {
   const response = await request(url, {
     method: 'POST',
@@ -52,8 +62,9 @@ async function postJson(request: typeof fetch, url: string, token: string, body:
   return (await response.json()) as Record<string, unknown>;
 }
 
-async function slackIdentity(request: typeof fetch, token: string): Promise<Identity> {
-  if (!token.startsWith('xoxb-')) return 'mismatch';
+async function slackIdentity(request: typeof fetch, secret: string): Promise<Identity> {
+  const token = sendToken('slack', secret);
+  if (token === null) return 'mismatch';
   const reply = await postJson(request, 'https://slack.com/api/auth.test', token, {});
   if (reply['ok'] !== true) return 'unverified';
   return typeof reply['bot_id'] === 'string' ? 'bot' : 'mismatch';
@@ -64,8 +75,8 @@ async function linearIdentity(
   secret: string,
   userName: string | null
 ): Promise<Identity> {
-  const { token, scopes } = parseLinearSecret(secret);
-  if (!scopes || [...new Set(scopes)].sort().join(' ') !== LINEAR_SCOPES) return 'mismatch';
+  const token = sendToken('linear', secret);
+  if (token === null) return 'mismatch';
   const reply = await postJson(request, 'https://api.linear.app/graphql', token, {
     query: 'query { viewer { app name displayName } }',
   });

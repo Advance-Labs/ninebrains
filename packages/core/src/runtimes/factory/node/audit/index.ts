@@ -5,10 +5,42 @@
  * `auditLogPath` (`EMDASH_WS_AUDIT_LOG_PATH`, set by the host image) names a file root made
  * `chattr +a`. It is never created here: a file the factory made could also be rewritten by it.
  */
-import { appendFileSync, closeSync, constants, mkdirSync, openSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  appendFileSync,
+  closeSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+} from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { canonicalJson } from '../../api/canonical';
 import type { AuditLog } from '../../api/ports';
 import type { HostDeps } from '../../api/services';
+
+/**
+ * Rotated parts are `<name>.<time>` next to the log (O-01). The log is read before they are listed,
+ * so a rotation in between hides nothing. Lines are matched as text: a line cut short by a crash
+ * still counts.
+ * ponytail: reads every part on each send; index the ids if the log ever gets large.
+ */
+function wasSentIn(path: string): (eventId: string) => boolean {
+  return (eventId) => {
+    // The id as it stands inside `detail`, which is JSON within JSON.
+    const id = JSON.stringify(canonicalJson({ eventId })).slice(2, -2);
+    const has = (file: string) =>
+      readFileSync(file, 'utf8')
+        .split('\n')
+        .some((line) => line.includes('"type":"send"') && line.includes(id));
+    if (existsSync(path) && has(path)) return true;
+    const dir = dirname(path);
+    return readdirSync(dir)
+      .filter((name) => name.startsWith(`${basename(path)}.`))
+      .some((name) => has(join(dir, name)));
+  };
+}
 
 export function createAudit({ config }: HostDeps): AuditLog {
   const hostPath = config.auditLogPath;
@@ -22,7 +54,10 @@ export function createAudit({ config }: HostDeps): AuditLog {
       }
     };
     write(''); // a missing or read-only log stops the start
-    return { append: (entry) => write(`${JSON.stringify(entry)}\n`) };
+    return {
+      append: (entry) => write(`${JSON.stringify(entry)}\n`),
+      wasSent: wasSentIn(hostPath),
+    };
   }
   if (!config.stateDir) throw new Error('the factory state dir is not set');
   const dir = join(config.stateDir, 'audit');
@@ -30,5 +65,6 @@ export function createAudit({ config }: HostDeps): AuditLog {
   const path = join(dir, 'audit.jsonl');
   return {
     append: (entry) => appendFileSync(path, `${JSON.stringify(entry)}\n`, { mode: 0o600 }),
+    wasSent: wasSentIn(path),
   };
 }

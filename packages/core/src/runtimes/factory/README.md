@@ -41,4 +41,9 @@ the health; the unit (`commands/triage.ts`, uid `nbtriage`) only runs `claude`. 
 pinned CLI, run `node/triage/index.test.ts` with `NB_TRIAGE_CLAUDE` set to its absolute path: it
 checks against a local fake API that the CLI still loads no tool.
 
+A `draft` verdict becomes a `draft` escalation in `node/drafts/index.ts`, or a digest line when its
+source may not send. `send()` there is the only code that posts. It writes the audit log's `send`
+entry before the request and never sends for an event that already has one, so a crash or a rollback
+loses a reply rather than repeating it. A reply that did not go out becomes a digest line.
+
 `fleetPauseSchema` (`api/contract.ts`) is the wire copy of the desktop's `factoryPauseSchema`.

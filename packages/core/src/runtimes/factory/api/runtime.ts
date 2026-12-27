@@ -61,6 +61,7 @@ export interface FactoryParts {
   drafts: (
     deps: ServiceDeps & {
       escalations: EscalationService;
+      fleet: FleetService;
       secrets: SecretStore;
       tokenMinter: GitHubAppTokenMinter;
       triage: TriageModel;
@@ -99,7 +100,15 @@ export function composeFactoryRuntime(
     proposals,
     triage,
   });
-  const drafts = parts.drafts({ ...base, escalations, secrets, tokenMinter, triage, monitor });
+  const drafts = parts.drafts({
+    ...base,
+    escalations,
+    fleet,
+    secrets,
+    tokenMinter,
+    triage,
+    monitor,
+  });
 
   const disposables: Array<() => unknown> = [];
   const model = <Def extends LiveModel, T>(def: Def, read: () => T) => {

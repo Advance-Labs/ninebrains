@@ -52,6 +52,9 @@ Updated 2026-12-27 (lane P-03): §11's Linear and Slack sources have code. Both 
 that is not `xoxb-` is never sent anywhere, bot and own messages are dropped, and a `factory:ready`
 Linear issue only ever becomes a proposal.
 
+Updated 2026-12-27 (lane P-05): §11's send has code. One function posts, only for an answered `send`
+verdict, to the source thread. The audit entry is written first, so an event is never answered twice.
+
 Inputs: plan `2026-09-10-oss-agent-workbench.md` (D5, D6, Phase 6), `docs/SEAMS.md` (§3.6–3.8,
 §3.12–3.14, §3.16–3.17), `brain-remediation-spec.md` (a real RCE in our earlier voice orchestrator),
 the `gates-core` and `citations` READMEs, the brain-core/brain-mcp checkpoint (`06f5d8284`), and the
@@ -632,7 +635,7 @@ the agents or slices expected to close the gap.
 | SEC-48, SEC-49, SEC-55 | Open | Software factory landing, agent credentials and host custody. Jobs and scenarios are in §9 |
 | SEC-50, SEC-51, SEC-52 | Open | Phone gateway, pairing, verdicts and push. Jobs and tests are in §10 |
 | SEC-53 | Open | External text and triage isolation. Jobs and tests are in §11 |
-| SEC-54 | Partial [sf/p-01] | Secret store, token minter and send-identity check (`store.test.ts`, `github-app.test.ts`, `send-identity.test.ts`). Send on verdict is P-05. See §11 |
+| SEC-54 | Partial [sf/p-01] | Secret store, token minter and send-identity check (`store.test.ts`, `github-app.test.ts`, `send-identity.test.ts`). Send on verdict [sf/p-05]: `drafts/index.test.ts`, `audit/index.test.ts`. Open: F13 and F14 on the harness. See §11 |
 
 ## 6. Where the current design already breaks a requirement
 
@@ -961,11 +964,11 @@ contracts §3.2 (`agents/plans/software-factory/01-contracts.md`).
 |---|---|---|---|
 | X1 | Injected text makes triage run a tool that reads secrets or acts | SEC-53: no tools, MCP, plugins, hooks or settings | Test (`packages/core/src/runtimes/factory/node/triage/index.test.ts`: argv and environment snapshot, a run that reports a tool or server is dropped, opt-in probe of the real CLI). Open (F23): the run inside the unit |
 | X2 | Triage or the CLI reads factory state or secrets from disk | SEC-53: separate uid, `InaccessiblePaths` | Open (O-01, F23): only the host can show it |
-| X3 | Injected text redirects a reply to another channel, repo or person | SEC-53: code derives the target from the event | Open (P-05, F13) |
+| X3 | Injected text redirects a reply to another channel, repo or person | SEC-53: code derives the target from the event | Test (`packages/core/src/runtimes/factory/node/drafts/index.test.ts`: a hijacked answer to a Slack DM, and a stored target that changed). Open (F13) |
 | X4 | Injected text starts a job or a merge | SEC-53: proposals only; Start needs presence | Test (`packages/core/src/runtimes/factory/node/monitor/pipeline.test.ts`: a hijacked verdict is only text). Open (J-05, F13, F14) |
-| X5 | A link or mention in a draft leaks data or pings people when sent | SEC-54: listed under the draft; drafts are not editable | Open (P-05, M-02) |
-| X6 | A send without a verdict, after expiry, with changed text, or twice (also after a rollback) | SEC-54: one `send(verdict)`, bound hash, audit log check | Open (P-05, F14) |
-| X7 | A user token on the host posts as Lucas | SEC-54: send-identity check | Partial (`packages/core/src/runtimes/factory/node/secrets/send-identity.test.ts` and `node/monitor/index.test.ts`; the send itself is P-05, F14) |
+| X5 | A link or mention in a draft leaks data or pings people when sent | SEC-54: listed under the draft; drafts are not editable; Slack unfurls nothing | Partial (`packages/core/src/runtimes/factory/node/drafts/index.test.ts`: the hosts and names are listed in the request). Open (M-02, V-05) |
+| X6 | A send without a verdict, after expiry, with changed text, or twice (also after a rollback) | SEC-54: one `send(verdict)`, bound hash, audit entry before the request | Test (`packages/core/src/runtimes/factory/node/drafts/index.test.ts`, `packages/core/src/runtimes/factory/node/audit/index.test.ts`). Open (F14) |
+| X7 | A user token on the host posts as Lucas | SEC-54: send-identity check | Test (`packages/core/src/runtimes/factory/node/secrets/send-identity.test.ts`, `packages/core/src/runtimes/factory/node/monitor/index.test.ts`, and `packages/core/src/runtimes/factory/node/drafts/index.test.ts`: a token swapped after the check is not used). Open (F14) |
 | X8 | Another host user reads or plants a secret, or a symlink redirects a read | SEC-54: owner and mode checks on one descriptor, no symlinks | Test (`packages/core/src/runtimes/factory/node/secrets/store.test.ts`; uid separation is O-01) |
 | X9 | A Sentinel token reaches more repos or permissions than the call needs, or is reused to write | SEC-54: narrowed per call, empty permissions refused | Test (`packages/core/src/runtimes/factory/node/secrets/github-app.test.ts`) |
 | X10 | A token lands in a log | SEC-54: nothing in the store or minter logs; log redaction | Test (`packages/shared/src/logger/redact.test.ts`) |
@@ -974,6 +977,8 @@ contracts §3.2 (`agents/plans/software-factory/01-contracts.md`).
 
 ### Residual risks
 
+- **SEC-54, an approved reply can be lost.** The audit entry comes before the request, so a crash or a
+  dropped connection in between is never retried. A digest line then asks Lucas to check the thread.
 - **SEC-54, Sentinel Issues write.** The Sentinel GitHub App can edit, label or close issues on every
   repo selected for it. A compromised host could do that. A bot edit only demotes a trusted job, so
   it is a denial of service and not a grant of trust.

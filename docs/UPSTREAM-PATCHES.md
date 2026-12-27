@@ -2145,3 +2145,9 @@ The rules, pipeline, proposals and triage unit (`packages/core/src/runtimes/fact
 - `apps/workspace-server/src/config.ts`: `EMDASH_WS_AUDIT_LOG_PATH`, one more factory key. The host
   image points it at its append-only file, so the factory cannot rewrite its own audit log.
 - `apps/workspace-server/src/config.test.ts`: the case for that key.
+
+## 154. Software factory P-05: drafts and send-on-verdict (`sf/p-05`)
+
+No file inherited from Emdash changed. The draft service (`packages/core/src/runtimes/factory/node/drafts/`)
+and the edits to `api/`, `node/audit/`, `node/monitor/index.ts`, `node/secrets/send-identity.ts` and
+`docs/THREAT-MODEL.md` are fork code.
