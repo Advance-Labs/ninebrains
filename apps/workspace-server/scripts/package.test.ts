@@ -43,6 +43,11 @@ describe('workspace-server package helpers', () => {
     expect(parsePackageArgs(['--target', 'linux-x64', '--native']).native).toBe(true);
   });
 
+  it('parses the phone app directory', () => {
+    expect(parsePackageArgs(['--mobile', '../mobile/dist']).mobile).toBe('../mobile/dist');
+    expect(() => parsePackageArgs(['--mobile'])).toThrow(/requires a value/);
+  });
+
   it('parses both explicit package version forms', () => {
     expect(parsePackageArgs(['--version', '1.2.3']).version).toBe('1.2.3');
     expect(parsePackageArgs(['--version=1.2.4-canary.42']).version).toBe('1.2.4-canary.42');

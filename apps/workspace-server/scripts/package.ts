@@ -88,6 +88,10 @@ async function main(): Promise<void> {
   }
 
   validateTargetHosts(options.targets, options.native);
+  // Ninebrains: the factory gateway serves the phone app from the artifact.
+  if (options.mobile !== undefined && !(await pathExists(join(options.mobile, 'index.html')))) {
+    throw new Error(`${options.mobile} has no index.html; run 'nx build @emdash/mobile' first`);
+  }
 
   const packageMetadata = await readPackageMetadata(options.version);
   process.stdout.write(`Workspace-server package version: ${packageMetadata.version}\n`);
@@ -131,6 +135,7 @@ async function main(): Promise<void> {
       adapterAssets,
       verify: options.verify,
       native: options.native,
+      mobileDirectory: options.mobile,
     });
   }
 }
@@ -144,6 +149,7 @@ async function packageTarget(options: {
   adapterAssets: readonly PackageAdapterAssetInfo[];
   verify: boolean;
   native: boolean;
+  mobileDirectory?: string;
 }): Promise<void> {
   const {
     target,
@@ -154,6 +160,7 @@ async function packageTarget(options: {
     adapterAssets,
     verify,
     native,
+    mobileDirectory,
   } = options;
   const onHost = native || target.os === 'darwin';
   const temporaryDirectory = await mkdtemp(join(tmpdir(), `emdash-ws-package-${target.id}-`));
@@ -177,6 +184,7 @@ async function packageTarget(options: {
       ripgrepDistributionDirectory,
       bundleNames,
       adapterAssets,
+      mobileDirectory,
       temporaryDirectory,
     });
     const archivePath = join(
@@ -612,6 +620,7 @@ async function assembleArtifact(options: {
   ripgrepDistributionDirectory: string;
   bundleNames: string[];
   adapterAssets: readonly PackageAdapterAssetInfo[];
+  mobileDirectory?: string;
   temporaryDirectory: string;
 }): Promise<string> {
   const {
@@ -624,6 +633,7 @@ async function assembleArtifact(options: {
     ripgrepDistributionDirectory,
     bundleNames,
     adapterAssets,
+    mobileDirectory,
     temporaryDirectory,
   } = options;
   const artifactDirectory = join(temporaryDirectory, 'artifact', artifactRootName);
@@ -660,6 +670,9 @@ async function assembleArtifact(options: {
     }
   );
   await validateBuiltAdapterDirectory(join(distDirectory, 'adapters'), adapterAssets);
+  if (mobileDirectory !== undefined) {
+    await cp(mobileDirectory, join(artifactDirectory, 'mobile'), { recursive: true });
+  }
 
   await writeFile(launcherPath, createLauncher(packageMetadata.version));
   await chmod(launcherPath, 0o755);
@@ -860,10 +873,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function printUsage(): void {
   process.stdout
-    .write(`Usage: pnpm run package --target <target> [--target <target> ...] [--version <version>] [--verify] [--native]
+    .write(`Usage: pnpm run package --target <target> [--target <target> ...] [--version <version>] [--verify] [--native] [--mobile <dir>]
 
 --native builds Linux native modules on this machine instead of in Docker. The target must match the
 host, which needs a C++ compiler, make and python3. The result requires this host's glibc or newer.
+
+--mobile ships a built phone app (apps/mobile/dist) in the artifact as mobile/.
 
 Targets:
   linux-x64

@@ -1,16 +1,14 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { channelPointerPath, parseChannelPointer } from '@emdash/core/workspace-server';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { stageGitHubRelease } from './github-release';
 import { expectedArtifactNames } from './upload-helpers';
 
-const workflowPath = resolve(
-  import.meta.dirname,
-  '../../../.github/workflows/release-workspace-server.yml'
-);
+const repository = resolve(import.meta.dirname, '../../..');
 // Read as text: importing it would pull the desktop's path aliases into this package.
 const installerPath = resolve(
   import.meta.dirname,
@@ -81,45 +79,112 @@ describe('GitHub workspace-server releases', () => {
   });
 });
 
-describe('release-workspace-server.yml', () => {
-  it('is manual only and pins every action to a commit', async () => {
-    const workflow = (await readFile(workflowPath, 'utf8')).replaceAll('\r\n', '\n');
-    const triggers = /^on:\n((?: .*\n|\n)+)/m.exec(workflow)?.[1] ?? '';
-    const uses = [...workflow.matchAll(/uses: (.+)/g)].map((match) => match[1]);
+// Ninebrains: agents cannot push workflow files, so O-05's changes ship as patches that Lucas applies.
+// These judge the workflows with the patches applied, before and after he does. Once applied, delete
+// the patches and the apply step, so a revert cannot hide.
+describe('workflows', () => {
+  let temp: string;
+  let release: string;
+  let hostImage: string;
 
-    expect([...triggers.matchAll(/^ {2}(\w+):/gm)].map((match) => match[1])).toEqual([
-      'workflow_dispatch',
-    ]);
-    expect(uses.length).toBeGreaterThan(0);
-    for (const action of uses) expect(action).toMatch(/^[\w./-]+@[a-f0-9]{40} # v/);
+  beforeAll(async () => {
+    temp = await mkdtemp(join(tmpdir(), 'nb-workflows-'));
+    await cp(join(repository, '.github/workflows'), join(temp, '.github/workflows'), {
+      recursive: true,
+    });
+    for (const name of ['release-workspace-server', 'host-image']) {
+      const patch = join(repository, `agents/plans/software-factory/patches/O-05-${name}.patch`);
+      const apply = (...args: string[]) =>
+        execFileSync('git', ['apply', ...args, patch], { cwd: temp, stdio: 'pipe' });
+      try {
+        apply('--check');
+      } catch {
+        continue; // Already applied, or stale: the assertions judge the files either way.
+      }
+      apply();
+    }
+    const read = async (name: string) =>
+      (await readFile(join(temp, '.github/workflows', name), 'utf8')).replaceAll('\r\n', '\n');
+    release = await read('release-workspace-server.yml');
+    hostImage = await read('host-image.yml');
   });
 
-  it('gives write access and a token only to the steps that publish', async () => {
-    const workflow = (await readFile(workflowPath, 'utf8')).replaceAll('\r\n', '\n');
-    const jobs = workflow.slice(workflow.indexOf('\njobs:\n')).split(/^ {2}(?=[\w-]+:\n)/m);
-    const writers = jobs.filter((job) => job.includes(': write'));
-    const checkouts = workflow.match(/uses: actions\/checkout@.*\n.*\n.*/g) ?? [];
+  afterAll(async () => {
+    await rm(temp, { recursive: true, force: true });
+  });
 
-    expect(writers.map((job) => job.split(':')[0])).toEqual(['publish']);
-    expect(writers[0]).not.toMatch(/checkout@|pnpm|\bnode /);
-    expect(checkouts.length).toBeGreaterThan(0);
-    for (const checkout of checkouts) expect(checkout).toContain('persist-credentials: false');
-    // A step's env is indented by ten spaces; a job's by six.
-    for (const line of workflow.match(/^.*GH_TOKEN:.*$/gm) ?? []) {
-      expect(line).toMatch(/^ {10}GH_TOKEN/);
+  const jobsOf = (workflow: string) =>
+    new Map(
+      workflow
+        .slice(workflow.indexOf('\njobs:\n'))
+        .split(/^ {2}(?=[\w-]+:\n)/m)
+        .slice(1)
+        .map((job) => [job.split(':')[0] ?? '', job])
+    );
+
+  it('are manual only, pin every action to a commit and keep no checkout credential', () => {
+    for (const workflow of [release, hostImage]) {
+      const triggers = /^on:\n((?: .*\n|\n)+)/m.exec(workflow)?.[1] ?? '';
+      const uses = [...workflow.matchAll(/uses: (.+)/g)].map((match) => match[1]);
+      const checkouts = workflow.match(/uses: actions\/checkout@.*\n.*\n.*/g) ?? [];
+
+      expect([...triggers.matchAll(/^ {2}(\w+):/gm)].map((match) => match[1])).toEqual([
+        'workflow_dispatch',
+      ]);
+      expect(uses.length).toBeGreaterThan(0);
+      for (const action of uses) expect(action).toMatch(/^[\w./-]+@[a-f0-9]{40} # v/);
+      expect(checkouts.length).toBeGreaterThan(0);
+      for (const checkout of checkouts) expect(checkout).toContain('persist-credentials: false');
+      expect(workflow).toMatch(/^permissions:\n {2}contents: read\n\n/m);
     }
   });
 
-  it('never marks a release Latest and publishes the pointer after the version', async () => {
-    const workflow = await readFile(workflowPath, 'utf8');
-    const publishing = workflow
+  it('give write access and a token only to the release steps that need them', () => {
+    const writes = [...jobsOf(release)].flatMap(([name, job]) =>
+      [...job.matchAll(/^ {6}([\w-]+: write)$/gm)].map((match) => `${name} ${match[1]}`)
+    );
+
+    expect(writes).toEqual([
+      'attest id-token: write',
+      'attest attestations: write',
+      'publish contents: write',
+    ]);
+    for (const name of ['attest', 'publish']) {
+      expect(jobsOf(release).get(name)).not.toMatch(/checkout@|pnpm|\bnode /);
+    }
+    // A step's env is indented by ten spaces; a job's by six.
+    for (const line of release.match(/^.*GH_TOKEN:.*$/gm) ?? []) {
+      expect(line).toMatch(/^ {10}GH_TOKEN/);
+    }
+    expect(hostImage).not.toMatch(/: write|GH_TOKEN|secrets\.|gh release/);
+  });
+
+  it('publish the phone app in an attested version that is never rewritten or Latest', () => {
+    const publishing = release
       .split('\n')
       .filter((line) => /gh release create|gh release edit .*--draft=false/.test(line));
 
-    expect(publishing).toHaveLength(3);
-    for (const line of publishing) expect(line).toContain('--prerelease --latest=false');
-    expect(workflow.indexOf('gh release edit "$VERSION_TAG"')).toBeLessThan(
-      workflow.indexOf('gh release upload "$CHANNEL_TAG"')
-    );
+    expect(publishing).toHaveLength(2);
+    for (const line of publishing) {
+      expect(line).toContain('"$VERSION_TAG"');
+      expect(line).toContain('--prerelease --latest=false');
+    }
+    expect(release).not.toMatch(/CHANNEL_TAG|channelTag|verify-pointer/);
+    expect(jobsOf(release).get('build')).toMatch(/nx build @emdash\/mobile[^]*--mobile /);
+    expect(jobsOf(release).get('attest')).toMatch(/needs: stage\n[^]*attest-build-provenance@/);
+    expect(jobsOf(release).get('publish')).toContain('needs: [preflight, stage, attest]');
+    expect(jobsOf(release).get('verify')).toContain('gh attestation verify');
+  });
+
+  it('boot the host image and run the installer tests on GitHub-hosted Ubuntu 24.04', () => {
+    const jobs = [...jobsOf(hostImage).values()];
+
+    expect(jobs).toHaveLength(2);
+    for (const job of jobs) expect(job).toMatch(/^ {4}runs-on: ubuntu-24\.04$/m);
+    expect(hostImage).toContain('--device /dev/kvm');
+    expect(hostImage).toContain('image/boot-test.sh');
+    expect(hostImage).toContain('Invoke-Pester -Path apps/workspace-server/host-setup -CI');
+    // The seed is the test's own: it must not be mistaken for one that suits a real host.
+    expect(hostImage).toMatch(/!.*\/seed\.iso\n/);
   });
 });
