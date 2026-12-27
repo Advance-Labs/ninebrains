@@ -85,6 +85,8 @@ export interface DeviceService extends Observable {
   noteTestPush?(id: string, ref: string): void;
   /** `POST /push-ack` (§3.4): sets `lastTestPushAckAt` if `ref` is the latest, else nothing. */
   ackTestPush?(id: string, ref: string): boolean;
+  /** The push service no longer knows `endpoint`. A subscription renewed since is kept. */
+  dropPushSubscription?(id: string, endpoint: string): void;
   /** Counter rule (§3.4), after a valid assertion: false when the count did not go up. */
   noteSignCount?(id: string, signCount: number): boolean;
   /** Stamps `lastSeenAt` when the device connects. */
@@ -109,6 +111,8 @@ export interface FleetService extends Observable {
   digest(since: number): DigestItem[];
   /** Host time the desktop was last in use (`receivedAt - idleMs`), for E-02's presence rule. */
   desktopActiveAt(): number | null;
+  /** Host time of the last `fleet.publish`, for the "desktop is publishing" half of that rule. */
+  desktopPublishedAt(): number | null;
 }
 
 export interface HeartbeatService extends Observable {
@@ -120,6 +124,8 @@ export interface HeartbeatService extends Observable {
 export interface DeliveryService {
   hostCaps(): HostCaps;
   setHostCaps(caps: HostCaps): void;
+  /** Push health, reported as `monitor.status.push`. */
+  stats(): MonitorStatus['push'];
   dispose(): void;
 }
 

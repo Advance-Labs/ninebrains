@@ -25,6 +25,7 @@ export function createInMemoryFleet({
   const digest: DigestItem[] = [];
   const changes = createEmitter<void>();
   let activeAt: number | null = null;
+  let publishedAt: number | null = null;
 
   /** Re-derived with host time and host escalations; the desktop's group is never trusted. */
   const rows = (): FleetRow[] => {
@@ -52,6 +53,7 @@ export function createInMemoryFleet({
   return {
     publish(deviceId, input) {
       const receivedAt = clock.now();
+      publishedAt = receivedAt;
       activeAt = receivedAt - input.idleMs;
       published.clear(); // one desktop publishes its whole fleet (v1)
       for (const row of input.rows) {
@@ -74,6 +76,7 @@ export function createInMemoryFleet({
     },
     digest: (since) => digest.filter((item) => item.at >= since),
     desktopActiveAt: () => activeAt,
+    desktopPublishedAt: () => publishedAt,
     onChange: (listener) => changes.subscribe(listener),
   };
 }
@@ -108,6 +111,13 @@ export function createInMemoryDelivery(): DeliveryService {
     setHostCaps: (next) => {
       caps = next;
     },
+    stats: () => ({
+      activeSubscriptions: 0,
+      lastPushOkAt: null,
+      consecutiveFailures: 0,
+      pushesToday: 0,
+      pushesThisWeek: 0,
+    }),
     dispose: () => {},
   };
 }
