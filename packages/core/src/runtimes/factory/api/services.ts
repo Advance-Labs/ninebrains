@@ -123,6 +123,14 @@ export interface MonitorService extends Disposable {
    * stores what it needs before it returns: the cursor moves on right after, unless it throws.
    */
   onEvent?(listener: (event: FactoryEvent) => void): Unsubscribe;
+  /**
+   * P-05 takes a suggested reply here. It resolves true once the reply is stored, or false to leave
+   * it as a digest line. The target comes from `event`; the model never names one. A crash can hand
+   * over the same event again.
+   */
+  onDraft?(
+    handler: (draft: { event: FactoryEvent; text: string }) => Promise<boolean>
+  ): Unsubscribe;
 }
 
 export interface ProposalService extends Disposable {

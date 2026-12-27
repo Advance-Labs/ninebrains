@@ -7,6 +7,7 @@ import { createController, WireError, type Controller } from '@emdash/wire/rpc';
 import { canonicalJson, sha256 } from './canonical';
 import { FACTORY_ACCESS, factoryContract, type FactoryAccess } from './contract';
 import { UV_SESSION_MS } from './devices';
+import { groupDigest } from './digest';
 import type { VerdictProof } from './escalations';
 import type { FactoryRuntime } from './runtime';
 
@@ -98,7 +99,7 @@ export function createFactoryController(
       rows: live.rows.host,
       counts: live.counts.host,
     },
-    digest: { list: ({ since }) => ok(fleet.digest(since)) },
+    digest: { list: ({ since }) => ok(groupDigest(fleet.digest(since))) },
     proposals: {
       list: () => ok(proposals.list()),
       consume: ({ id }) => proposals.settle(id, 'consumed'),

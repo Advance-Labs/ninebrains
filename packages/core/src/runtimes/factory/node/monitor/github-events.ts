@@ -56,7 +56,13 @@ function buildText(draft: Draft, body: string | null | undefined, user: string |
 }
 
 const time = z.string();
-const actor = z.object({ login: z.string() }).nullish();
+/** GraphQL names a bot without the `[bot]` that REST ends its login with. */
+const actor = z
+  .object({ login: z.string(), __typename: z.string().optional() })
+  .transform(({ login, __typename }) => ({
+    login: __typename === 'Bot' && !login.endsWith('[bot]') ? `${login}[bot]` : login,
+  }))
+  .nullish();
 const text = z.string().nullish();
 const number = z.number().int().positive();
 
@@ -241,19 +247,20 @@ export function fromCheckRuns(raw: unknown, repo: string, branch: string): GitHu
 // --- GraphQL search ---
 
 const ASSIGNED = `__typename
-  ... on AssignedEvent { createdAt actor { login } assignee { ... on User { login } } }`;
+  ... on AssignedEvent { createdAt actor { __typename login } assignee { ... on User { login } } }`;
 /** Pull requests only: GitHub refuses the whole query if an issue's timeline asks for it. */
 const REVIEW_REQUESTED = `... on ReviewRequestedEvent {
-    createdAt actor { login } requestedReviewer { __typename ... on User { login } }
+    createdAt actor { __typename login } requestedReviewer { __typename ... on User { login } }
   }`;
-const ITEM = `number title body url createdAt updatedAt author { login } repository { nameWithOwner }
-  comments(last: 20) { nodes { fullDatabaseId body url createdAt author { login } } }`;
+const ITEM = `number title body url createdAt updatedAt author { __typename login }
+  repository { nameWithOwner }
+  comments(last: 20) { nodes { fullDatabaseId body url createdAt author { __typename login } } }`;
 const RESULT = `pageInfo { hasNextPage } nodes {
   __typename
   ... on Issue { ${ITEM} timelineItems(last: 10, itemTypes: [ASSIGNED_EVENT]) { nodes { ${ASSIGNED} } } }
   ... on PullRequest {
     ${ITEM}
-    reviews(last: 20) { nodes { fullDatabaseId body url submittedAt author { login } } }
+    reviews(last: 20) { nodes { fullDatabaseId body url submittedAt author { __typename login } } }
     timelineItems(last: 20, itemTypes: [ASSIGNED_EVENT, REVIEW_REQUESTED_EVENT]) {
       nodes { ${ASSIGNED} ${REVIEW_REQUESTED} }
     }
@@ -261,20 +268,28 @@ const RESULT = `pageInfo { hasNextPage } nodes {
 }`;
 export const SEARCH_PAGE = 50;
 /** `involves:` is author, assignee, mentions or commenter, so review requests need their own search. */
-export const SEARCH_QUERY = `query ($issues: String!, $prs: String!, $reviews: String!) {
+export const SEARCH_QUERY = `query ($issues: String!, $prs: String!, $reviews: String!, $stale: String!) {
   issues: search(type: ISSUE, first: ${SEARCH_PAGE}, query: $issues) { ${RESULT} }
   prs: search(type: ISSUE, first: ${SEARCH_PAGE}, query: $prs) { ${RESULT} }
   reviews: search(type: ISSUE, first: ${SEARCH_PAGE}, query: $reviews) { ${RESULT} }
+  stale: search(type: ISSUE, first: ${SEARCH_PAGE}, query: $stale) {
+    nodes { ... on PullRequest { number title url updatedAt repository { nameWithOwner } } }
+  }
 }`;
 
-export function searchVariables(org: string, user: string, since: number) {
-  const updated = `${new Date(since).toISOString().slice(0, 19)}Z`;
+export const STALE_PR_MS = 48 * 3_600_000;
+
+export function searchVariables(org: string, user: string, since: number, now: number) {
+  const iso = (at: number) => `${new Date(at).toISOString().slice(0, 19)}Z`;
+  const updated = iso(since);
   const search = (what: string) =>
     `org:${org} is:open ${what}:${user} updated:>=${updated} sort:updated-asc`;
   return {
     issues: `is:issue ${search('involves')}`,
     prs: `is:pr ${search('involves')}`,
     reviews: `is:pr ${search('review-requested')}`,
+    // The ones that went quiet last come first; older ones were reported when they did.
+    stale: `org:${org} is:pr is:open involves:${user} updated:<=${iso(now - STALE_PR_MS)} sort:updated-desc`,
   };
 }
 
@@ -320,6 +335,13 @@ const searchItemSchema = z.object({
     })
   ),
 });
+const staleItemSchema = z.object({
+  number,
+  title: text,
+  url: z.string(),
+  updatedAt: time,
+  repository: z.object({ nameWithOwner: z.string() }),
+});
 const resultSchema = z.object({
   pageInfo: z.object({ hasNextPage: z.boolean() }),
   nodes: z.array(z.unknown()),
@@ -328,6 +350,7 @@ export const searchResponseSchema = z.object({
   issues: resultSchema,
   prs: resultSchema,
   reviews: resultSchema,
+  stale: z.object({ nodes: z.array(z.unknown()) }),
 });
 export type SearchResponse = z.infer<typeof searchResponseSchema>;
 
@@ -341,7 +364,26 @@ export function fromSearch(response: SearchResponse, user: string): GitHubEvent[
     ...read(response.reviews.nodes, true),
     ...read(response.prs.nodes, false),
     ...read(response.issues.nodes, false),
+    ...response.stale.nodes.flatMap(fromStalePr),
   ];
+}
+
+/** Once per quiet stretch: the id holds the last activity, the time is when it became stale. */
+function fromStalePr(raw: unknown): GitHubEvent[] {
+  const pr = staleItemSchema.safeParse(raw);
+  if (!pr.success) return [];
+  const { number, title, url, updatedAt, repository } = pr.data;
+  return build({
+    kind: 'pr_stale',
+    ref: `stale:${repository.nameWithOwner}#${number}`,
+    repo: repository.nameWithOwner,
+    number,
+    isPr: true,
+    at: new Date(Date.parse(updatedAt) + STALE_PR_MS).toISOString(),
+    url,
+    actor: null,
+    text: [title],
+  });
 }
 
 /**

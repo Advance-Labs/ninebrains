@@ -54,6 +54,7 @@ export interface FactoryParts {
       secrets: SecretStore;
       tokenMinter: GitHubAppTokenMinter;
       proposals: ProposalService;
+      triage: TriageModel;
     }
   ) => MonitorService;
   proposals: (deps: ServiceDeps) => ProposalService;
@@ -63,6 +64,7 @@ export interface FactoryParts {
       secrets: SecretStore;
       tokenMinter: GitHubAppTokenMinter;
       triage: TriageModel;
+      monitor: MonitorService;
     }
   ) => DraftService;
 }
@@ -95,8 +97,9 @@ export function composeFactoryRuntime(
     secrets,
     tokenMinter,
     proposals,
+    triage,
   });
-  const drafts = parts.drafts({ ...base, escalations, secrets, tokenMinter, triage });
+  const drafts = parts.drafts({ ...base, escalations, secrets, tokenMinter, triage, monitor });
 
   const disposables: Array<() => unknown> = [];
   const model = <Def extends LiveModel, T>(def: Def, read: () => T) => {
@@ -186,7 +189,7 @@ export function composeFactoryRuntime(
     async dispose() {
       timer?.dispose();
       // Producers first, then the stores they write to.
-      for (const service of [monitor, heartbeat, delivery, drafts, proposals]) {
+      for (const service of [monitor, heartbeat, delivery, drafts, proposals, triage]) {
         await service.dispose?.();
       }
       for (const store of [fleet, devices, escalations]) await store.dispose?.();

@@ -6,7 +6,11 @@ import { createManualClock, type ManualClock } from '@emdash/shared/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FactoryEvent } from '../../api/events';
 import { createInMemoryEscalations } from '../../api/fakes/escalations';
-import { createFakeAuditLog, createFakeSecretStore } from '../../api/fakes/ports';
+import {
+  createFakeAuditLog,
+  createFakeSecretStore,
+  createFakeTriageModel,
+} from '../../api/fakes/ports';
 import {
   createInMemoryFleet,
   createInMemoryHeartbeat,
@@ -56,7 +60,14 @@ const found = (results: Record<string, { nodes: unknown[]; more?: boolean }>) =>
     nodes: results[key]?.nodes ?? [],
     pageInfo: { hasNextPage: results[key]?.more ?? false },
   });
-  return { data: { issues: page('issues'), prs: page('prs'), reviews: page('reviews') } };
+  return {
+    data: {
+      issues: page('issues'),
+      prs: page('prs'),
+      reviews: page('reviews'),
+      stale: page('stale'),
+    },
+  };
 };
 const searchItem = (type: 'Issue' | 'PullRequest', number: number, extra: object = {}) => ({
   __typename: type,
@@ -121,6 +132,7 @@ async function start({
       fleet,
       secrets: createFakeSecretStore(),
       proposals: createInMemoryProposals(),
+      triage: createFakeTriageModel(),
       tokenMinter: { mint },
     },
     { fetch: github.fetch }
@@ -222,7 +234,43 @@ describe('GitHub source', () => {
       issues: `is:issue org:acme is:open involves:lucas ${tail}`,
       prs: `is:pr org:acme is:open involves:lucas ${tail}`,
       reviews: `is:pr org:acme is:open review-requested:lucas ${tail}`,
+      stale: `org:acme is:pr is:open involves:lucas updated:<=${iso(T0 - 48 * 60 * MINUTE)} sort:updated-desc`,
     });
+  });
+
+  it('reports a PR once when it has been quiet for 48 hours, unless it was so at the start', async () => {
+    const m = await start();
+    await m.configure();
+    const quiet = (number: number, updatedAt: number) => ({
+      number,
+      title: `Title ${number}`,
+      url: `https://github.com/${REPO}/pull/${number}`,
+      updatedAt: iso(updatedAt),
+      repository: { nameWithOwner: REPO },
+    });
+    const since = T0 - 48 * 60 * MINUTE;
+    github.reply('/graphql', {
+      body: found({ stale: { nodes: [quiet(7, since + MINUTE), quiet(8, since - MINUTE)] } }),
+    });
+    await m.round(2 * MINUTE);
+    await m.round(2 * MINUTE);
+    expect(m.events).toMatchObject([
+      { kind: 'pr_stale', thread: '7', actor: null, occurredAt: T0 + MINUTE },
+    ]);
+  });
+
+  it('marks a bot the way the events feed does', async () => {
+    const m = await start();
+    await m.configure();
+    const issue = searchItem('Issue', 8, {
+      body: 'hello @lucas',
+      createdAt: iso(T0 + 1000),
+      author: { __typename: 'Bot', login: 'dependabot' },
+    });
+    github.reply('/graphql', { body: found({ issues: { nodes: [issue] } }) });
+    await m.round(MINUTE);
+    await m.round(MINUTE);
+    expect(m.events).toMatchObject([{ kind: 'mention', actor: 'dependabot[bot]' }]);
   });
 
   it('asks only pull requests for review requests, or GitHub refuses the whole query', () => {

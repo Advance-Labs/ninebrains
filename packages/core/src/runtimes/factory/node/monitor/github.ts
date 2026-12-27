@@ -238,7 +238,7 @@ export function createGitHubSource(options: GitHubSourceOptions) {
   async function search(org: string, user: string, get: Get) {
     const now = clock.now();
     const at = cursor.search[org] ?? { since: now, next: now };
-    const body = { query: SEARCH_QUERY, variables: searchVariables(org, user, at.next) };
+    const body = { query: SEARCH_QUERY, variables: searchVariables(org, user, at.next, now) };
     const reply = graphqlSchema.safeParse((await get('/graphql', { body })).body);
     if (reply.success && reply.data.errors?.some((e) => e.type === 'RATE_LIMITED')) {
       notBefore = Math.max(notBefore, clock.now() + MIN_BACKOFF_MS);

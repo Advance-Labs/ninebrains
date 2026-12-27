@@ -8,6 +8,7 @@ import {
   createFakeAuditLog,
   createFakeSecretStore,
   createFakeTokenMinter,
+  createFakeTriageModel,
 } from '../../api/fakes/ports';
 import {
   createInMemoryFleet,
@@ -52,6 +53,7 @@ function setup() {
         secrets,
         tokenMinter: createFakeTokenMinter(),
         proposals: createInMemoryProposals(),
+        triage: createFakeTriageModel(),
       },
       { fetch: request as typeof fetch }
     );

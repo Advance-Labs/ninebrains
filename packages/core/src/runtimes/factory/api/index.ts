@@ -2,6 +2,7 @@ export * from './canonical';
 export * from './contract';
 export * from './controller';
 export * from './devices';
+export * from './digest';
 export * from './escalations';
 export * from './events';
 export * from './fakes/devices';

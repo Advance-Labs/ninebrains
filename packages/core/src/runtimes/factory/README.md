@@ -15,7 +15,7 @@ and does not change when a lane lands.
 | `node/devices/`, `node/auth/` | N-04 |
 | `node/push/` | N-05 |
 | `node/secrets/` | P-01 |
-| `node/monitor/` | P-02, P-03 |
+| `node/monitor/` | P-02, P-03, P-04 (`rules.ts`, `pipeline.ts`) |
 | `node/triage/`, `node/proposals/` | P-04 |
 | `node/drafts/` | P-05 |
 
@@ -29,5 +29,11 @@ In `apps/workspace-server/src/`:
 | `commands/authorize-desktop.ts` | N-04 |
 | `commands/triage.ts` | P-04 |
 | `commands/{backup,restore,upgrade,rollback,doctor}.ts` | O |
+
+An event goes through `node/monitor/rules.ts`, then to the digest or to the queue in
+`node/monitor/pipeline.ts`, which asks the triage unit. The factory keeps the caps, the back-off and
+the health; the unit (`commands/triage.ts`, uid `nbtriage`) only runs `claude`. After a change of the
+pinned CLI, run `node/triage/index.test.ts` with `NB_TRIAGE_CLAUDE` set to its absolute path: it
+checks against a local fake API that the CLI still loads no tool.
 
 `fleetPauseSchema` (`api/contract.ts`) is the wire copy of the desktop's `factoryPauseSchema`.
