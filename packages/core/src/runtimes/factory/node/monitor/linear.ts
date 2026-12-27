@@ -39,7 +39,11 @@ const ISSUES_QUERY = `
         assignee { ${PERSON} }
         labels(first: 50) { nodes { name } }
         history(first: 10) {
-          nodes { createdAt actor { ... on User { ${PERSON} } } toAssignee { ${PERSON} } }
+          nodes {
+            id createdAt updatedAt
+            actor { ... on User { ${PERSON} } }
+            toAssignee { ${PERSON} }
+          }
         }
       }
     }
@@ -87,7 +91,9 @@ const issueSchema = z.object({
   labels: nodes(z.object({ name: z.string() })),
   history: nodes(
     z.object({
+      id: z.string(),
       createdAt: z.iso.datetime(),
+      updatedAt: z.iso.datetime(),
       actor: person.nullish(),
       toAssignee: person.nullish(),
     })
@@ -228,18 +234,24 @@ export function createLinearSource({
       for (const issue of issues.found) {
         const text = `${issue.title}\n\n${issue.description ?? ''}`.trim();
         const opened = isNew(issue.createdAt);
+        // Linear groups nearby changes into one entry: an assignment can join one that was already
+        // read, which then keeps its `createdAt` and only moves its `updatedAt`.
+        // ponytail: away and back to the user within one entry looks like any other change to it.
         const assignments = issue.history.nodes.filter(
-          (h) =>
-            isUser(h.toAssignee) &&
-            isNew(h.createdAt) &&
-            Date.parse(h.createdAt) > Date.parse(issue.createdAt)
+          (h) => isUser(h.toAssignee) && (isNew(h.createdAt) || isNew(h.updatedAt))
         );
         const found: FactoryEvent[] = [];
         // `isNew` stays true in a quiet team, so an id must not change on a later edit: each event
-        // is keyed on when it happened, and the seen ids drop the repeats.
-        const add = (kind: FactoryEvent['kind'], at: string, actor: Person | null | undefined) =>
+        // is keyed on when it happened, an assignment on its history entry, and the seen ids drop
+        // the repeats.
+        const add = (
+          kind: FactoryEvent['kind'],
+          at: string,
+          actor: Person | null | undefined,
+          key = at
+        ) =>
           found.push({
-            id: `linear:${issue.identifier}:${at}`,
+            id: `linear:${issue.identifier}:${key}`,
             source: 'linear',
             kind,
             externalId: issue.identifier,
@@ -258,8 +270,10 @@ export function createLinearSource({
               : 'issue_opened';
           add(kind, issue.createdAt, issue.creator);
         }
-        for (const h of assignments) add('assigned', h.createdAt, h.actor);
-        if (found.every((event) => event.occurredAt < Date.parse(issue.updatedAt))) {
+        for (const h of assignments) add('assigned', h.updatedAt, h.actor, `assigned:${h.id}`);
+        // Against `createdAt`: a later change can move the `updatedAt` of an assignment already seen.
+        const reported = [...(opened ? [issue] : []), ...assignments];
+        if (reported.every((r) => Date.parse(r.createdAt) < Date.parse(issue.updatedAt))) {
           add('issue_updated', issue.updatedAt, issue.history.nodes[0]?.actor);
         }
         result.events.push(...found);

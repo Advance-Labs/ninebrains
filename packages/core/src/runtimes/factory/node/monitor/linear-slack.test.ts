@@ -149,6 +149,8 @@ interface FakeIssue {
   labels?: string[];
   assignee?: string;
   assignedAt?: number;
+  /** When the history entry was created that Linear grouped the assignment into. */
+  groupedInto?: number;
   state?: string;
 }
 interface FakeComment {
@@ -190,7 +192,9 @@ function linearApi(state: { issues: FakeIssue[]; comments: FakeComment[]; size?:
               nodes: i.assignedAt
                 ? [
                     {
-                      createdAt: iso(i.assignedAt),
+                      id: `history-${i.groupedInto ?? i.assignedAt}`,
+                      createdAt: iso(i.groupedInto ?? i.assignedAt),
+                      updatedAt: iso(i.groupedInto ? i.updatedAt : i.assignedAt),
                       actor: person('ann'),
                       toAssignee: person(i.assignee!),
                     },
@@ -266,7 +270,7 @@ describe('Linear source', () => {
     });
     for (const event of events) factoryEventSchema.parse(event);
     expect(events.find((e) => e.externalId === 'ADV-3')).toMatchObject({
-      id: `linear:ADV-3:${iso(at)}`,
+      id: `linear:ADV-3:assigned:history-${at}`,
       container: 'ADV',
       thread: 'uuid-ADV-3',
       actor: 'ann',
@@ -394,6 +398,43 @@ describe('Linear source', () => {
     issue.assignedAt = issue.updatedAt = at + 20 * MINUTE;
     await run.advance(10 * MINUTE);
     expect(kinds()).toEqual(['issue_opened', 'assigned', 'issue_updated', 'assigned']);
+  });
+
+  // Linear can group nearby changes into one history entry, which keeps its first `createdAt`.
+  it.each([
+    ['whose id was already reported', { age: 90 * MINUTE, later: 0.5 * MINUTE, other: false }],
+    ['the cursor has moved past', { age: 90 * MINUTE, later: 5 * MINUTE, other: true }],
+    ['made when the issue was opened', { age: 0, later: 0.5 * MINUTE, other: false }],
+  ])('reports an assignment grouped into an entry %s, once', async (_name, given) => {
+    const at = START + MINUTE;
+    const issue: FakeIssue = {
+      identifier: 'ADV-3',
+      createdAt: at - given.age,
+      updatedAt: at,
+    };
+    const issues = [issue];
+    const server = await serve(linearApi({ issues, comments: [] }));
+    const run = await start({ url: server.url, clock: new ManualClock(START), config: linear });
+    const assigned = () => run.events.filter((e) => e.kind === 'assigned');
+    await run.advance(2 * MINUTE);
+    expect(run.events).toHaveLength(1);
+    expect(assigned()).toEqual([]);
+
+    if (given.other) {
+      const busy = at + 4 * MINUTE;
+      issues.push({ identifier: 'ADV-9', createdAt: busy, updatedAt: busy });
+      await run.advance(4 * MINUTE);
+    }
+    issue.updatedAt = at + given.later;
+    Object.assign(issue, { assignee: 'Lucas', assignedAt: issue.updatedAt, groupedInto: at });
+    await run.advance(2 * MINUTE);
+    expect(assigned()).toMatchObject([{ externalId: 'ADV-3', occurredAt: at + given.later }]);
+
+    // One more change grouped into the same entry is not another assignment.
+    issue.updatedAt += MINUTE;
+    await run.advance(2 * MINUTE);
+    await run.advance(2 * MINUTE);
+    expect(assigned()).toHaveLength(1);
   });
 
   it('does not repeat a mention after a month with nothing newer', async () => {
