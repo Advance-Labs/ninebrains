@@ -3,6 +3,7 @@
  * (Electron, the window, the log file) and the fork flags, forced on for the test build.
  */
 import { vi } from 'vitest';
+import { machineProbes } from './host-machine';
 
 const host = vi.hoisted(() => {
   const state = {
@@ -32,3 +33,11 @@ vi.mock('@main/host/window', () => ({ isAppFocused: () => host.appFocused }));
 vi.mock('@main/lib/logger', () => ({
   log: { debug: () => {}, info: () => {}, warn: () => {}, error: console.error },
 }));
+/** Stage C: the host's own checks read this Mac's disk and tailnet, so a scenario sets them. */
+vi.mock(
+  '../../../../packages/core/src/runtimes/factory/node/heartbeat/probes',
+  async (original) => {
+    const real = await original<{ hostProbes(config: unknown): object }>();
+    return { hostProbes: (config: unknown) => ({ ...real.hostProbes(config), ...machineProbes }) };
+  }
+);
