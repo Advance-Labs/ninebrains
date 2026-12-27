@@ -332,7 +332,7 @@ describe('digest', () => {
     const phone = await pairedPhone();
     const { fleet } = phone.runtime;
     fleet.addDigest({ ...line, kind: 'proposal', title: 'Fix the flaky test' });
-    fleet.addDigest({ ...line, title: 'Three comments', count: 3 });
+    fleet.addDigest({ ...line, subjectKey: 'pr:o/r#2', title: 'Three comments', count: 3 });
     await unlocked(phone);
     await tab('Digest');
     await expect.element(group('Proposals')).toHaveTextContent('Fix the flaky test');
@@ -342,7 +342,7 @@ describe('digest', () => {
     await expect.element(button(/Start/)).not.toBeInTheDocument();
     await shot('digest');
     // New lines arrive while the digest is open.
-    fleet.addDigest({ ...line, title: 'Just in' });
+    fleet.addDigest({ ...line, subjectKey: 'pr:o/r#3', title: 'Just in' });
     phone.runtime.tick();
     await expect.element(group('Activity')).toHaveTextContent('Just in');
   });
@@ -383,7 +383,7 @@ describe('status', () => {
     const now = Date.now();
     const status: MonitorStatus = {
       ...base,
-      github: { ...base.github, enabled: true, lastOkAt: now - 3 * MINUTE },
+      github: { ...base.github, enabled: true, lastOkAt: now - 3.5 * MINUTE },
       linear: { ...base.linear, enabled: true, error: 'auth_expired', lastOkAt: null },
       push: { ...base.push, activeSubscriptions: 0, consecutiveFailures: 2, pushesToday: 4 },
       host: { ...base.host, rebootRequiredSince: now - 2 * 24 * 60 * MINUTE },

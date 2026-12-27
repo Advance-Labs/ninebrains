@@ -127,7 +127,15 @@ export function createFleet(
     if (changed) persist();
   };
 
-  const checkCaps = () => reconcile(new Set(['cap']), capLines(deps.monitorStatus?.()));
+  const checkCaps = () => {
+    let status: MonitorStatus | undefined;
+    try {
+      status = deps.monitorStatus?.();
+    } catch {
+      return; // a host probe failed, which says nothing about a cap, and must not end the host's tick
+    }
+    reconcile(new Set(['cap']), capLines(status));
+  };
 
   let timer: TimerHandle | undefined;
   /** Rows turn `no_signal` with time alone, so the live models need their own event for it. */
