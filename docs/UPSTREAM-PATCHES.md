@@ -752,6 +752,7 @@ New Ninebrains-only files: `agents/plans/detached-sessions.md`.
 | `src/core/features/settings/browser/components/TerminalSettingsCard.tsx` | Adds bundled Atkinson Hyperlegible Mono under an always-visible "Easier to read" font group and explains its softer, distinctive letter shapes | The installed-font picker only surfaced fonts already present on the host, so users who need less square, more distinguishable terminal text had no reliable built-in option |
 | `src/renderer/main.tsx` | Loads the variable font's normal and italic CSS | The font must be available to xterm on every supported host and retain ANSI italic styling |
 | `package.json` (desktop), `pnpm-lock.yaml` | Adds `@fontsource-variable/atkinson-hyperlegible-mono` 5.3.0 (OFL-1.1) | Bundles the fixed-width accessibility font without relying on an OS font installation |
+
 ## 47. Gate tmux on the binary being available (`ninebrains/auto-update-*`)
 
 Requesting tmux on a host where the `tmux` binary is not installed used to fail the session
@@ -1010,6 +1011,7 @@ throughout — and two `caffeinate` power assertions dying 11ms *earlier* with `
 is what an agent CLI exiting looks like. That points at the sessions ending first and tmux
 exiting behind them, which would mean the "crash" was never one. The next occurrence is what
 decides it.
+
 ## 58. The Brain loses its UI and gains a CLI (`ninebrains/hydra-integration`)
 
 The Brain is now driven from the shell. `packages/brain-cli` adds `brain`, a
@@ -1372,18 +1374,21 @@ reported back the main agent resumed without a `UserPromptSubmit`, so nothing tu
 Chromium's built-in PDF viewer opens the native print panel, which segfaults in AppKit (`PJCSessionHasApplicationSetPrinter`, null session) on macOS 27 (#168). The PDF iframe URL carries `#toolbar=0` so the Print button is gone, and the main window swallows Cmd/Ctrl+P in `before-input-event`.
 
 Files: `apps/emdash-desktop/src/main/host/window.ts`, `apps/emdash-desktop/src/core/features/editor/browser/renderers/pdf-renderer.tsx`.
+
 ## 91. tmux server is never born in a task worktree (`fix/tmux-server-cwd`)
 
 | File | Change | Why |
 |---|---|---|
 | `packages/core/src/services/pty/api/tmux-commands.ts` | `buildTmuxShellLine` runs `new-session` (both variants) from `cd /` and passes the pane's own directory explicitly with `-c "$OLDPWD"` | The tmux server keeps the cwd of the first client that starts it. Started from a task worktree, deleting that task left the server in a dead directory and every later pane died at startup, surfacing only as `can't find session` (#169) |
 | `packages/core/src/services/pty/api/tmux.test.ts` | New e2e case on an isolated `TMUX_TMPDIR`: spawn from worktree A, delete A, spawn from B; the pane is still created in B | Fails on the old line, passes on the new one |
+
 ## 92. Retry a transient attach failure automatically (`fix/project-attach-auto-retry`)
 
 | File | Change | Why |
 |---|---|---|
 | `apps/emdash-desktop/src/core/features/projects/node/project-attachment-manager.ts` | `commitFailure` schedules a bounded retry (`retrySchedules.sequence([2s,5s,15s,30s,60s])`, `systemClock`) when the failure is `unexpected`; `startAttempt(..., isRetry)` bypasses the same-generation and non-eligible-failure guards for that retry; `cancelAttempt` clears the timer; manual `recover()` and a successful attach reset the count. `retrySchedule`/`clock` are injectable options | A 30s workspace-registry scan timeout surfaces as `unexpected`, which is not automatically eligible, and the local Host generation never changes, so the `attemptedHostGeneration` guard parked the Project until app restart (#125). Once the schedule is exhausted it waits for the manual Retry from #127 |
 | `apps/emdash-desktop/src/core/features/projects/node/project-attachment-manager.test.ts` | New test: a first `open` timeout is retried automatically and attaches | Fails without the retry |
+
 ## 93. Component workers exit when orphaned (`fix/orphaned-component-workers`)
 
 Workers survived app exit and were reparented to PID 1 (#126). Shutdown waited on `scope.dispose()`
@@ -1403,6 +1408,7 @@ index links them.
 | File | Change | Why |
 |---|---|---|
 | `agents/README.md` | Two entries under `plans/`: `cross-machine-handoff.md` and `pane-ui-adoptions.md` | Agents find staged plans through this index |
+
 ## 95. System-mode theme slots and a theme contrast gate (`feat/theme-slots-contrast`)
 
 System mode used to follow the OS between fixed Light and Dark. It now reads a per-appearance slot, so the dark side can be Hardstyle. A new test fails CI when any registered theme drops below WCAG AA for body text, or below 3:1 for status colours.
@@ -1415,6 +1421,7 @@ System mode used to follow the OS between fixed Light and Dark. It now reads a p
 | `src/core/primitives/theme/browser/theme-provider.tsx`, `theme-classes.ts`, `index.ts`, `src/renderer/lib/providers/theme-provider.tsx` | System mode resolves through the slot; slots cached in localStorage | Applies the chosen theme |
 | `src/renderer/index.html`, `src/core/primitives/theme/node/theme-classes.test.ts` | Pre-paint script reads the cached slots | The first paint matches the slot; the test pins the key |
 | `src/core/features/settings/browser/components/ThemeCard.tsx` | Dark-slot select shown in System mode | The picker |
+
 ## 96. The completed status says it is unseen (`feat/status-grammar`)
 
 `completed` already behaves as "done, unseen": the conversation store only shows it while
@@ -1426,6 +1433,7 @@ System mode used to follow the OS between fixed Light and Dark. It now reads a p
 | `packages/ui/src/react/components/agent-status/agent-status.tsx` | `completed` label → "Agent finished, not yet viewed" | Names the state the dot actually means |
 | `packages/ui/src/react/components/agent-status/agent-status.stories.tsx` | Story label "Completed (done, unseen)" | The story covers every state |
 | `apps/emdash-desktop/src/core/features/conversations/api/browser/conversation-seen-status.browser.test.ts` | New test of seen/clear and task-level ranking | Guards the behaviour that was untested |
+
 ## 97. README version references stay current (`ninebrains/aeo-seo-gf8jr`)
 
 The README said v0.1.0 was out while v0.2.9 was shipping, which search and answer engines quoted
@@ -1434,6 +1442,7 @@ back as the project's state.
 | File | Change | Why |
 |---|---|---|
 | `README.md` | Live release and stars badges; status line and download table no longer name a version | The README cannot fall behind a release again |
+
 ## 98. A new conversation's PTY takes the pane size on mount (`ninebrains/new-conversation-digpb`)
 
 A conversation opened into a pane that had already calibrated kept its spawn size (seen: 153x88
@@ -2183,3 +2192,8 @@ another. Files inherited from Emdash that changed:
 - `packages/core/src/runtimes/acp/api/models/permissions.ts`: comments.
 - `permission-broker.test.ts`, `cell.test.ts` and Claude's `acp-transform.test.ts`: the cases. Two
   Claude cases that expected an unchanged event now expect the added `toolName`.
+
+## 155. Software factory E-06: host heartbeat, dead-man, Pause, alarms (`sf/e-06`)
+
+No Emdash file changed. Everything is in the factory runtime
+(`packages/core/src/runtimes/factory/`) and `apps/workspace-server/src/factory/`, both fork-only.

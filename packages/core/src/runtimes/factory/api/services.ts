@@ -17,7 +17,7 @@ import type {
 import type { DigestItem, Proposal } from './events';
 import type { FleetRow } from './fleet';
 import type { Heartbeat, HostCaps, MonitorConfig, MonitorStatus } from './monitor';
-import type { AuditLog, Verdict } from './ports';
+import type { AuditLog, SecretName, Verdict } from './ports';
 
 export type FactoryResult<T> = Result<T, { type: FactoryError }>;
 
@@ -115,6 +115,12 @@ export interface HeartbeatService extends Observable {
   current(): Heartbeat;
   pause(deviceId: string, reason: string): void;
   resume(deviceId: string): void;
+  /** `monitor.status.host`. */
+  host(): MonitorStatus['host'];
+  /** The minter or the push sender saw this credential refused, or accepted again. */
+  noteCredential(secret: SecretName, rejected: boolean): void;
+  /** The push service accepted a weekly test push, sent at `sentAt`, for this subscription. */
+  noteTestPush(sub: PushSubscription, sentAt: number): void;
 }
 
 export interface DeliveryService {
@@ -152,6 +158,9 @@ export interface HostConfig {
   pinnedServerSha256?: string;
   vapidSubject?: string;
   deadManUrl?: string;
+  /** Reported by `monitor.status.host`. */
+  appVersion?: string;
+  schemaVersion?: number;
 }
 
 export interface HostDeps {
