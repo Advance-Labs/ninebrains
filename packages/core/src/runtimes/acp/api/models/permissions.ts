@@ -26,6 +26,7 @@ export type AcpPermissionOption = z.infer<typeof acpPermissionOptionSchema>;
 export const acpPermissionBoundSchema = z.object({
   type: z.literal('tool'),
   provider: z.string(),
+  /** The provider's own tool name, or else the ACP `kind`. Never the title: a model may write it. */
   toolName: z.string(),
   toolCallId: z.string(),
   inputJson: z.string().max(16_384),
@@ -39,7 +40,7 @@ export const acpPermissionRequestSchema = z.object({
   /** Display-ready snapshot of the typed tool call that triggered the request. */
   toolCall: toolCallItemSchema,
   options: z.array(acpPermissionOptionSchema),
-  /** Ninebrains: absent when the agent sent no input, or one that cannot be shown whole. */
+  /** Ninebrains: absent when the input is missing, too large, or does not say what would run. */
   bound: acpPermissionBoundSchema.optional(),
 });
 export type AcpPermissionRequest = z.infer<typeof acpPermissionRequestSchema>;

@@ -52,6 +52,8 @@ export type NormalizedEvent =
   | {
       kind: 'tool_call';
       toolCallId: string;
+      /** Ninebrains: the provider's own name for the tool. `title` may be text the model wrote. */
+      toolName?: string;
       title: string;
       toolKind: string | null;
       status: NormalizedToolStatus | null;
@@ -66,6 +68,7 @@ export type NormalizedEvent =
       kind: 'subagent';
       operation?: 'start' | 'update';
       toolCallId: string;
+      toolName?: string;
       title: string;
       status: NormalizedToolStatus | null;
       parentToolCallId: string | null;
@@ -113,6 +116,7 @@ export type NormalizedEvent =
   | {
       kind: 'tool_update';
       toolCallId: string;
+      toolName?: string;
       title?: string | null;
       toolKind?: string | null;
       status?: NormalizedToolStatus | null;

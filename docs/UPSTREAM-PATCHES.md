@@ -2168,3 +2168,18 @@ another. Files inherited from Emdash that changed:
 - `packages/core/src/runtimes/acp/node/session/permission-broker.test.ts`, `cell.test.ts`: the cases.
 - `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts`: creates the factory client, the
   bridge and the fleet publisher, only with `FACTORY_ENABLED` and a stored gateway URL.
+
+## 154. Software factory E-03: what a phone approval names (`sf/e-03`)
+
+- `packages/core/src/primitives/acp-transcript/api/normalized-event.ts`: an optional `toolName` on
+  `tool_call`, `tool_update` and `subagent`: the provider's own name for the tool.
+- `packages/plugins/src/agents/impl/claude/acp-transform.ts`: sets it from
+  `_meta.claudeCode.toolName`. For a shell call the title is the model's own `description`.
+- `packages/core/src/runtimes/acp/node/session/cell.ts`: passes it to the permission broker.
+- `packages/core/src/runtimes/acp/node/session/permission-broker.ts`: signs that name, or else the
+  ACP `kind`, never the title. Without a name, a request whose input does not say what would run has
+  no `bound`, so it is answered only in the app: Codex MCP approvals and forms, a command without its
+  text, SOCKS network access, and any tool of kind `other`.
+- `packages/core/src/runtimes/acp/api/models/permissions.ts`: comments.
+- `permission-broker.test.ts`, `cell.test.ts` and Claude's `acp-transform.test.ts`: the cases. Two
+  Claude cases that expected an unchanged event now expect the added `toolName`.

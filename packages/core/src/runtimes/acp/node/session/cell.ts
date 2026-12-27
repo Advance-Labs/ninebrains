@@ -208,6 +208,10 @@ export class SessionCell {
 
   push(event: NormalizedEvent): void {
     if (event.kind === 'ignored') return;
+    // Ninebrains: before the update can be dropped below; a permission request refers to it.
+    if ('toolName' in event && event.toolName) {
+      this.permissions.nameTool(event.toolCallId, event.toolName);
+    }
 
     const idleTranscriptEvent = this.isIdleAgentTranscriptEvent(event);
     if (idleTranscriptEvent) this.applyEvent({ type: 'AgentActivity', active: true });

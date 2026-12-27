@@ -134,19 +134,31 @@ describe('SessionCell permissions', () => {
 
   it('carries what a phone would approve, only when the agent sent its input', () => {
     const { cell } = makeCell();
+    cell.push({
+      kind: 'tool_call',
+      toolCallId: 'tool-1',
+      toolName: 'Bash',
+      title: 'ls',
+      toolKind: 'execute',
+      status: 'pending',
+      parentToolCallId: null,
+      diffs: [],
+      locations: [],
+    });
     for (const [toolCallId, rawInput] of [
       ['tool-1', { command: 'ls' }],
       ['tool-2', undefined],
     ] as const) {
       void cell.requestPermission({
         sessionId: 'session-1',
-        toolCall: { toolCallId, title: 'Bash', kind: 'execute', rawInput },
+        toolCall: { toolCallId, title: 'List files', kind: 'execute', rawInput },
         options: [],
       });
     }
     const [bound, unbound] = cell.sessionState.pendingPermissions;
     expect(bound.bound).toMatchObject({
       provider: 'claude',
+      toolName: 'Bash',
       toolCallId: 'tool-1',
       inputJson: '{"command":"ls"}',
     });
