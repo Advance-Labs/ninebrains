@@ -142,7 +142,7 @@ export function createLinearSource({
     { cursors, now, signal }: PollContext
   ): Promise<SourcePoll> {
     const teams = config.linear?.teams ?? [];
-    const user = config.github?.user ?? null; // his Linear identity too, as in the send check
+    const user = config.linear?.user ?? config.github?.user ?? null; // as in the send check
     const isUser = (value: Person | null | undefined) =>
       user !== null &&
       [value?.name, value?.displayName].some((n) => n?.toLowerCase() === user.toLowerCase());

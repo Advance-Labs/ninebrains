@@ -276,6 +276,43 @@ describe('Linear source', () => {
     expect(monitor.status().linear.lastOkAt).toBe(START + 2 * MINUTE);
   });
 
+  it.each([
+    ['a different GitHub login', { orgs: [], user: 'Lukce', sendAllowed: false }],
+    ['no GitHub source', null],
+  ])('sees mentions and assignments of `linear.user` with %s', async (_name, github) => {
+    const at = START + MINUTE;
+    const opened = { createdAt: at, updatedAt: at };
+    const old = { createdAt: START - 90 * MINUTE, updatedAt: at };
+    const server = await serve(
+      linearApi({
+        issues: [
+          { identifier: 'ADV-1', ...opened, description: 'ask @Lucas K' },
+          { identifier: 'ADV-2', ...opened, assignee: 'Lucas K' },
+          { identifier: 'ADV-3', ...old, assignee: 'Lucas K', assignedAt: at },
+          { identifier: 'ADV-4', ...opened, assignee: 'Lukce', description: 'ask @Lukce' },
+        ],
+        comments: [{ id: 'c1', body: 'hey @lucas k?', createdAt: at, user: 'ann' }],
+      })
+    );
+    const { events, advance } = await start({
+      url: server.url,
+      clock: new ManualClock(START),
+      config: {
+        github,
+        linear: { teams: ['ADV'], user: 'Lucas K', sendAllowed: false },
+        slack: null,
+      },
+    });
+    await advance(2 * MINUTE);
+    expect(Object.fromEntries(events.map((e) => [e.externalId, e.kind]))).toEqual({
+      'ADV-1': 'mention',
+      'ADV-2': 'assigned',
+      'ADV-3': 'assigned',
+      'ADV-4': 'issue_opened',
+      c1: 'mention',
+    });
+  });
+
   it('reads every page, collapses repeats and keeps its cursor across a restart', async () => {
     const clock = new ManualClock(START);
     const state = {

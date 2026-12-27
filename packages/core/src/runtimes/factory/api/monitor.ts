@@ -10,7 +10,15 @@ export const monitorConfigSchema = z.object({
     })
     .nullable(),
   linear: z
-    .object({ teams: z.array(z.string()), sendAllowed: z.boolean().default(false) })
+    .object({
+      teams: z.array(z.string()),
+      /**
+       * Lucas's Linear display name. Without it `github.user` is used; if that is null or differs
+       * from his Linear name, his mentions and assignments are not recognized.
+       */
+      user: z.string().min(1).optional(),
+      sendAllowed: z.boolean().default(false),
+    })
     .nullable(),
   slack: z
     .object({
