@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { EMDASH_HOOK_VERSION_MARKER } from '@emdash/core/services/agent-plugins/api/plugins/helpers';
 import { describe, expect, it, vi } from 'vitest';
 import { UnsafeArgvError } from '@core/features/exec-runs/api/node/argv-guard';
+import { gateRequestDir } from '@core/features/exec-runs/api/node/sandbox-settings';
 import type { PackLaunch } from '@core/features/packs/api/launch';
 import { launchDir } from './lane-files';
 import {
@@ -143,7 +144,7 @@ describe('SEC-11 lane sandbox settings', () => {
     expect(settings.sandbox.filesystem.denyRead).toEqual(
       expect.arrayContaining([join(userDataDir, 'ninebrains'), join(userDataDir, 'wt', 'lane-2')])
     );
-    expect(settings.sandbox.filesystem.allowWrite).toEqual([target.worktree]);
+    expect(settings.sandbox.filesystem.allowWrite).toEqual([target.worktree, gateRequestDir()]);
     const hooks = JSON.stringify(settings.hooks);
     expect(hooks).toContain(EMDASH_HOOK_VERSION_MARKER);
     for (const event of [
