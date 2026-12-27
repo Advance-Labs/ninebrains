@@ -45,6 +45,7 @@ const NOT_SENT: Record<Exclude<SendRefusal, 'no_verdict' | 'stopping'>, string> 
   no_credential: 'the host has no usable credential for this source',
   failed: 'the service did not confirm it. Check the thread before you reply by hand',
 };
+const ROLLED_BACK = 'a rollback of the host expired it';
 
 /** Same source, container and thread, or null when there is no thread a reply could go to. */
 function targetOf({ source, container, thread }: FactoryEvent): DraftTarget | null {
@@ -185,36 +186,45 @@ export function createDrafts(
     }
   }
 
+  function digestNotSent({ id, bound, title, dedupeKey, subject }: Draft, why: string): void {
+    fleet.addDigest({
+      source: bound.target.source,
+      kind: 'draft',
+      subjectKey: dedupeKey.slice('draft:'.length),
+      count: 1,
+      title,
+      summary: `Not sent: ${why}.`,
+      quote: bound.text.slice(0, QUOTE),
+      url: subject.url,
+      escalationId: id,
+      eventId: bound.eventId,
+    });
+  }
+
   async function send(verdict: Verdict): Promise<Result<void, SendRefusal>> {
     const refused = await deliver(verdict);
     if (refused === 'no_verdict' || refused === 'stopping') return err(refused);
-    if (refused) {
-      const { bound, title, dedupeKey, subject } = find(verdict.id)!;
-      fleet.addDigest({
-        source: bound.target.source,
-        kind: 'draft',
-        subjectKey: dedupeKey.slice('draft:'.length),
-        count: 1,
-        title,
-        summary: `Not sent: ${NOT_SENT[refused]}.`,
-        quote: bound.text.slice(0, QUOTE),
-        url: subject.url,
-        escalationId: verdict.id,
-        eventId: bound.eventId,
-      });
-    }
+    if (refused) digestNotSent(find(verdict.id)!, NOT_SENT[refused]);
     const outcome = !refused ? 'applied' : refused === 'expired' ? 'expired' : 'stale';
-    escalations.settle(null, verdict.id, outcome);
+    if (!escalations.settle(null, verdict.id, outcome).success) {
+      // A rollback expired it during the request, and what happened to the reply is already told.
+      escalations.settle(null, verdict.id, 'expired');
+    }
     return refused ? err(refused) : ok();
   }
 
   async function applyVerdicts(): Promise<void> {
     for (const verdict of escalations.verdicts(null)) {
       if (closed) return;
-      if (!find(verdict.id)) continue; // a `host` alarm
+      const draft = find(verdict.id);
+      if (!draft) continue; // a `host` alarm
       try {
-        if (verdict.expired) escalations.settle(null, verdict.id, 'expired');
-        else if (verdict.choiceId === 'send') await send(verdict);
+        if (verdict.expired) {
+          // Only a rollback leaves this to the producer; the sweeper writes its own line.
+          const sent = wasSent(draft.bound.eventId);
+          digestNotSent(draft, sent ? NOT_SENT.already_sent : ROLLED_BACK);
+          escalations.settle(null, verdict.id, 'expired');
+        } else if (verdict.choiceId === 'send') await send(verdict);
         else escalations.settle(null, verdict.id, 'applied'); // discard
       } catch (error) {
         // It stays answered: the next change or start tries again.

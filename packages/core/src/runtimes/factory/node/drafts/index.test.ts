@@ -456,47 +456,93 @@ describe('send on verdict', () => {
     expect(requests).toEqual([]);
   });
 
-  it('never sends twice for one event, also after a rollback and a log rotation', async () => {
-    const { start, sends, auditLogPath, audited } = await setup();
-    const first = start();
-    const source = event();
-    await first.draft(source);
-    await first.answer('send');
-    await first.settled();
-    await first.stop();
-    expect(sends()).toHaveLength(1);
+  it.each([
+    ['answered', 'stale'],
+    ['expired', 'expired'],
+  ])(
+    'never sends twice for one event a rollback left %s, also after a log rotation',
+    async (left, end) => {
+      const { start, sends, auditLogPath, audited } = await setup();
+      const first = start();
+      const source = event();
+      await first.draft(source);
+      await first.answer('send');
+      await first.settled();
+      await first.stop();
+      expect(sends()).toHaveLength(1);
 
-    // The rollback: factory.db goes back to before the send, the audit log does not.
-    const db = new DatabaseSync(join(dir, 'factory.db'));
-    const { data } = db.prepare('SELECT data FROM escalations').get() as { data: string };
-    const record = JSON.parse(data);
-    Object.assign(record.escalation, { state: 'answered', settledAt: null });
-    db.prepare("UPDATE escalations SET state = 'answered', closed_at = NULL, data = ?").run(
-      JSON.stringify(record)
-    );
-    db.close();
-    await rename(auditLogPath, `${auditLogPath}.20270101T000000Z`);
-    await writeFile(auditLogPath, '');
+      // The rollback: factory.db goes back to before the send, the audit log does not.
+      const db = new DatabaseSync(join(dir, 'factory.db'));
+      const { data } = db.prepare('SELECT data FROM escalations').get() as { data: string };
+      const record = JSON.parse(data);
+      Object.assign(record.escalation, { state: left, settledAt: null });
+      db.prepare('UPDATE escalations SET state = ?, closed_at = NULL, data = ?').run(
+        left,
+        JSON.stringify(record)
+      );
+      db.close();
+      await rename(auditLogPath, `${auditLogPath}.20270101T000000Z`);
+      await writeFile(auditLogPath, '');
 
-    const second = start();
-    await second.settled();
-    expect(second.only().state).toBe('stale');
-    expect(second.lines()[0]!.summary).toMatch(/already/);
-    expect(sends()).toHaveLength(1);
-    expect((await audited()).map((e) => e.type)).toEqual(['settle']);
-    // Its event is not drafted again either.
-    expect(await second.draft(source, 'again')).toBe(true);
-    expect(second.only().state).toBe('stale');
-  });
+      const second = start();
+      await second.settled();
+      expect(second.only().state).toBe(end);
+      expect(second.lines()[0]!.summary).toMatch(/already/);
+      expect(sends()).toHaveLength(1);
+      expect((await audited()).map((e) => e.type)).toEqual(['settle']);
+      // Its event is not drafted again either.
+      expect(await second.draft(source, 'again')).toBe(true);
+      expect(second.only().state).toBe(end);
+    }
+  );
 
-  it('settles what a rollback expired', async () => {
-    const { start, requests } = await setup();
-    const { draft, escalations, only, settled } = start();
+  it.each(['open', 'answered'])(
+    'gives an %s draft a rollback expired a digest line',
+    async (was) => {
+      const { start, state, requests } = await setup();
+      const { draft, answer, escalations, only, settled, lines } = start();
+      await draft(event());
+      let pass = () => {};
+      state.ready = new Promise((resolve) => (pass = resolve)); // the send has not gone out yet
+      if (was === 'answered') await answer('send');
+      expect(only().state).toBe(was);
+      escalations.expireAllOpen();
+      pass();
+      await settled();
+      expect(only().state).toBe('expired');
+      expect(lines()).toMatchObject([
+        {
+          kind: 'draft',
+          summary: expect.stringMatching(/^Not sent: .*rollback/),
+          quote: 'On it.',
+          escalationId: only().id,
+        },
+      ]);
+      expect(requests).toEqual([]);
+    }
+  );
+
+  it('does not call a reply unsent when the rollback came during its request', async () => {
+    let arrived = () => {};
+    let reply = () => {};
+    const sending = new Promise<void>((resolve) => (arrived = resolve));
+    const { start, sends } = await setup(({ pathname }) => {
+      if (pathname !== COMMENTS) return undefined;
+      arrived();
+      return new Promise<Response>((resolve) => {
+        reply = () => resolve(Response.json({ id: 1 }, { status: 201 }));
+      });
+    });
+    const { draft, answer, escalations, only, settled, lines } = start();
     await draft(event());
+    await answer('send');
+    await sending;
     escalations.expireAllOpen();
+    reply();
     await settled();
     expect(only().state).toBe('expired');
-    expect(requests).toEqual([]);
+    expect(sends()).toHaveLength(1);
+    expect(lines()).toEqual([]);
   });
 
   it.each<[string, (url: URL) => Response | undefined]>([
