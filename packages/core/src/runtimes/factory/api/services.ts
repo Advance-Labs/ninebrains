@@ -109,6 +109,8 @@ export interface FleetService extends Observable {
   digest(since: number): DigestItem[];
   /** Host time the desktop was last in use (`receivedAt - idleMs`), for E-02's presence rule. */
   desktopActiveAt(): number | null;
+  /** Host time of the last `fleet.publish`, for the "desktop is publishing" half of that rule. */
+  desktopPublishedAt(): number | null;
 }
 
 export interface HeartbeatService extends Observable {
