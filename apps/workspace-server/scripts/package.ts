@@ -21,6 +21,7 @@ import {
   artifactArchiveName,
   artifactChecksumContents,
   artifactRootName,
+  coreBuildFilter,
   createDevPackageVersion,
   createArtifactManifest,
   createLauncher,
@@ -97,11 +98,10 @@ async function main(): Promise<void> {
   }
 
   process.stdout.write('Building workspace-server package dependencies...\n');
-  for (const packageName of ['@emdash/shared', '@emdash/wire', '@emdash/core']) {
-    await runCommand('pnpm', ['--filter', packageName, 'run', 'build'], {
-      cwd: repositoryDirectory,
-    });
-  }
+  // Ninebrains: core imports fork packages (gates-core, brain-core), so build its whole closure.
+  await runCommand('pnpm', ['--filter', coreBuildFilter, 'run', 'build'], {
+    cwd: repositoryDirectory,
+  });
   const protocolVersion = await readProtocolVersion();
 
   process.stdout.write('Building plugin adapter assets...\n');

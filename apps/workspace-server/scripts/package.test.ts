@@ -1,7 +1,9 @@
+import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import {
   artifactArchiveName,
   artifactChecksumContents,
+  coreBuildFilter,
   createDevPackageVersion,
   createArtifactManifest,
   createLauncher,
@@ -20,6 +22,27 @@ import {
 } from './package-helpers';
 
 describe('workspace-server package helpers', () => {
+  // Ninebrains: a clean checkout has no dist, so every workspace package core imports must be built.
+  it('builds core together with the workspace packages it depends on', () => {
+    const result = spawnSync(
+      'pnpm',
+      ['--filter', coreBuildFilter, 'list', '--depth', '-1', '--json'],
+      { cwd: import.meta.dirname, encoding: 'utf8', shell: process.platform === 'win32' }
+    );
+    expect(result.status, result.stderr).toBe(0);
+    const names = (JSON.parse(result.stdout) as { name: string }[]).map(({ name }) => name);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        '@emdash/citations',
+        '@emdash/core',
+        '@emdash/gates-core',
+        '@emdash/shared',
+        '@emdash/wire',
+        '@ninebrains/brain-core',
+      ])
+    );
+  });
+
   it('parses and deduplicates supported targets', () => {
     expect(
       parsePackageArgs([

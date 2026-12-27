@@ -48,7 +48,7 @@ token, `updatedAt` cursor per team. Linear is the **only** Linear intake
 (R4-9): an issue in a configured team that carries `factory:ready` becomes a proposal with
 `jobSource: {kind: 'linear-issue', externalId: 'ADV-n'}` by rule, without triage; a later event on
 the same issue does not make a second proposal. Slack (new code), v1: DMs to the bot
-(`im:history`) and @mentions of the bot or of Lucas in configured channels (`dmsAndMentionsOnly:
+(`im:history`, and `im:read` to list them) and @mentions of the bot or of Lucas in configured channels (`dmsAndMentionsOnly:
 true` by default); full channel history only when that setting is off. `oldest` cursor per channel,
 honoring `Retry-After`. If S0-a found history readable but throttled for a non-Marketplace app (A4),
 use Slack Socket Mode instead (outbound WebSocket with an app-level token, stored as

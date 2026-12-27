@@ -3,6 +3,7 @@ import type { Result, Unsubscribe } from '@emdash/shared';
 import type { PushPayload, PushSubscription } from './devices';
 import type { EscalationInput, VerdictBinding, VerdictProof } from './escalations';
 import type { TriageVerdict } from './events';
+import type { MonitorStatus } from './monitor';
 
 export type PublishError = 'forbidden_kind' | 'invalid_input' | 'unavailable';
 
@@ -33,6 +34,9 @@ export interface TriageModel {
   }): Promise<
     Result<TriageVerdict, 'invalid_output' | 'capped' | 'auth_expired' | 'rate_limited' | 'failed'>
   >;
+  /** The `triage` line of `monitor.status`. The caps count every caller's runs. */
+  status?(): MonitorStatus['triage'];
+  dispose?(): void;
 }
 
 /** N implements on `web-push`. */
@@ -69,6 +73,10 @@ export interface SecretStore {
 
 /** P implements (node:crypto JWT), host only, Sentinel only. */
 export interface GitHubAppTokenMinter {
+  /**
+   * `repo` is `owner/repo`, or `org/*` for every repo Lucas selected in that org. The second form
+   * takes read permissions only.
+   */
   mint(
     repo: string,
     permissions: Partial<

@@ -2197,3 +2197,46 @@ another. Files inherited from Emdash that changed:
 
 No Emdash file changed. Everything is in the factory runtime
 (`packages/core/src/runtimes/factory/`) and `apps/workspace-server/src/factory/`, both fork-only.
+
+## 156. Software factory P-01: monitor secrets and tokens (`sf/p-01`)
+
+The secret store, token minter and send-identity check (`runtimes/factory/node/secrets/`) are new
+fork code. Files inherited from Emdash that changed:
+
+| File | Change | Why |
+|---|---|---|
+| `packages/shared/src/logger/redact.ts`, `redact.test.ts` | Redacts Slack app, Linear and stateless `ghs_<appId>_<JWT>` GitHub installation tokens (`Ninebrains:` comments) | The host holds all three (SEC-54) |
+| `apps/workspace-server/src/config.ts` | `sentinelAppId` factory key | The App JWT needs the Sentinel App's id |
+
+## 157. Live replicas ignore a refetched snapshot older than what they hold (`sf/p-01`)
+
+| File | Change | Why |
+|---|---|---|
+| `packages/wire/src/live/follower.ts` | The resync loop skips a snapshot of the same generation with a lower sequence than the cursor | An update can overtake the snapshot reply. The replica then went back, and terminal output stayed missing until the next output (tmux's redraw 5 s later, which failed the shared-host test) |
+| `packages/wire/src/live/state/source.ts` | `reseed` always advances the generation, like `LiveLogSource` | Two reseeds in one millisecond would otherwise look like an older snapshot |
+| `packages/wire/src/live/log/live-log.test.ts`, `packages/wire/src/live/state/live-state.test.ts` | One case each | Guard both |
+
+## 158. Software factory P-02: Sentinel GitHub source (`sf/p-02`)
+
+No file inherited from Emdash changed. The GitHub source, the monitor's config, cursors and
+send-identity wiring (`packages/core/src/runtimes/factory/node/monitor/`, `node/db.ts`) and the edits
+to `api/`, `node/secrets/github-app.ts` and `docs/THREAT-MODEL.md` are all fork code. `node/db.ts` is
+byte-identical to E-01's, so either branch may merge first.
+
+## 159. Software factory P-03: Sentinel Linear and Slack sources (`sf/p-03`)
+
+No file inherited from Emdash changed. The two sources (`packages/core/src/runtimes/factory/node/monitor/`)
+and the edits to `api/monitor.ts`, `api/runtime.ts` and `docs/THREAT-MODEL.md` are fork code. The Linear
+query mirrors `packages/plugins/src/issues/impl/linear/queries.ts` instead of importing it, because
+`@emdash/plugins` depends on `@emdash/core`.
+
+## 160. Software factory P-04: rules, digest and triage (`sf/p-04`)
+
+The rules, pipeline, proposals and triage unit (`packages/core/src/runtimes/factory/`,
+`apps/workspace-server/src/commands/triage.ts`) are fork code. Files inherited from Emdash that changed:
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/package.json`, `pnpm-lock.yaml` | `@emdash/gates-core` as a workspace dependency | The triage prompt uses the one existing fence for untrusted text (SEC-19) instead of a second copy |
+| `packages/core/tsdown.config.ts` | `@emdash/gates-core` in the external list (`Ninebrains:` comment) | As for `@ninebrains/brain-core` |
+| `apps/workspace-server/scripts/package.ts`, `package-helpers.ts`, `package.test.ts` | Builds `@emdash/core...` instead of a fixed list of three packages (`Ninebrains:` comments) | On a clean checkout `gates-core` and `brain-core` had no `dist`, so the server bundle kept them as externals and packaging failed. `sf/o-01` adds only `brain-core` to the old list: on conflict keep this version |
