@@ -63,7 +63,15 @@ export interface FactoryParts {
       push: PushSender;
     }
   ) => DeliveryService;
-  monitor: (deps: ServiceDeps & { heartbeat: HeartbeatService }) => MonitorService;
+  monitor: (
+    deps: ServiceDeps & {
+      heartbeat: HeartbeatService;
+      escalations: EscalationService;
+      fleet: FleetService;
+      secrets: SecretStore;
+      tokenMinter: GitHubAppTokenMinter;
+    }
+  ) => MonitorService;
   proposals: (deps: ServiceDeps) => ProposalService;
   drafts: (
     deps: ServiceDeps & {
@@ -107,7 +115,14 @@ export function composeFactoryRuntime(
   const guardedPush = guardPush(push, heartbeat);
   const guardedMinter = guardMinter(tokenMinter, heartbeat);
   const delivery = parts.delivery({ ...base, escalations, fleet, devices, push: guardedPush });
-  const sources = parts.monitor({ ...base, heartbeat });
+  const sources = parts.monitor({
+    ...base,
+    heartbeat,
+    escalations,
+    fleet,
+    secrets,
+    tokenMinter: guardedMinter,
+  });
   // Delivery sends the pushes, so it reports them.
   const monitor: MonitorService = {
     ...sources,

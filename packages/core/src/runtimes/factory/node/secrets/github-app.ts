@@ -1,6 +1,7 @@
 /**
  * Sentinel's GitHub App tokens (SEC-54): an RS256 app JWT buys an installation token narrowed to one
- * repo and the permissions of the call. Tokens stay in memory and are never logged.
+ * repo (or, to read, to one org's selected repos) and the permissions of the call. Tokens stay in
+ * memory and are never logged.
  */
 import { sign } from 'node:crypto';
 import { err, ok } from '@emdash/shared';
@@ -9,6 +10,8 @@ import type { GitHubAppTokenMinter, SecretStore } from '../../api/ports';
 const API = 'https://api.github.com';
 const REFRESH_EARLY_MS = 5 * 60_000;
 const REPO = /^[A-Za-z0-9-]+\/(?!\.{1,2}$)[A-Za-z0-9._-]+$/;
+/** Every selected repo of one org: what the monitor lists, searches and polls. Read only. */
+const ORG = /^([A-Za-z0-9][A-Za-z0-9_-]*)\/\*$/;
 
 export interface GitHubAppTokenMinterOptions {
   secrets: SecretStore;
@@ -63,8 +66,11 @@ export function createGitHubAppTokenMinter({
       const wanted = Object.entries(permissions)
         .filter(([, level]) => level !== undefined)
         .sort(([a], [b]) => a.localeCompare(b));
+      const org = ORG.exec(repo)?.[1];
+      const readOnly = wanted.every(([, level]) => level === 'read');
       // An empty list would get every permission the App has.
-      if (!appId || !REPO.test(repo) || wanted.length === 0) return err('auth');
+      if (!appId || wanted.length === 0) return err('auth');
+      if (org ? !readOnly : !REPO.test(repo)) return err('auth');
 
       const cacheKey = JSON.stringify([repo, wanted]);
       const cached = cache.get(cacheKey);
@@ -80,11 +86,14 @@ export function createGitHubAppTokenMinter({
       }
 
       try {
-        const installation = await call(`/repos/${repo}/installation`, jwt);
+        const installation = await call(
+          org ? `/orgs/${org}/installation` : `/repos/${repo}/installation`,
+          jwt
+        );
         if (!installation.success) return installation;
         const id = Number(installation.data['id']);
         const minted = await call(`/app/installations/${id}/access_tokens`, jwt, {
-          repositories: [repo.split('/')[1]],
+          ...(!org && { repositories: [repo.split('/')[1]] }),
           permissions: Object.fromEntries(wanted),
         });
         if (!minted.success) return minted;
@@ -92,9 +101,7 @@ export function createGitHubAppTokenMinter({
         const expiresAt = Date.parse(String(minted.data['expires_at']));
         if (typeof token !== 'string' || Number.isNaN(expiresAt)) return err('auth');
         // A write token is for the one request its caller is about to make: never reused.
-        if (wanted.every(([, level]) => level === 'read')) {
-          cache.set(cacheKey, { token, expiresAt });
-        }
+        if (readOnly) cache.set(cacheKey, { token, expiresAt });
         return ok({ token, expiresAt });
       } catch {
         return err('network');

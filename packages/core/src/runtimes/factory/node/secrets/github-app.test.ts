@@ -88,7 +88,18 @@ describe('GitHub App token minter', () => {
     expect(first).not.toEqual(second);
   });
 
+  it('covers every selected repo of an org, to read only', async () => {
+    const { minter, fetch } = await setup();
+    const result = await minter.mint('acme/*', { issues: 'read' });
+    expect(result.success).toBe(true);
+    const [lookup, mint] = fetch.mock.calls;
+    expect(lookup![0]).toBe('https://api.github.com/orgs/acme/installation');
+    expect(bodyOf(mint![1])).toEqual({ permissions: { issues: 'read' } });
+  });
+
   it.each([
+    ['a write to a whole org', 'acme/*', { issues: 'write' as const }],
+    ['a partial repo pattern', 'acme/w*', { issues: 'read' as const }],
     ['no permissions (GitHub would grant all of them)', 'acme/widgets', {}],
     ['undefined permissions only', 'acme/widgets', { issues: undefined }],
     ['no owner', 'widgets', { issues: 'read' as const }],
