@@ -65,3 +65,21 @@ describe('threat model: phone gateway, pairing and push', () => {
     assert.match(phone, /SEC-51, residual risk 2\..*Pairing assumes the host is not compromised/s);
   });
 });
+
+describe('threat model: external text and monitor identities', () => {
+  const monitor = doc.split('## 11. External text and monitor identities')[1] ?? '';
+
+  it('has requirements SEC-53 and SEC-54', () => {
+    for (const id of [53, 54]) assert.match(monitor, new RegExp(`^- \\*\\*SEC-${id} `, 'm'));
+  });
+
+  it('gives every X row a requirement and a proof or owner', () => {
+    for (const id of range('X', 12)) {
+      const rows = monitor.split('\n').filter((line) => line.startsWith(`| ${id} |`));
+      assert.equal(rows.length, 1, `${id}: ${rows.length} rows`);
+      const [requirement, proof] = rows[0].split('|').slice(-3, -1);
+      assert.match(requirement, /SEC-5[34]/, `${id}: ${requirement}`);
+      assert.match(proof.trim(), /^(Open|Test|Partial|Accepted)\b/, `${id}: ${proof}`);
+    }
+  });
+});

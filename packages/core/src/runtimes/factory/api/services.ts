@@ -169,6 +169,8 @@ export interface HostConfig {
   /** Reported by `monitor.status.host`. */
   appVersion?: string;
   schemaVersion?: number;
+  /** The Sentinel GitHub App's id. */
+  sentinelAppId?: string;
 }
 
 export interface HostDeps {
