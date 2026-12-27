@@ -46,7 +46,15 @@ export interface FactoryParts {
       push: PushSender;
     }
   ) => DeliveryService;
-  monitor: (deps: ServiceDeps & { heartbeat: HeartbeatService }) => MonitorService;
+  monitor: (
+    deps: ServiceDeps & {
+      heartbeat: HeartbeatService;
+      escalations: EscalationService;
+      fleet: FleetService;
+      secrets: SecretStore;
+      tokenMinter: GitHubAppTokenMinter;
+    }
+  ) => MonitorService;
   proposals: (deps: ServiceDeps) => ProposalService;
   drafts: (
     deps: ServiceDeps & {
@@ -77,7 +85,14 @@ export function composeFactoryRuntime(
   const devices = parts.devices({ ...base, verifier });
   const heartbeat = parts.heartbeat(base);
   const delivery = parts.delivery({ ...base, escalations, fleet, devices, push });
-  const monitor = parts.monitor({ ...base, heartbeat });
+  const monitor = parts.monitor({
+    ...base,
+    heartbeat,
+    escalations,
+    fleet,
+    secrets,
+    tokenMinter,
+  });
   const proposals = parts.proposals(base);
   const drafts = parts.drafts({ ...base, escalations, secrets, tokenMinter, triage });
 

@@ -45,6 +45,9 @@ Updated 2026-12-24 (lane P-01): §11 adds external text, monitor identities and 
 (SEC-53, SEC-54, threats X1 to X12). Only the host secret store, the Sentinel token minter and the
 send-identity check have code so far.
 
+Updated 2026-12-27 (lane P-02): §11's GitHub source has code. Factory PRs are matched by author, head
+repo and published number (X12), and the send-identity check runs at start and on every config change.
+
 Inputs: plan `2026-09-10-oss-agent-workbench.md` (D5, D6, Phase 6), `docs/SEAMS.md` (§3.6–3.8,
 §3.12–3.14, §3.16–3.17), `brain-remediation-spec.md` (a real RCE in our earlier voice orchestrator),
 the `gates-core` and `citations` READMEs, the brain-core/brain-mcp checkpoint (`06f5d8284`), and the
@@ -934,7 +937,8 @@ contracts §3.2 (`agents/plans/software-factory/01-contracts.md`).
     owned by another uid is refused. `$CREDENTIALS_DIRECTORY` is read first. The factory and triage
     have separate directories. Values are never logged.
   - No token of Lucas's is on the host. GitHub uses installation tokens narrowed per call to one
-    repo and the permissions of that call; write tokens are never reused. Slack sends need an
+    repo and the permissions of that call; write tokens are never reused. Only the monitor's reads
+    take a token for all of one org's selected repos, and that form refuses any write permission. Slack sends need an
     `xoxb-` token whose `auth.test` returns a `bot_id`. Linear sends need an OAuth app actor with
     exactly `read` and `comments:create` that is not Lucas. Both are checked at start and on every
     config change; a mismatch turns that source's sending off and raises a `host` escalation.
@@ -954,12 +958,12 @@ contracts §3.2 (`agents/plans/software-factory/01-contracts.md`).
 | X4 | Injected text starts a job or a merge | SEC-53: proposals only; Start needs presence | Open (P-04, J-05, F13, F14) |
 | X5 | A link or mention in a draft leaks data or pings people when sent | SEC-54: listed under the draft; drafts are not editable | Open (P-05, M-02) |
 | X6 | A send without a verdict, after expiry, with changed text, or twice (also after a rollback) | SEC-54: one `send(verdict)`, bound hash, audit log check | Open (P-05, F14) |
-| X7 | A user token on the host posts as Lucas | SEC-54: send-identity check | Partial (`packages/core/src/runtimes/factory/node/secrets/send-identity.test.ts`; P-02 wires it, F14) |
+| X7 | A user token on the host posts as Lucas | SEC-54: send-identity check | Partial (`packages/core/src/runtimes/factory/node/secrets/send-identity.test.ts` and `node/monitor/index.test.ts`; the send itself is P-05, F14) |
 | X8 | Another host user reads or plants a secret, or a symlink redirects a read | SEC-54: owner and mode checks on one descriptor, no symlinks | Test (`packages/core/src/runtimes/factory/node/secrets/store.test.ts`; uid separation is O-01) |
 | X9 | A Sentinel token reaches more repos or permissions than the call needs, or is reused to write | SEC-54: narrowed per call, empty permissions refused | Test (`packages/core/src/runtimes/factory/node/secrets/github-app.test.ts`) |
 | X10 | A token lands in a log | SEC-54: nothing in the store or minter logs; log redaction | Test (`packages/shared/src/logger/redact.test.ts`) |
 | X11 | A flood of events drains the subscription or buries real items | SEC-53: hourly and daily caps, digest grouping | Open (P-04, F19) |
-| X12 | A fork PR names its branch `factory/*` to be ignored | SEC-53: factory PRs matched by repo, author and published number | Open (P-02) |
+| X12 | A fork PR names its branch `factory/*` to be ignored | SEC-53: factory PRs matched by repo, author and published number | Test (`packages/core/src/runtimes/factory/node/monitor/github.test.ts`) |
 
 ### Residual risks
 
