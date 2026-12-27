@@ -23,6 +23,7 @@ import {
 import { basename, dirname, join } from 'node:path';
 import { parseEnv } from 'node:util';
 import { assertNoTools } from './claude-probe';
+import type { CopySlot } from './host-databases';
 import { DEV_UNIT, devDatabases, ROOT_UNITS, type Host } from './host-system';
 import { withFileLock } from './lock';
 
@@ -43,6 +44,10 @@ export type UpgradeRecord = {
   to: Installed;
   /** When the databases were last copied: writes after it can be lost by a rollback. */
   copiedAt: string;
+  /** Where those copies are. */
+  copies: CopySlot;
+  /** What a rollback that did not finish has done: its retry must not stop the factory again. */
+  undone?: { factory: boolean; restored: string[] };
 };
 export type RollbackResult = { version: string; restored: string[]; since: string; until: string };
 
@@ -168,8 +173,11 @@ async function switchTo(host: Host, from: Installed, next: Next): Promise<void> 
       `the last upgrade did not finish; run \`${rollbackCommand(host, last)}\` first`
     );
   }
+  // Until the switch, the last upgrade can still be rolled back: leave its copies alone.
+  const copies: CopySlot = last?.copies === '1' ? '2' : '1';
   // Before anything else, so a database that cannot be copied stops here.
-  await copyAll(host);
+  await copyFactory(host, copies);
+  await copyDev(host, copies);
 
   const target = join(versions, next.dir);
   const staging = join(versions, '.staging');
@@ -183,6 +191,8 @@ async function switchTo(host: Host, from: Installed, next: Next): Promise<void> 
     await host.run('chmod', ['-R', 'u=rwX,go=rX', staging]);
     host.log(`checking ${next.dir}`);
     await next.check(staging);
+    // `dev` can break its own service manager. Find out while everything still runs.
+    await devSystemctl(host, 'show', '--property=ActiveState', '--value');
     // Only now: the directory can be the one the last record goes back to.
     await rm(target, { recursive: true, force: true });
     await rename(staging, target);
@@ -197,18 +207,24 @@ async function switchTo(host: Host, from: Installed, next: Next): Promise<void> 
     from,
     to: { dir, version, sha256 },
     copiedAt: new Date().toISOString(),
+    copies,
   };
   await writeRecord(host, record);
   try {
     host.log(`switching ${from.dir} -> ${dir}`);
-    await stopServers(host);
-    // Again with everything stopped: a rollback then loses only what the new version wrote.
+    // Again with the servers stopped: a rollback then loses only what the new version wrote.
+    // `dev` first, so nothing it can break or delay finds the factory stopped.
     record.copiedAt = new Date().toISOString();
-    await copyAll(host);
+    await devSystemctl(host, 'stop');
+    await copyDev(host, copies);
+    await rootSystemctl(host, 'stop');
+    await copyFactory(host, copies);
     await writeRecord(host, record);
     await point(host, record.to);
-    await startServers(host);
-    await waitHealthy(host, version);
+    await rootSystemctl(host, 'start');
+    await devSystemctl(host, 'start');
+    await waitHealthy(host, () => rootHealthy(host, version));
+    await waitHealthy(host, () => devHealthy(host, version));
   } catch (error) {
     const reason = message(error);
     host.log(`upgrade failed: ${reason}\nrolling back to ${from.dir}`);
@@ -225,67 +241,91 @@ async function switchTo(host: Host, from: Installed, next: Next): Promise<void> 
   await audit(host, 'upgrade', `${from.dir} -> ${dir} (server sha256 ${sha256})`);
 }
 
+/**
+ * The factory first and on its own: `dev` runs agents, so nothing it can break may keep the factory
+ * down. What fails for `dev` is reported, and running the rollback again retries only that.
+ */
 async function goBack(host: Host, record: UpgradeRecord, why: string): Promise<RollbackResult> {
-  const { from, to } = record;
-  let restored: string[];
-  try {
-    // Marked first, so a second run after a cut-short one never takes the record for a finished one.
-    await writeRecord(host, { ...record, state: 'switching' });
-    await stopServers(host);
-    restored = [
-      ...(await selfRestore(host, 'nbfactory', [factoryDatabase(host)])),
-      ...(await selfRestore(host, 'dev', devDatabases(host.paths))),
-    ];
-    await host.self('nbfactory', ['upgrade', 'expire-escalations', host.paths.factoryStateDir]);
-    await point(host, from);
-    await startServers(host);
-    await waitHealthy(host, from.version);
-  } catch (error) {
+  const { from, to, copies } = record;
+  const undone = { factory: false, restored: [] as string[], ...record.undone };
+  // Also marks it as unfinished, so a second run never takes the record for a finished upgrade.
+  const save = () => writeRecord(host, { ...record, state: 'switching', undone });
+  const restore = async (user: 'dev' | 'nbfactory', databases: string[]) => {
+    const names = await host.self(user, ['upgrade', 'restore-db', copies, ...databases]);
+    undone.restored.push(...names.split('\n').filter((name) => name !== ''));
+    await save();
+  };
+  const result = (): RollbackResult => ({
+    version: from.dir,
+    restored: undone.restored,
+    since: record.copiedAt,
+    until: new Date().toISOString(),
+  });
+  const failures: string[] = [];
+  const attempt = (side: string, work: () => Promise<void>) =>
+    work().catch((error: unknown) => void failures.push(`${side}: ${message(error)}`));
+
+  let pointed = undone.factory;
+  if (!undone.factory) {
+    await attempt('factory', async () => {
+      await save();
+      await rootSystemctl(host, 'stop');
+      await restore('nbfactory', [factoryDatabase(host)]);
+      await host.self('nbfactory', ['upgrade', 'expire-escalations', host.paths.factoryStateDir]);
+      await point(host, from);
+      pointed = true;
+      await rootSystemctl(host, 'start');
+      await waitHealthy(host, () => rootHealthy(host, from.version));
+      undone.factory = true;
+      await save();
+    });
+  }
+  // Not before `current` has moved: `dev` would start the version it has to leave.
+  if (pointed) {
+    await attempt('dev', async () => {
+      await devSystemctl(host, 'stop');
+      await restore('dev', devDatabases(host.paths));
+      await devSystemctl(host, 'start');
+      await waitHealthy(host, () => devHealthy(host, from.version));
+    });
+  }
+  if (failures.length > 0) {
     throw new Error(
-      `rollback to ${from.dir} failed: ${message(error)}\nto try again: ${rollbackCommand(host, record)}`,
-      { cause: error }
+      [
+        `rollback to ${from.dir} failed: ${failures.join('\n')}`,
+        ...(undone.factory
+          ? [`the factory and triage are back on ${from.dir}; ${lost(result())}`]
+          : []),
+        `to try again: ${rollbackCommand(host, record)}`,
+      ].join('\n')
     );
   }
   await rm(host.paths.record, { force: true });
   await audit(host, 'rollback', `${to.dir} -> ${from.dir} (${why})`);
-  return {
-    version: from.dir,
-    restored,
-    since: record.copiedAt,
-    until: new Date().toISOString(),
-  };
+  return result();
 }
 
-export function describe({ version, restored, since, until }: RollbackResult): string {
-  const lost =
-    restored.length === 0
-      ? 'no schema had moved, so no database was replaced and nothing was lost'
-      : `restored ${restored.join(', ')}: what they stored between ${since} and ${until} is lost`;
-  return `back on ${version}; ${lost}; open escalations were expired`;
-}
+export const describe = (result: RollbackResult): string =>
+  `back on ${result.version}; ${lost(result)}; open escalations were expired`;
+
+const lost = ({ restored, since, until }: RollbackResult) =>
+  restored.length === 0
+    ? 'no schema had moved, so no database was replaced and nothing was lost'
+    : `restored ${restored.join(', ')}: what they stored between ${since} and their restore ` +
+      `(${until} at the latest) is lost`;
 
 const factoryDatabase = (host: Host) => join(host.paths.factoryStateDir, 'factory.db');
 
-async function copyAll(host: Host): Promise<void> {
-  await host.self('nbfactory', ['upgrade', 'copy-db', factoryDatabase(host)]);
-  await host.self('dev', ['upgrade', 'copy-db', ...devDatabases(host.paths)]);
-}
+const copyFactory = (host: Host, slot: CopySlot) =>
+  host.self('nbfactory', ['upgrade', 'copy-db', slot, factoryDatabase(host)]);
+const copyDev = (host: Host, slot: CopySlot) =>
+  host.self('dev', ['upgrade', 'copy-db', slot, ...devDatabases(host.paths)]);
 
-async function selfRestore(host: Host, user: 'dev' | 'nbfactory', databases: string[]) {
-  const names = await host.self(user, ['upgrade', 'restore-db', ...databases]);
-  return names.split('\n').filter((name) => name !== '');
-}
-
-async function stopServers(host: Host): Promise<void> {
-  await host.run('systemctl', ['stop', ...ROOT_UNITS]);
-  await host.as('dev', 'systemctl', ['--user', 'stop', DEV_UNIT]);
-}
-
-async function startServers(host: Host): Promise<void> {
-  // Triage without its token is skipped by its condition, which systemctl counts as success.
-  await host.run('systemctl', ['start', ...ROOT_UNITS]);
-  await host.as('dev', 'systemctl', ['--user', 'start', DEV_UNIT]);
-}
+// Triage without its token is skipped by its condition, which systemctl counts as success.
+const rootSystemctl = (host: Host, verb: 'start' | 'stop') =>
+  host.run('systemctl', [verb, ...ROOT_UNITS]);
+const devSystemctl = (host: Host, verb: 'start' | 'stop' | 'show', ...options: string[]) =>
+  host.as('dev', 'systemctl', ['--user', verb, ...options, DEV_UNIT]);
 
 /** Makes `next` what the units run, what the factory calls pinned, and what the desktop finds. */
 async function point(host: Host, next: Installed): Promise<void> {
@@ -320,24 +360,11 @@ async function point(host: Host, next: Installed): Promise<void> {
   }
 }
 
-async function waitHealthy(host: Host, version: string): Promise<void> {
-  const launcher = join(host.paths.versions, 'current/bin/emdash-workspace-server');
+async function waitHealthy(host: Host, check: () => Promise<void>): Promise<void> {
   const deadline = Date.now() + host.healthTimeoutMs;
   for (;;) {
     try {
-      const factory = await host.factoryStatus();
-      if (factory.version !== version) throw new Error(`the factory runs ${factory.version}`);
-      const status = await host.as('dev', launcher, ['status', '--socket', host.paths.devSocket]);
-      if (!status.includes(`(version ${version},`)) throw new Error(`dev's ${status.trim()}`);
-      const triage = await host.run('systemctl', [
-        'show',
-        '--property=ActiveState',
-        '--value',
-        'ninebrains-triage.service',
-      ]);
-      // Inactive is the condition above; a crash loop reads "activating" or "failed".
-      if (!['active', 'inactive'].includes(triage.trim())) throw new Error(`triage is ${triage}`);
-      return;
+      return await check();
     } catch (error) {
       if (Date.now() >= deadline) {
         throw new Error(`not healthy after the switch: ${message(error)}`, { cause: error });
@@ -345,6 +372,25 @@ async function waitHealthy(host: Host, version: string): Promise<void> {
       await sleep(host.pollMs);
     }
   }
+}
+
+async function rootHealthy(host: Host, version: string): Promise<void> {
+  const factory = await host.factoryStatus();
+  if (factory.version !== version) throw new Error(`the factory runs ${factory.version}`);
+  const triage = await host.run('systemctl', [
+    'show',
+    '--property=ActiveState',
+    '--value',
+    'ninebrains-triage.service',
+  ]);
+  // Inactive is triage without its token; a crash loop reads "activating" or "failed".
+  if (!['active', 'inactive'].includes(triage.trim())) throw new Error(`triage is ${triage}`);
+}
+
+async function devHealthy(host: Host, version: string): Promise<void> {
+  const launcher = join(host.paths.versions, 'current/bin/emdash-workspace-server');
+  const status = await host.as('dev', launcher, ['status', '--socket', host.paths.devSocket]);
+  if (!status.includes(`(version ${version},`)) throw new Error(`dev's ${status.trim()}`);
 }
 
 async function checkServer(host: Host, dir: string, version: string): Promise<void> {

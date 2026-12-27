@@ -9,16 +9,19 @@ import { basename, dirname, join } from 'node:path';
 /** In the factory's state dir: tells the next start to expire every open escalation (§3.1). */
 export const EXPIRE_ESCALATIONS_MARKER = 'expire-open-escalations';
 
+/** Which of the two sets of copies: an upgrade writes the one the last upgrade does not need. */
+export type CopySlot = '1' | '2';
+
 const COPIES = 'pre-upgrade';
-const copyOf = (path: string) => join(dirname(path), COPIES, basename(path));
+const copyOf = (path: string, slot: string) => join(dirname(path), COPIES, slot, basename(path));
 
 // Loaded here so the other commands do not print Node's experimental-SQLite warning.
 const sqlite = () => process.getBuiltinModule('node:sqlite');
 
-/** Replaces each database's copy. A database that does not exist yet leaves no copy behind. */
-export async function copyDatabases(paths: string[]): Promise<void> {
+/** Replaces each database's copy in `slot`. A database that does not exist yet leaves no copy behind. */
+export async function copyDatabases(slot: string, paths: string[]): Promise<void> {
   for (const path of paths) {
-    const copy = copyOf(path);
+    const copy = copyOf(path, slot);
     const partial = `${copy}.partial`;
     await mkdir(dirname(copy), { recursive: true, mode: 0o700 });
     await rm(partial, { force: true });
@@ -38,13 +41,13 @@ export async function copyDatabases(paths: string[]): Promise<void> {
 }
 
 /**
- * Puts back the copy of every database whose schema moved since it was taken, and returns their
+ * Puts back the copy in `slot` of every database whose schema moved since it was taken, and returns their
  * names. The servers must be stopped.
  */
-export async function restoreDatabases(paths: string[]): Promise<string[]> {
+export async function restoreDatabases(slot: string, paths: string[]): Promise<string[]> {
   const restored: string[] = [];
   for (const path of paths) {
-    const copy = copyOf(path);
+    const copy = copyOf(path, slot);
     if (!(await exists(copy)) || schemaOf(path) === schemaOf(copy)) continue;
     const staged = `${path}.restore`;
     await copyFile(copy, staged);

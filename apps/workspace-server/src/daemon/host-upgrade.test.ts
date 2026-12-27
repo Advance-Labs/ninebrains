@@ -39,7 +39,9 @@ let calls: string[];
 /** Versions that never answer health, and versions whose start moves the schemas. */
 let broken: Set<string>;
 let migrates: Set<string>;
-let onStop: () => void;
+let onDevStop: () => void;
+/** The `dev` command that fails, by the start of its line in `calls`. */
+let devFails: string | undefined;
 
 const factoryDb = () => join(paths.factoryStateDir, 'factory.db');
 const catalogDb = () => devDatabases(paths)[0]!;
@@ -86,6 +88,8 @@ const upgrade = (v: string, sha256: string) =>
 /** What a real server does when it starts: migrate its databases, then write to them. */
 async function startServers(): Promise<void> {
   if (!migrates.has(await version())) return;
+  const [schema] = sql(factoryDb(), "SELECT value FROM meta WHERE key = 'schema_version'");
+  if (schema?.['value'] === '2') return;
   sql(factoryDb(), "UPDATE meta SET value = '2' WHERE key = 'schema_version'");
   sql(factoryDb(), "INSERT INTO notes VALUES ('written after')");
   sql(catalogDb(), 'ALTER TABLE projects ADD COLUMN extra TEXT');
@@ -97,7 +101,8 @@ beforeEach(async () => {
   calls = [];
   broken = new Set();
   migrates = new Set();
-  onStop = () => {};
+  onDevStop = () => {};
+  devFails = undefined;
   const at = (path: string) => join(root, path);
   paths = {
     ...hostPaths,
@@ -116,19 +121,24 @@ beforeEach(async () => {
       if (command !== 'systemctl') return (await exec(command, args)).stdout;
       calls.push(`root: systemctl ${args.join(' ')}`);
       if (args[0] === 'start') await startServers();
-      if (args[0] === 'stop') onStop();
       return args[0] === 'show' ? 'active\n' : '';
     },
     async as(user, command, args) {
-      calls.push(`${user}: ${basename(command)} ${args.join(' ')}`);
+      const call = `${user}: ${basename(command)} ${args.join(' ')}`;
+      calls.push(call);
+      if (devFails && call.startsWith(devFails)) throw new Error('dev is broken');
+      if (command === 'systemctl' && args[1] === 'stop') onDevStop();
       if (command === 'systemctl' || command === 'ln') return '';
       return (await exec(command, args)).stdout;
     },
     async self(user, [, step, ...rest]) {
-      calls.push(`${user}: ${step} ${rest.map((path) => basename(path)).join(' ')}`);
-      if (step === 'copy-db') await copyDatabases(rest);
+      const call = `${user}: ${step} ${rest.map((path) => basename(path)).join(' ')}`;
+      calls.push(call);
+      if (devFails && call.startsWith(devFails)) throw new Error('dev is broken');
+      const [slot, ...databases] = rest;
+      if (step === 'copy-db') await copyDatabases(slot!, databases);
       if (step === 'expire-escalations') await requestEscalationExpiry(rest[0]!);
-      return step === 'restore-db' ? (await restoreDatabases(rest)).join('\n') : '';
+      return step === 'restore-db' ? (await restoreDatabases(slot!, databases)).join('\n') : '';
     },
     async factoryStatus() {
       if (broken.has(await version())) throw new Error('connect ECONNREFUSED');
@@ -177,7 +187,7 @@ const auditTypes = async () =>
 async function expectUntouched(): Promise<void> {
   expect(await readlink(join(paths.versions, 'current'))).toBe(OLD);
   expect((await readdir(paths.versions)).sort()).toEqual([OLD, 'current']);
-  expect(calls.filter((call) => call.includes('systemctl'))).toEqual([]);
+  expect(calls.filter((call) => /systemctl (--user )?(stop|start)/.test(call))).toEqual([]);
   await expect(stat(paths.record)).rejects.toThrow(/ENOENT/);
 }
 
@@ -197,13 +207,14 @@ describe('upgrade', () => {
     expect(env).toContain('EMDASH_WS_RP_ID=host.test\n');
     expect(env.match(/PINNED_SERVER_VERSION/g)).toHaveLength(1);
     // Copied and checked before anything stops.
-    const stop = calls.findIndex((call) => call.startsWith('root: systemctl stop'));
+    const stop = calls.findIndex((call) => call.includes(' stop '));
     expect(calls.slice(0, stop)).toEqual([
-      'nbfactory: copy-db factory.db',
-      `dev: copy-db ${devDatabases(paths)
+      'nbfactory: copy-db 1 factory.db',
+      `dev: copy-db 1 ${devDatabases(paths)
         .map((path) => basename(path))
         .join(' ')}`,
       'nbfactory: emdash-workspace-server factory --check',
+      'dev: systemctl --user show --property=ActiveState --value ninebrains-workspace-server.service',
     ]);
     expect(calls).toContain('dev: systemctl --user stop ninebrains-workspace-server.service');
     expect(calls).toContain('dev: systemctl --user start ninebrains-workspace-server.service');
@@ -223,16 +234,17 @@ describe('upgrade', () => {
 
   it('restores what the old version wrote until it stopped, not only the first copy', async () => {
     migrates.add(NEW);
-    onStop = () => sql(catalogDb(), "INSERT INTO projects (name) VALUES ('during the download')");
+    onDevStop = () =>
+      sql(catalogDb(), "INSERT INTO projects (name) VALUES ('during the download')");
     await upgrade(NEW, await release(NEW));
-    onStop = () => {};
+    onDevStop = () => {};
 
     await rollback(host);
     expect(sql(catalogDb(), 'SELECT * FROM projects')).toHaveLength(2);
   });
 
   it('never replays the log of a crashed server into a restored database', async () => {
-    await copyDatabases([catalogDb()]);
+    await copyDatabases('1', [catalogDb()]);
     const db = new DatabaseSync(catalogDb());
     db.exec('PRAGMA wal_autocheckpoint = 0');
     db.exec('ALTER TABLE projects ADD COLUMN extra TEXT');
@@ -242,7 +254,7 @@ describe('upgrade', () => {
     await writeFile(catalogDb(), crashed);
     await writeFile(`${catalogDb()}-wal`, wal);
 
-    expect(await restoreDatabases([catalogDb()])).toEqual(['catalog.db']);
+    expect(await restoreDatabases('1', [catalogDb()])).toEqual(['catalog.db']);
     expect(sql(catalogDb(), 'SELECT * FROM projects')).toEqual([{ name: 'before' }]);
   });
 
@@ -307,6 +319,76 @@ describe('upgrade', () => {
 
     broken.clear();
     expect((await rollback(host)).version).toBe(OLD);
+  });
+
+  it('can still roll back the last upgrade after refusing another one', async () => {
+    migrates.add(NEW);
+    await upgrade(NEW, await release(NEW));
+    await release('1.2.0');
+    await expect(upgrade('1.2.0', 'a'.repeat(64))).rejects.toThrow('nothing was switched');
+
+    expect((await rollback(host)).restored).toEqual(['factory.db', 'catalog.db']);
+    expect(await version()).toBe(OLD);
+    expect(sql(factoryDb(), 'SELECT value FROM meta')).toEqual([{ value: '1' }]);
+    expect(sql(factoryDb(), 'SELECT * FROM notes')).toEqual([]);
+    expect(sql(catalogDb(), 'SELECT * FROM projects')).toEqual([{ name: 'before' }]);
+  });
+
+  it('never restores the copies of an earlier upgrade', async () => {
+    migrates.add(NEW);
+    await upgrade(NEW, await release(NEW));
+    // Fails after the switch began, before the databases were copied again.
+    devFails = 'dev: systemctl --user stop';
+    await expect(upgrade('1.2.0', await release('1.2.0'))).rejects.toThrow('rollback');
+
+    devFails = undefined;
+    await rollback(host);
+    expect(await version()).toBe(NEW);
+    expect(sql(factoryDb(), 'SELECT value FROM meta')).toEqual([{ value: '2' }]);
+    expect(sql(catalogDb(), 'SELECT name FROM projects')).toHaveLength(2);
+  });
+
+  it("refuses when dev's service manager does not answer", async () => {
+    devFails = 'dev: systemctl --user';
+    await expect(upgrade(NEW, await release(NEW))).rejects.toThrow('nothing was switched');
+    await expectUntouched();
+  });
+
+  it.each(['systemctl --user stop', 'restore-db', 'systemctl --user start'])(
+    "brings the factory back when dev's `%s` fails, and retries only dev",
+    async (step) => {
+      migrates.add(NEW);
+      await upgrade(NEW, await release(NEW));
+      devFails = `dev: ${step}`;
+      calls = [];
+      await expect(rollback(host)).rejects.toThrow(
+        /dev: dev is broken\n.*factory and triage are back on 1\.0\.0.*\n.*try again/s
+      );
+      expect(await version()).toBe(OLD);
+      expect(calls).toContain(
+        'root: systemctl start ninebrains-factory.service ninebrains-triage.service'
+      );
+      expect(sql(factoryDb(), 'SELECT value FROM meta')).toEqual([{ value: '1' }]);
+      await stat(join(paths.factoryStateDir, EXPIRE_ESCALATIONS_MARKER));
+
+      devFails = undefined;
+      calls = [];
+      expect((await rollback(host)).restored).toEqual(['factory.db', 'catalog.db']);
+      expect(calls.filter((call) => /^(root|nbfactory):/.test(call))).toEqual([]);
+      expect(sql(catalogDb(), 'SELECT * FROM projects')).toEqual([{ name: 'before' }]);
+      await expect(rollback(host)).rejects.toThrow('no upgrade to roll back');
+    }
+  );
+
+  it('brings the factory back when dev made its own copy unreadable', async () => {
+    migrates.add(NEW);
+    await upgrade(NEW, await release(NEW));
+    const copy = join(dirname(catalogDb()), 'pre-upgrade/1/catalog.db');
+    await rm(copy);
+    await mkdir(copy);
+
+    await expect(rollback(host)).rejects.toThrow('factory and triage are back on 1.0.0');
+    expect(await host.factoryStatus()).toEqual({ version: OLD });
   });
 
   it('takes over a lock whose owner is gone, and respects a live one', async () => {

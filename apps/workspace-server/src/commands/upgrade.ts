@@ -10,10 +10,10 @@ const USAGE = `usage: upgrade <version> --sha256 <hash> [--base-url <url>]
 Take the hash from \`gh attestation verify\` on your own computer, never from the release.`;
 
 /** Steps `upgrade` runs as a database's owner. They only touch that user's own files. */
-const ownerSteps: Record<string, (paths: string[]) => Promise<unknown>> = {
-  'copy-db': copyDatabases,
-  'restore-db': async (paths) => {
-    for (const name of await restoreDatabases(paths)) process.stdout.write(`${name}\n`);
+const ownerSteps: Record<string, (args: string[]) => Promise<unknown>> = {
+  'copy-db': ([slot, ...paths]) => copyDatabases(slot!, paths),
+  'restore-db': async ([slot, ...paths]) => {
+    for (const name of await restoreDatabases(slot!, paths)) process.stdout.write(`${name}\n`);
   },
   'expire-escalations': ([stateDir]) => requestEscalationExpiry(stateDir!),
 };
