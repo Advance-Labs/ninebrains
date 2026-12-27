@@ -4,12 +4,61 @@ import { z } from 'zod';
 
 const WORKSPACE_SERVER_ENV_PREFIX = 'EMDASH_WS_';
 const DEFAULT_ENV_FILES = ['.env'];
-const workspaceServerCommands = ['serve', 'start', 'stop', 'status', 'service'] as const;
+const workspaceServerCommands = [
+  'serve',
+  'start',
+  'stop',
+  'status',
+  'service',
+  // Ninebrains: software factory; each loads `commands/<name>.ts`.
+  'factory',
+  'triage',
+  'authorize-desktop',
+  'backup',
+  'restore',
+  'upgrade',
+  'rollback',
+  'doctor',
+] as const;
+// Ninebrains: these read `serve`; every other command gets its argv untouched.
+const serverCommands: readonly WorkspaceServerCommand[] = [
+  'serve',
+  'start',
+  'stop',
+  'status',
+  'service',
+];
 const serviceActions = ['install', 'uninstall', 'status'] as const;
 
 export type WorkspaceServerCommand = (typeof workspaceServerCommands)[number];
 
 export type ServiceAction = (typeof serviceActions)[number];
+
+const text = z.string().trim().min(1).optional();
+
+// Ninebrains: software-factory keys, declared once so N, O, P and E-06 only read them.
+const factoryShape = {
+  /** `EMDASH_WS_FACTORY_ENABLED`; nothing of the factory runs without it. */
+  factoryEnabled: z.enum(['true', 'false']).optional(),
+  factoryStateDir: text,
+  factorySocketPath: text,
+  triageSocketPath: text,
+  gatewayListen: text,
+  gatewayHost: text,
+  rpId: text,
+  mobileDistDir: text,
+  backupTarget: text,
+  pinnedServerVersion: text,
+  pinnedServerSha256: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
+  vapidSubject: text,
+  deadManUrl: text,
+};
+
+type FactoryKeys = Omit<z.infer<z.ZodObject<typeof factoryShape>>, 'factoryEnabled'>;
+export type FactoryConfig = FactoryKeys & { enabled?: boolean };
 
 export type WorkspaceServerConfig = {
   command: WorkspaceServerCommand;
@@ -17,6 +66,10 @@ export type WorkspaceServerConfig = {
   serviceAction?: ServiceAction;
   appVersion: string;
   serve: { kind: 'stdio' } | { kind: 'socket'; path: string | undefined };
+  /** Ninebrains: set only when a factory key is. */
+  factory?: FactoryConfig;
+  /** Ninebrains: a factory command's own argv, set only when there is some; it parses it. */
+  args?: string[];
 };
 
 export const workspaceServerRawConfigSchema = z
@@ -26,9 +79,12 @@ export const workspaceServerRawConfigSchema = z
     mode: z.enum(['stdio', 'socket']).optional(),
     socketPath: z.string().trim().min(1, 'Socket path cannot be empty').optional(),
     appVersion: z.string().trim().min(1, 'App version cannot be empty').default('0.0.0'),
+    ...factoryShape,
   })
   .transform((config): WorkspaceServerConfig => {
     const mode = config.mode ?? (config.socketPath === undefined ? 'stdio' : 'socket');
+
+    const factory = factoryConfig(config);
 
     return {
       command: config.command,
@@ -41,8 +97,18 @@ export const workspaceServerRawConfigSchema = z
               path: config.socketPath,
             } satisfies WorkspaceServerConfig['serve'])
           : ({ kind: 'stdio' } satisfies WorkspaceServerConfig['serve']),
+      ...(factory === undefined ? {} : { factory }),
     };
   });
+
+function factoryConfig(config: Record<string, unknown>): FactoryConfig | undefined {
+  const entries = Object.keys(factoryShape).flatMap((key) => {
+    const value = config[key];
+    if (value === undefined) return [];
+    return [key === 'factoryEnabled' ? ['enabled', value === 'true'] : [key, value]];
+  });
+  return entries.length === 0 ? undefined : Object.fromEntries(entries);
+}
 
 export type WorkspaceServerConfigError = ConfigError;
 
@@ -53,10 +119,11 @@ export function loadWorkspaceServerConfig(
 ): Result<WorkspaceServerConfig, WorkspaceServerConfigError> {
   const command = parseCommand(argv);
   if (!command.success) return command;
+  const ownArgv = !serverCommands.includes(command.data.command);
 
   const parsed = parseConfig({
     schema: workspaceServerRawConfigSchema,
-    argv: command.data.argv,
+    argv: ownArgv ? [] : command.data.argv,
     env,
     envFiles,
     envPrefix: WORKSPACE_SERVER_ENV_PREFIX,
@@ -102,6 +169,9 @@ export function loadWorkspaceServerConfig(
     };
   }
 
+  if (ownArgv && command.data.argv.length > 0) {
+    return { success: true, data: { ...parsed.data, args: command.data.argv } };
+  }
   return parsed;
 }
 

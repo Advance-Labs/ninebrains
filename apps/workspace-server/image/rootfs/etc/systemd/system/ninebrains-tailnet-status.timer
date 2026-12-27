@@ -1,0 +1,10 @@
+[Unit]
+Description=Tailnet status, every dead-man period
+
+[Timer]
+OnBootSec=15s
+OnUnitActiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

@@ -35,6 +35,21 @@
     ]
   },
   "exports": {
+    "./runtimes/factory/api": {
+      "development": "./src/runtimes/factory/api/index.ts",
+      "types": "./dist/runtimes-factory-api.d.mts",
+      "default": "./dist/runtimes-factory-api.mjs"
+    },
+    "./runtimes/factory/node": {
+      "development": "./src/runtimes/factory/node/index.ts",
+      "types": "./dist/runtimes-factory-node.d.mts",
+      "default": "./dist/runtimes-factory-node.mjs"
+    },
+    "./runtimes/factory/testing": {
+      "development": "./src/runtimes/factory/testing/index.ts",
+      "types": "./dist/runtimes-factory-testing.d.mts",
+      "default": "./dist/runtimes-factory-testing.mjs"
+    },
     "./primitives/path/api": {
       "development": "./src/primitives/path/api/index.ts",
       "types": "./dist/primitives-path-api.d.mts",
@@ -380,6 +395,7 @@
     "@agentclientprotocol/sdk": "^1.1.0",
     "@emdash/shared": "workspace:*",
     "@emdash/wire": "workspace:*",
+    "@ninebrains/brain-core": "workspace:*",
     "@parcel/watcher": "^2.5.6",
     "better-sqlite3": "^12.10.0",
     "croner": "^10.0.1",

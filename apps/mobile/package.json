@@ -1,0 +1,49 @@
+{
+  "name": "@emdash/mobile",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ninebrains phone PWA: watch and answer the software factory",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && vite build --mode sw && node scripts/check-size.mjs",
+    "test": "vitest run",
+    "lint": "oxlint .",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@emdash/core": "workspace:*",
+    "@emdash/shared": "workspace:*",
+    "@emdash/theme": "workspace:*",
+    "@emdash/ui": "workspace:*",
+    "@emdash/wire": "workspace:*",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.13.1",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "@vitest/browser": "^4.1.0",
+    "@vitest/browser-playwright": "^4.1.0",
+    "oxfmt": "^0.51.0",
+    "oxlint": "^1.66.0",
+    "playwright": "1.60.0",
+    "typescript": "^6.0.2",
+    "vite": "^6.4.1",
+    "vitest": "^4.1.0"
+  },
+  "nx": {
+    "targets": {
+      "build": {
+        "outputs": [
+          "{projectRoot}/dist"
+        ]
+      }
+    }
+  }
+}

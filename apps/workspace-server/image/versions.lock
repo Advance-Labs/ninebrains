@@ -1,0 +1,6 @@
+# name version url sha256
+node 24.14.0 https://nodejs.org/dist/v24.14.0/node-v24.14.0-linux-x64.tar.xz 41cd79bb7877c81605a9e68ec4c91547774f46a40c67a17e34d7179ef11729df
+claude 2.1.352 https://downloads.claude.ai/claude-code-releases/2.1.352/linux-x64/claude 8bc94a846d365351c589c3e249b3c15de0f4fa7b17e32b903ad137d9cfdfa2fa
+codex 0.180.0 https://github.com/openai/codex/releases/download/rust-v0.180.0/codex-x86_64-unknown-linux-musl.tar.gz 5e71d014a798f154f0bf569f7b3b580b6506ddc3981fadbe8c7947c9bb8ea008
+tailscale-key noble https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg 3e03dacf222698c60b8e2f990b809ca1b3e104de127767864284e6c228f1fb39
+gh-key stable https://cli.github.com/packages/githubcli-archive-keyring.gpg 6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b
