@@ -2373,3 +2373,15 @@ patches applied. `host-image.yml`, `docs/zephyr-host.md` and `docs/host-image.md
 |---|---|---|
 | `apps/workspace-server/scripts/package.ts`, `apps/workspace-server/scripts/package-helpers.ts`, `apps/workspace-server/scripts/package.test.ts` | Optional `--mobile <dir>` copies a built phone app into the artifact as `mobile/` | The factory gateway serves it from the root-owned server version |
 | `apps/workspace-server/docs/packaging.md` | Documents `--mobile`, attestation and the frozen channel pointers | Follows the release workflow patch |
+
+## 170. Software factory O-06: pinned host upgrade, rollback and doctor (`sf/o-06`)
+
+One file inherited from Emdash changed:
+
+- `apps/workspace-server/src/index.ts`: control characters in the final error message are replaced
+  (`Ninebrains:` comment), because `upgrade` and `rollback` print it on root's terminal.
+
+`upgrade`, `rollback` and `doctor` replace C0-C's stubs; they,
+`src/daemon/{host-system,host-upgrade,host-databases,host-doctor,claude-probe}.ts`,
+`src/factory/probe.ts` and the edits to `src/factory/main.ts` and `image/` (all under
+`apps/workspace-server/`) are fork code.

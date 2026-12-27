@@ -62,6 +62,57 @@ The factory appends its audit lines to `/var/log/ninebrains-audit/audit.log`, na
 `EMDASH_WS_AUDIT_LOG_PATH` in `/etc/ninebrains/factory.env`. Root owns the file and it is
 `chattr +a`; the factory never creates it and does not start without it.
 
+## Upgrade, roll back, check
+
+The host never upgrades itself. As `admin`:
+
+```sh
+ws=/opt/ninebrains/versions/current/bin/emdash-workspace-server
+sudo $ws doctor                                   # one line per check; `--audit` prints the audit log
+sudo $ws upgrade <version> --sha256 <hash>        # the server, for the factory, triage and `dev`
+sudo $ws upgrade --tools <versions.lock>          # Node, Claude Code and Codex
+sudo $ws rollback                                 # back to before the last upgrade
+```
+
+Take the hash from `gh attestation verify` on your own computer. The host never reads a checksum
+published next to the file, and there is no upgrade without a hash. `--base-url file:///<dir>` takes
+the artifact from `<dir>/<version>/` instead of GitHub.
+
+`upgrade` copies `factory.db` and `dev`'s databases (each as its owner, into a `pre-upgrade` folder
+next to it), installs the new version side by side and runs its `factory --check`, which migrates
+nothing. An upgrade refused up to here leaves the copies of the last one alone, so `rollback` still
+works. Until then nothing has stopped. Then it stops the servers, copies the databases again, moves
+`current` and waits until both servers answer with the new version and triage, if it has its token, has
+run for 10 seconds without a restart. Agent sessions in tmux keep
+running; the desktop reconnects.
+
+If a step after the switch fails, it goes back by itself. `rollback` does the same on demand:
+
+- a database is replaced by its copy only if its schema moved, and the output says which ones and
+  between which times their writes are lost;
+- every open escalation expires, because it may already have been answered;
+- the copies serve one rollback. They are not backups.
+
+The factory and triage go back first, whatever state `dev` is in. If only `dev`'s side fails, the
+output says so, and running `rollback` again retries that side without stopping the factory.
+
+A rollback does not fail on a triage that does not stay up on the old version either: it warns, and
+`doctor` shows it.
+
+If the machine stopped in the middle, or a rollback failed too, `doctor` says so and prints the
+`rollback` command to run. It names the old version's own binary, because `current` may not work.
+
+`upgrade --tools` keeps the server and takes a lock in the format of `image/versions.lock`. It refuses
+a Claude CLI that loads or runs a tool when asked for none, which is how triage runs it. With the
+triage token present the probe asks the model once (at most 10 cents); without it, it only checks
+what the CLI loads.
+
+Old versions stay in `/opt/ninebrains/versions`. Remove one with `sudo rm -r` once `doctor` names
+neither it as the version nor as the one `rollback` goes back to.
+
+`doctor` exits 1 when a line says `FAIL`. Whether the Tailscale node is ephemeral is not visible from
+the node; check that in the admin console.
+
 ## Boot test
 
 ```sh

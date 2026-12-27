@@ -73,6 +73,8 @@ tar -xJf "$payloads/node.tar.xz" -C "$version_dir/tools/node" --strip-components
 install -m 0755 "$payloads/claude" "$version_dir/tools/bin/claude"
 tar -xzf "$payloads/codex.tar.gz" -C "$work" --no-same-owner
 install -m 0755 "$work/codex-x86_64-unknown-linux-musl" "$version_dir/tools/bin/codex"
+# Its age is the tools' age; `upgrade --tools` replaces both.
+install -m 0644 "$payloads/versions.lock" "$version_dir/versions.lock"
 # A release carries the phone app already; `build.sh --mobile` replaces it.
 if [ -d "$payloads/mobile" ]; then rm -rf "${version_dir:?}/mobile"; cp -R "$payloads/mobile" "$version_dir/mobile"; fi
 # Everything the units execute is root's. The archive's own owners and write bits do not survive.
