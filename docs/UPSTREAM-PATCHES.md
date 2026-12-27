@@ -2107,3 +2107,17 @@ One file inherited from Emdash changed:
 `apps/workspace-server/image/`, its tests and
 `apps/workspace-server/docs/host-image.md` are new fork code. `host-setup/setup-wsl.sh`, itself fork
 code, is now `setup-linux.sh` (with `--sha256`); the old name stays as a wrapper.
+
+## 149. Software factory M-01: phone PWA scaffold and pairing (`sf/m-01`)
+
+The phone app (`apps/mobile/`) is new fork code, picked up by the existing `apps/*` workspace glob.
+It ships dark: nothing serves it until the factory gateway exists. Files inherited from Emdash that
+changed:
+
+| File             | Change                                                                  | Why                     |
+| ---------------- | ----------------------------------------------------------------------- | ----------------------- |
+| `pnpm-lock.yaml` | New `apps/mobile` importer; every package is one the repo already uses | The app's dependencies |
+
+The app's browser tests are skipped under `CI`, as in `packages/chat-ui`. The `test-browser` matrix
+entry that runs them is not applied: it is in
+`agents/plans/software-factory/patches/M-01-mobile-browser-tests.patch` (swarm rule 12).
