@@ -1,10 +1,10 @@
 import { stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createAudit, createDevices } from '@emdash/core/runtimes/factory/node';
 import { systemClock } from '@emdash/shared/scheduling';
 import type { WorkspaceServerConfig } from '../config';
 import { checkSchemaVersion } from '../factory/main';
-import { DEFAULT_FACTORY_STATE_DIR } from './factory';
+import { DEFAULT_AUDIT_LOG_PATH, DEFAULT_FACTORY_STATE_DIR } from './factory';
 import type { FactoryCommand } from './types';
 
 /** `authorize-desktop <key> [label]`, run by `admin` with sudo. The only way a desktop is added. */
@@ -28,20 +28,38 @@ export async function authorizeDesktop({ args = [], factory = {} }: WorkspaceSer
     throw new Error(`no factory state in ${stateDir}; install and start the factory first`);
   });
   // Under sudo, become the factory's user first: a file root made would stop the factory.
-  if (process.getuid?.() === 0 && owner.uid !== 0) {
+  const forFactoryUser = process.getuid?.() === 0 && owner.uid !== 0;
+  if (forFactoryUser) {
     process.setgroups?.([owner.gid]);
     process.setgid?.(owner.gid);
     process.setuid?.(owner.uid);
   }
   checkSchemaVersion(join(stateDir, 'factory.db'));
 
-  const deps = { clock: systemClock, config: { ...factory, stateDir } };
+  // sudo drops EMDASH_WS_*. On a host the entry goes to the append-only log or nothing is added; only
+  // a dev or test state dir may keep its log inside itself, where the factory could rewrite it.
+  const onHost = forFactoryUser || resolve(stateDir) === resolve(DEFAULT_FACTORY_STATE_DIR);
+  const auditLogPath = factory.auditLogPath ?? (onHost ? DEFAULT_AUDIT_LOG_PATH : undefined);
+  const deps = { clock: systemClock, config: { ...factory, stateDir, auditLogPath } };
+  const audit = openAudit(deps);
   const refuse = { registration: async () => null, assertion: async () => false };
-  const devices = createDevices({ ...deps, audit: createAudit(deps), verifier: refuse });
+  const devices = createDevices({ ...deps, audit, verifier: refuse });
   try {
     return devices.authorizeDesktop(publicKey, label);
   } finally {
     await devices.dispose?.();
+  }
+}
+
+function openAudit(deps: Parameters<typeof createAudit>[0]) {
+  try {
+    return createAudit(deps);
+  } catch (error) {
+    const path = deps.config.auditLogPath ?? 'in the state dir';
+    throw new Error(
+      `cannot write the audit log ${path}, so no desktop was authorized; if the log is elsewhere, set EMDASH_WS_AUDIT_LOG_PATH`,
+      { cause: error }
+    );
   }
 }
 
