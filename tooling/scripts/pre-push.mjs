@@ -11,11 +11,12 @@
  *
  * `git push --no-verify` skips all of it. CI still runs everything; this only saves a round trip.
  */
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { acquireGateSlot } from './gate-slots.mjs';
+import { acquireGateSlot, MAX_HOLD_MS } from './gate-slots.mjs';
+import { runGated } from './gated.mjs';
 
 export const ZERO_SHA = '0'.repeat(40);
 export const PROTECTED_REFS = ['refs/heads/main'];
@@ -92,14 +93,25 @@ export function checkCommands(updates, base) {
   ];
 }
 
-export function runPrePush({
+export async function runPrePush({
   stdin,
   env = process.env,
-  run = (cmd, args, childEnv) =>
-    spawnSync(cmd, args, { stdio: 'inherit', env: childEnv, shell: process.platform === 'win32' }).status,
+  maxHoldMs = MAX_HOLD_MS,
+  killGraceMs,
+  // Under the one slot already held: runGated only for its process group and deadline.
+  run = (cmd, args, childEnv, msLeft) =>
+    runGated([cmd, ...args], {
+      acquire: () => () => {},
+      maxHoldMs: msLeft,
+      killGraceMs,
+      spawnOptions:
+        process.platform === 'win32' ? { env: childEnv, shell: true, detached: false } : { env: childEnv },
+    }),
   git = (args) => execFileSync('git', args, { encoding: 'utf8' }),
   log = console.error,
   acquireSlot = () => acquireGateSlot({ log }),
+  commands: injected,
+  now = Date.now,
 }) {
   const updates = parsePushLines(stdin);
   const problems = protectedRefProblems(updates, env);
@@ -113,7 +125,7 @@ export function runPrePush({
   } catch {
     base = 'main';
   }
-  const commands = checkCommands(updates, base);
+  const commands = injected ?? checkCommands(updates, base);
   if (commands.length > 0 && git(['status', '--porcelain']).trim()) {
     log('pre-push: warning: uncommitted changes are in the working tree, and the checks see them.');
   }
@@ -124,10 +136,14 @@ export function runPrePush({
   const childEnv = { ...checkEnv(env), EMDASH_TEST_SKIP_BROWSER: '1' };
   if (commands.length === 0) return 0;
   const release = acquireSlot();
+  // One deadline for all the checks: the slot is held across all of them.
+  const deadline = now() + maxHoldMs;
   try {
     for (const [cmd, args] of commands) {
       log(`\npre-push: ${cmd} ${args.join(' ')}`);
-      const status = run(cmd, args, childEnv);
+      const msLeft = deadline - now();
+      const status = msLeft > 0 ? await run(cmd, args, childEnv, msLeft) : 124;
+      if (now() >= deadline) log('pre-push: the gate slot time limit is used up.');
       if (status !== 0) {
         log(`\npre-push: failed at "${cmd} ${args.join(' ')}". Fix it, or push with --no-verify (CI will still run it).`);
         return typeof status === 'number' ? status : 1;
@@ -140,5 +156,5 @@ export function runPrePush({
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.exit(runPrePush({ stdin: readFileSync(0, 'utf8') }));
+  process.exit(await runPrePush({ stdin: readFileSync(0, 'utf8') }));
 }

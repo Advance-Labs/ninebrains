@@ -55,12 +55,22 @@ export type TmuxInventory = {
  */
 const TMUX_FORWARDED_ENV =
   /^(?:EMDASH_[A-Z0-9_]*|AI_AGENT|GIT_CONFIG_(?:COUNT|KEY_\d+|VALUE_\d+))$/u;
+// Ninebrains: H-05, the app's limits on an agent session. Forwarded only when the app marks the
+// env, so otherwise a user's own `GH_TOKEN` stays out of the tmux argv.
+const TMUX_LIMITS_MARKER = 'NB_TMUX_FORWARD_AGENT_ENV';
+const TMUX_AGENT_LIMITS =
+  /^(?:GH_CONFIG_DIR|GH_TOKEN|GITHUB_TOKEN|GIT_SSH_COMMAND|SSH_AUTH_SOCK|ENABLE_CLAUDEAI_MCP_SERVERS)$/u;
 
 export function tmuxForwardedEnvKeys(
   env: NodeJS.ProcessEnv | Record<string, string | undefined>
 ): string[] {
   return Object.keys(env)
-    .filter((key) => env[key] !== undefined && TMUX_FORWARDED_ENV.test(key))
+    .filter(
+      (key) =>
+        env[key] !== undefined &&
+        (TMUX_FORWARDED_ENV.test(key) ||
+          (env[TMUX_LIMITS_MARKER] === '1' && TMUX_AGENT_LIMITS.test(key)))
+    )
     .sort();
 }
 
@@ -82,7 +92,7 @@ export function buildTmuxShellLine(
   // (correct, per-pane) environment at exec time, so the hook nonce and the git-credential
   // handles reach the session without ever being written down.
   const forwardEnv = forwardEnvKeys
-    .filter((key) => TMUX_FORWARDED_ENV.test(key))
+    .filter((key) => TMUX_FORWARDED_ENV.test(key) || TMUX_AGENT_LIMITS.test(key))
     .map((key) => `-e ${key}="$${key}"`)
     .join(' ');
   const newSession = `${tmux} -u new-session -d ${forwardEnv ? `${forwardEnv} ` : ''}-s ${quotedName} -c "$OLDPWD" ${quotedCmd}`;
@@ -112,7 +122,9 @@ export function buildTmuxShellLine(
   // working directory was deleted") and only `attach-session` reports it as "can't find
   // session". So `new-session` runs from `/` and the pane's directory is passed explicitly:
   // after `cd /`, POSIX sh holds the pane's own cwd in `$OLDPWD`.
-  const spawn = forwardEnv ? `(${newSession} || ${newSessionPlain})` : newSession;
+  // Ninebrains: H-05, no fallback for a limited session: the plain spawn would drop the limits.
+  const limited = forwardEnvKeys.some((key) => TMUX_AGENT_LIMITS.test(key));
+  const spawn = forwardEnv && !limited ? `(${newSession} || ${newSessionPlain})` : newSession;
   const ensureSession = `(${checkExists} || (cd / && ${spawn}))`;
   const configure = [setIdentity, enableMouse, enableHyperlinks, setHistoryLimit, hideStatus]
     .filter((command): command is string => command !== null)

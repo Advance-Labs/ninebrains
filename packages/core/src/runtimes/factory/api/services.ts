@@ -1,0 +1,153 @@
+/**
+ * The domain services the composition root wires together, one per owner folder under `../node`.
+ * `./fakes` implements each in memory; an owner replaces its `node/<folder>/index.ts` export.
+ */
+import type { Result, Unsubscribe } from '@emdash/shared';
+import type { Clock } from '@emdash/shared/scheduling';
+import type { FactoryError, FleetCounts, FleetPublish } from './contract';
+import type { Device, PendingRegistration, PhoneRegistration, PushSubscription } from './devices';
+import type {
+  ClientRole,
+  Escalation,
+  ProducerRole,
+  RetractReason,
+  VerdictBinding,
+  VerdictProof,
+} from './escalations';
+import type { DigestItem, Proposal } from './events';
+import type { FleetRow } from './fleet';
+import type { Heartbeat, HostCaps, MonitorConfig, MonitorStatus } from './monitor';
+import type { AuditLog, Verdict } from './ports';
+
+export type FactoryResult<T> = Result<T, { type: FactoryError }>;
+
+export interface Producer {
+  role: ProducerRole;
+  deviceId: string | null;
+}
+export interface Answerer {
+  role: ClientRole;
+  deviceId: string;
+}
+/** Verifies a phone assertion over `challenge` against the device's pinned key. */
+export type AssertionCheck = (proof: VerdictProof, challenge: Uint8Array) => Promise<boolean>;
+
+/** An owner that holds a timer, socket or file releases it here; `runtime.dispose` calls it. */
+interface Disposable {
+  dispose?(): void | Promise<void>;
+}
+
+interface Observable extends Disposable {
+  onChange(listener: () => void): Unsubscribe;
+}
+
+export interface EscalationService extends Observable {
+  publish(
+    producer: Producer,
+    input: unknown
+  ): Promise<FactoryResult<{ id: string; deduped: boolean; revision: number }>>;
+  open(
+    deviceId: string,
+    id: string
+  ): FactoryResult<{ escalation: Escalation; nonce: { nonce: string; expiresAt: number } }>;
+  answer(
+    by: Answerer,
+    answer: { binding: VerdictBinding; proof: VerdictProof | null },
+    check: AssertionCheck
+  ): Promise<FactoryResult<Escalation>>;
+  list(): Escalation[];
+  verdicts(producerDeviceId: string): Verdict[];
+  settle(
+    producerDeviceId: string | null,
+    id: string,
+    outcome: 'applied' | 'stale' | 'expired'
+  ): FactoryResult<void>;
+  retract(producerDeviceId: string | null, id: string, reason: RetractReason): FactoryResult<void>;
+  /** A desktop's `auth.hello`. A new epoch must republish within 2 minutes. */
+  noteEpoch(deviceId: string, epoch: string): void;
+  /** Expiry, `producer_gone`. Runs before every read and write, and on the runtime's tick. */
+  sweep(): void;
+  /** After a rollback (O-06): nothing open or answered survives. */
+  expireAllOpen(): void;
+}
+
+export interface DeviceService extends Observable {
+  createPairing(codeHash: string): { expiresAt: number };
+  register(input: PhoneRegistration): Promise<FactoryResult<{ deviceId: string; token: string }>>;
+  pending(): PendingRegistration[];
+  activate(id: string): FactoryResult<void>;
+  list(): Device[];
+  get(id: string): Device | null;
+  revoke(id: string): FactoryResult<void>;
+  setPushSubscription(id: string, sub: PushSubscription): FactoryResult<void>;
+  authenticatePhone(token: string): Promise<Device | null>;
+  /** `authorize-desktop` only; never over Wire (§3.4). */
+  authorizeDesktop(publicKey: string, label: string): Device;
+}
+
+/** N-04's verifiers. */
+export interface Verifier {
+  registration(input: PhoneRegistration): Promise<Device['credential'] | null>;
+  assertion(device: Device, proof: VerdictProof, challenge: Uint8Array): Promise<boolean>;
+}
+
+export interface FleetService extends Observable {
+  publish(deviceId: string, input: FleetPublish): void;
+  rows(): FleetRow[];
+  counts(): FleetCounts;
+  addDigest(item: Omit<DigestItem, 'id' | 'at'>): void;
+  digest(since: number): DigestItem[];
+  /** Host time the desktop was last in use (`receivedAt - idleMs`), for E-02's presence rule. */
+  desktopActiveAt(): number | null;
+}
+
+export interface HeartbeatService extends Observable {
+  current(): Heartbeat;
+  pause(deviceId: string, reason: string): void;
+  resume(deviceId: string): void;
+}
+
+export interface DeliveryService {
+  hostCaps(): HostCaps;
+  setHostCaps(caps: HostCaps): void;
+  dispose(): void;
+}
+
+export interface MonitorService extends Disposable {
+  status(): MonitorStatus;
+  configure(config: MonitorConfig): void;
+}
+
+export interface ProposalService extends Disposable {
+  add(proposal: Proposal): void;
+  list(): Proposal[];
+  settle(id: string, state: 'consumed' | 'dismissed'): FactoryResult<Proposal>;
+}
+
+export interface DraftService {
+  dispose(): void;
+}
+
+/** The process's state dir and its config keys (`WS/src/config.ts`), for owners to read. */
+export interface HostConfig {
+  stateDir: string;
+  triageSocketPath?: string;
+  gatewayListen?: string;
+  gatewayHost?: string;
+  rpId?: string;
+  mobileDistDir?: string;
+  backupTarget?: string;
+  pinnedServerVersion?: string;
+  pinnedServerSha256?: string;
+  vapidSubject?: string;
+  deadManUrl?: string;
+}
+
+export interface HostDeps {
+  clock: Clock;
+  config: HostConfig;
+}
+
+export interface ServiceDeps extends HostDeps {
+  audit: AuditLog;
+}

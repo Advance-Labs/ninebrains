@@ -97,7 +97,13 @@ async function main(): Promise<void> {
   }
 
   process.stdout.write('Building workspace-server package dependencies...\n');
-  for (const packageName of ['@emdash/shared', '@emdash/wire', '@emdash/core']) {
+  // Ninebrains: core's factory contracts import brain-core, so it is built first.
+  for (const packageName of [
+    '@emdash/shared',
+    '@emdash/wire',
+    '@ninebrains/brain-core',
+    '@emdash/core',
+  ]) {
     await runCommand('pnpm', ['--filter', packageName, 'run', 'build'], {
       cwd: repositoryDirectory,
     });

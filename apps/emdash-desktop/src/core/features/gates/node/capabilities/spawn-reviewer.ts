@@ -18,6 +18,7 @@ import { basename, join } from 'node:path';
 import type { ExecRunSupervisor } from '@core/features/exec-runs/api/node/run-supervisor';
 import type {
   ExecProvider,
+  ExecRunResult,
   McpServerSpec,
   ProviderAuthEnv,
   RunBudgets,
@@ -26,7 +27,15 @@ import type { LaunchRouting } from '@core/features/routing/api/node/launch-env';
 import { isReviewCheckout, prepareReviewCheckout } from './review-checkout';
 import type { Evidence, ReviewerMcpServers, SpawnReviewer, SpawnReviewerOptions } from './types';
 
-const KNOWN_OPTIONS = new Set(['signal', 'cwd', 'tools', 'attachments', 'purpose', 'mcpServers']);
+const KNOWN_OPTIONS = new Set([
+  'signal',
+  'cwd',
+  'tools',
+  'attachments',
+  'purpose',
+  'mcpServers',
+  'jobId',
+]);
 const EVIDENCE_DIR = '.ninebrains-evidence';
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 const DEFAULT_BUDGETS: RunBudgets = { wallClockMs: 10 * 60_000, maxTurns: 40 };
@@ -49,6 +58,12 @@ export interface SpawnReviewerDeps {
   route?: (purpose: string) => ReviewerRoute | Promise<ReviewerRoute>;
   auth?: (provider: ExecProvider) => ProviderAuthEnv | undefined;
   budgets?: RunBudgets;
+  /** Called after every run made for a job, failed ones included: it cost money either way. */
+  onSpend?: (
+    jobId: string,
+    profileId: string | undefined,
+    result: Pick<ExecRunResult, 'usage' | 'costUsd'>
+  ) => Promise<void>;
   /** Parent dir for review checkouts; must be in the supervisor's allowed roots. */
   checkoutRoot?: string;
   /** Every lane worktree, so the reviewer can't read any of them. */
@@ -192,6 +207,11 @@ export function createSpawnReviewer(deps: SpawnReviewerDeps): SpawnReviewer {
         },
         { signal: opts.signal }
       );
+      if (opts.jobId) {
+        const auth = route.routing?.auth;
+        const profileId = auth?.mode === 'profile' ? auth.profile.id : undefined;
+        await deps.onSpend?.(opts.jobId, profileId, result);
+      }
       if (!result.ok) {
         throw new Error(
           `Reviewer run failed (${result.reason}): ${result.errors.join('; ').slice(0, 1000)}`

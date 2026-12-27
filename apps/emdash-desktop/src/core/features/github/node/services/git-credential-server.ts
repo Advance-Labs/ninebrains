@@ -8,6 +8,7 @@ import {
 } from '@emdash/core/primitives/git-credentials/api';
 import type { Result } from '@emdash/shared';
 import type { Logger } from '@emdash/shared/logger';
+import { isFineGrainedPat } from '@core/features/exec-runs/api/node/factory-credentials';
 import type {
   GitCredentialChannelServer,
   GitCredentialSessionTarget,
@@ -16,6 +17,7 @@ import type {
   ProjectGitHubAccountResolver,
   ProjectGitHubAccountResolution,
 } from '@core/features/github/api/node/services/project-github-account-resolver';
+import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import type { GitHubAccountSummary } from '@core/primitives/github/api';
 import { resolveAccountForHost } from '@core/primitives/project-settings/api';
 import { normalizeRepositoryHost } from '@core/primitives/repository/api';
@@ -215,7 +217,11 @@ export class GitCredentialServer implements GitCredentialChannelServer {
       if (body.length > MAX_BODY_BYTES) req.destroy();
     });
     req.on('end', () => {
-      this.respond(target, body, res).catch((error) => {
+      // Ninebrains: a PTY session (durable) that is not known to be the user's own terminal.
+      // Channels saved before the mark existed count as an agent's.
+      const agent =
+        this.durable.has(nonce) && !(target.kind === 'project' && target.agent === false);
+      this.respond(target, body, res, agent).catch((error) => {
         // Never include the request body or credentials in logs.
         this.deps.logger.warn('GitCredentialServer: request failed', { error: String(error) });
         res.writeHead(500);
@@ -227,7 +233,9 @@ export class GitCredentialServer implements GitCredentialChannelServer {
   private async respond(
     target: GitCredentialSessionTarget,
     body: string,
-    res: http.ServerResponse
+    res: http.ServerResponse,
+    // Ninebrains: an agent session's channel, not the user's terminal or the app's own git.
+    agent: boolean
   ): Promise<void> {
     const request = parseGitCredentialRequest(body);
     const requestHost = normalizeRepositoryHost(request.host ?? '');
@@ -256,6 +264,16 @@ export class GitCredentialServer implements GitCredentialChannelServer {
         targetKind: target.kind,
         host: requestHost,
         accountId: account.accountId,
+      });
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+
+    // Ninebrains: H-05, agent sessions never get the app's OAuth token.
+    if (FACTORY_ENABLED && agent && !isFineGrainedPat(token.data)) {
+      this.deps.logger.info('GitCredentialServer: not a fine-grained PAT, withheld from session', {
+        host: requestHost,
       });
       res.writeHead(404);
       res.end();
