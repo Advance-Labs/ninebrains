@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { App, type AppDeps } from './app';
+import { openGateway } from './lib/host';
 import { pinServiceWorker } from './lib/service-worker';
 import { takePairingCode } from './pairing/pairing';
 import './styles';
@@ -7,8 +8,7 @@ import './styles';
 const deps: AppDeps = {
   // First, so the code is gone from the URL before anything else runs.
   code: takePairingCode(window.location, window.history),
-  // N-02's `websocketTransport` is not merged yet: until it is, the app shows the offline banner.
-  openHost: () => Promise.reject(new Error('no transport')),
+  openHost: openGateway(`${window.location.origin.replace(/^http/, 'ws')}/wire`),
 };
 
 const dark = window.matchMedia('(prefers-color-scheme: dark)');

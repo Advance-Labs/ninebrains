@@ -1,37 +1,25 @@
 import {
-  acceptFactoryConnection,
   createInMemoryFactoryRuntime,
   fromBase64Url,
   keyFingerprint,
   randomToken,
   sha256Hex,
+  toBase64Url,
   toHex,
 } from '@emdash/core/runtimes/factory/api';
-import { memoryTransportPair } from '@emdash/wire/rpc';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cdp, page, userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { App, type AppDeps } from '../app';
 import { loadDevice, saveDevice } from '../lib/store';
+import { addVirtualAuthenticator, host } from '../testing/host';
 import { credentialFrom } from './pairing';
 import '../styles';
 
 let root: Root;
 let element: HTMLDivElement;
 
-beforeAll(async () => {
-  await cdp().send('WebAuthn.enable');
-  await cdp().send('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      transport: 'internal',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-});
+beforeAll(addVirtualAuthenticator);
 beforeEach(async () => {
   await saveDevice(null);
   element = document.body.appendChild(document.createElement('div'));
@@ -43,21 +31,6 @@ afterEach(() => {
   element.remove();
   vi.restoreAllMocks();
 });
-
-function host(runtime = createInMemoryFactoryRuntime()) {
-  const sent: unknown[] = [];
-  const openHost: AppDeps['openHost'] = () =>
-    new Promise((resolve) => {
-      const pair = memoryTransportPair();
-      pair.right.onMessage((message) => sent.push(message));
-      const stop = pair.left.onMessage((message) => {
-        stop();
-        resolve({ transport: pair.left, challenge: message as never });
-      });
-      acceptFactoryConnection(pair.right, runtime);
-    });
-  return { runtime, sent, openHost };
-}
 
 /** A host that accepts any token: these cases are about what happens after `hello`. */
 function accepting(applicationServerKey: () => Promise<string | null>) {
@@ -122,9 +95,13 @@ describe('pairing screen', () => {
     expect(fromBase64Url(pending!.registration.mac)).toHaveLength(32);
 
     runtime.devices.activate(pending!.deviceId);
-    await expect.element(page.getByText('This phone is paired')).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'Unlock with Face ID' })).toBeVisible();
     await page.screenshot({ path: '../../screenshots/pairing-paired.png' });
-    expect(await loadDevice()).toMatchObject({ deviceId: pending!.deviceId, active: true });
+    expect(await loadDevice()).toMatchObject({
+      deviceId: pending!.deviceId,
+      credentialId: toBase64Url(credentialId),
+      active: true,
+    });
   });
 
   it('pairs from a pasted link, with nothing in the URL', async () => {
@@ -141,7 +118,7 @@ describe('pairing screen', () => {
     await expect.element(page.getByText('Check the Mac shows the same number')).toBeVisible();
 
     runtime.devices.activate(runtime.devices.pending()[0]!.deviceId);
-    await expect.element(page.getByText('This phone is paired')).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'Unlock with Face ID' })).toBeVisible();
   });
 
   it('takes another code after the host refused one', async () => {
@@ -157,7 +134,13 @@ describe('pairing screen', () => {
   });
 
   it.each([true, false])('lets a revoked phone pair again (active: %s)', async (active) => {
-    await saveDevice({ deviceId: 'd', token: 'revoked', fingerprint: '123 456', active });
+    await saveDevice({
+      deviceId: 'd',
+      token: 'revoked',
+      fingerprint: '123 456',
+      credentialId: 'AAAA',
+      active,
+    });
     root.render(<App deps={deps({})} />);
     await enterCode(randomToken());
     await expect.element(page.getByRole('button', { name: 'Set up with Face ID' })).toBeVisible();
@@ -194,7 +177,13 @@ describe('pairing screen', () => {
   });
 
   it('says so when the host cannot be reached', async () => {
-    await saveDevice({ deviceId: 'd', token: 't', fingerprint: '123 456', active: true });
+    await saveDevice({
+      deviceId: 'd',
+      token: 't',
+      fingerprint: '123 456',
+      credentialId: 'AAAA',
+      active: true,
+    });
     const openHost = () => Promise.reject(new Error('down'));
     root.render(<App deps={deps({ openHost })} />);
     await expect.element(page.getByText("Can't reach nb-host: is Tailscale on?")).toBeVisible();
@@ -218,19 +207,31 @@ describe('pairing screen', () => {
   });
 
   it('stays connected on one socket when push setup fails', async () => {
-    await saveDevice({ deviceId: 'd', token: 't', fingerprint: '123 456', active: true });
+    await saveDevice({
+      deviceId: 'd',
+      token: 't',
+      fingerprint: '123 456',
+      credentialId: 'AAAA',
+      active: true,
+    });
     const { openHost } = accepting(() => Promise.reject(new Error('no key')));
     const opened = vi.fn(openHost);
     root.render(<App deps={deps({ openHost: opened })} />);
 
     await expect.element(page.getByRole('alert')).toHaveTextContent('notifications');
     await new Promise((resolve) => setTimeout(resolve, 200));
-    await expect.element(page.getByText('This phone is paired')).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'Unlock with Face ID' })).toBeVisible();
     expect(opened).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the notifications button until the host takes the subscription', async () => {
-    await saveDevice({ deviceId: 'd', token: 't', fingerprint: '123 456', active: true });
+    await saveDevice({
+      deviceId: 'd',
+      token: 't',
+      fingerprint: '123 456',
+      credentialId: 'AAAA',
+      active: true,
+    });
     vi.spyOn(Notification, 'permission', 'get').mockReturnValue('granted');
     const subscription = {
       toJSON: () => ({ endpoint: 'https://not-a-push-service.test/x', keys: {} }),
@@ -251,6 +252,6 @@ describe('pairing screen', () => {
     await userEvent.click(button);
     await expect.element(page.getByRole('alert')).toHaveTextContent('notifications');
     await expect.element(button).toBeVisible();
-    await expect.element(page.getByText('This phone is paired')).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'Unlock with Face ID' })).toBeVisible();
   });
 });

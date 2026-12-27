@@ -2165,3 +2165,11 @@ that changed:
   `node/devices/sqlite.test.ts` fail if that comes back.
 - `packages/core/package.json`, `packages/core/tsdown.config.ts`: the `runtimes/factory/api/webauthn`
   entry point; the package stays external to Core's own build.
+
+## 154. Software factory M-02: Needs you on the phone (`sf/m-02`)
+
+Everything else is fork code in `apps/mobile/`. Files inherited from Emdash that changed:
+
+- `pnpm-lock.yaml`: `react-markdown@10.1.0` (MIT, no install script) for `@emdash/mobile`. The
+  version was already locked for `packages/ui`. `@emdash/ui`'s own `Markdown` cannot be used on the
+  phone: it renders links and images and brings mermaid, shiki and katex.
