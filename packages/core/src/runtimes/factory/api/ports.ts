@@ -69,6 +69,10 @@ export interface SecretStore {
 
 /** P implements (node:crypto JWT), host only, Sentinel only. */
 export interface GitHubAppTokenMinter {
+  /**
+   * `repo` is `owner/repo`, or `org/*` for every repo Lucas selected in that org. The second form
+   * takes read permissions only.
+   */
   mint(
     repo: string,
     permissions: Partial<
