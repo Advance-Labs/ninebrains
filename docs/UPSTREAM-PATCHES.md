@@ -2110,3 +2110,8 @@ changed:
 The app's browser tests are skipped under `CI`, as in `packages/chat-ui`. The `test-browser` matrix
 entry that runs them is not applied: it is in
 `agents/plans/software-factory/patches/M-01-mobile-browser-tests.patch` (swarm rule 12).
+
+## 149. Software factory M-03: phone fleet, digest, status and Pause (`sf/m-03`)
+
+No file inherited from Emdash changed. The screens are in `apps/mobile/`, which is new fork code
+(§148), and need no new dependency.

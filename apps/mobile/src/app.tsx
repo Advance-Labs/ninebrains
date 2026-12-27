@@ -1,6 +1,7 @@
 import { Button, Field, Heading, Input, Spinner, Text } from '@emdash/ui/react/primitives';
 import { useEffect, useState } from 'react';
-import { hello, type OpenHost } from './lib/host';
+import { Home } from './fleet/home';
+import { hello, type OpenHost, type PhoneSession, type PhoneWire } from './lib/host';
 import { ensurePush } from './lib/push';
 import { loadDevice, saveDevice, type StoredDevice } from './lib/store';
 import { createRegistration, parsePairingCode } from './pairing/pairing';
@@ -10,6 +11,8 @@ export interface AppDeps {
   code: string | null;
   openHost: OpenHost;
   pollMs?: number;
+  /** How long a connected host may say nothing before it counts as offline. */
+  silentMs?: number;
 }
 
 const UNREACHABLE = "Can't reach nb-host: is Tailscale on?";
@@ -21,7 +24,6 @@ const UNREACHABLE = "Can't reach nb-host: is Tailscale on?";
 const inIosBrowserTab = () =>
   (navigator as Navigator & { standalone?: boolean }).standalone === false;
 
-type PhoneWire = Extract<Awaited<ReturnType<typeof hello>>, { refused: false }>['wire'];
 type Link = 'connecting' | 'online' | 'refused' | 'unreachable';
 
 export function App({ deps }: { deps: AppDeps }) {
@@ -162,7 +164,7 @@ function Pair({
     setBusy(true);
     setError(undefined);
     try {
-      const { registration, fingerprint } = await createRegistration(code, 'Phone');
+      const { registration, ...passkey } = await createRegistration(code, 'Phone');
       const link = await hello(deps.openHost, { role: 'none' }).catch(() => {
         throw new Error(UNREACHABLE);
       });
@@ -176,7 +178,7 @@ function Pair({
             : 'The host refused this code. Scan a new code on the Mac.'
         );
       }
-      const device = { ...result.data, fingerprint, active: false };
+      const device = { ...result.data, ...passkey, active: false };
       await saveDevice(device);
       onRegistered(device);
     } catch (cause) {
@@ -214,6 +216,7 @@ function Paired({
   onCode: (code: string) => void;
 }) {
   const [link, setLink] = useState<Link>('connecting');
+  const [session, setSession] = useState<PhoneSession>();
   const [notify, setNotify] = useState<() => Promise<void>>();
   const [pushFailed, setPushFailed] = useState(false);
 
@@ -275,7 +278,9 @@ function Paired({
         close = () => transport.close?.();
         transport.onDisconnect?.(() => {
           if (stopped) return;
-          setLink('unreachable');
+          // Not yet unreachable: the host also ends the connection when the Face ID session ends.
+          setSession(undefined);
+          setLink('connecting');
           retry();
         });
         if (!device.active) {
@@ -283,6 +288,7 @@ function Paired({
           await saveDevice(active);
           onActive(active);
         }
+        setSession(result);
         setLink('online');
         await setUpPush(wire);
       } catch {
@@ -328,7 +334,7 @@ function Paired({
         </>
       )}
       {link === 'connecting' && <Spinner />}
-      {link === 'online' && <Text>This phone is paired</Text>}
+      {session && <Home session={session} device={device} silentMs={deps.silentMs} />}
       {pushFailed && (
         <p role="alert">
           <Text>Could not turn on notifications.</Text>

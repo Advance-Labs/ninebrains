@@ -5,6 +5,8 @@ export interface StoredDevice {
   /** The bearer token. The host holds only its hash. */
   token: string;
   fingerprint: string;
+  /** The passkey this phone paired with, base64url: the only one it signs with. */
+  credentialId: string;
   /** The desktop has activated it: a `hello` with the token has succeeded. */
   active: boolean;
 }

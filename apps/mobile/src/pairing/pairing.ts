@@ -104,5 +104,9 @@ export async function createRegistration(code: string, label: string) {
     mac: await pairingMac(code, credentialId, publicKeyCose),
     label,
   };
-  return { registration, fingerprint: await keyFingerprint(credentialId, publicKeyCose) };
+  return {
+    registration,
+    fingerprint: await keyFingerprint(credentialId, publicKeyCose),
+    credentialId: toBase64Url(credentialId),
+  };
 }
