@@ -2135,3 +2135,19 @@ hello closes the connection instead of crashing the process.
 - `apps/workspace-server/src/config.ts`: `EMDASH_WS_AUDIT_LOG_PATH`, one more factory key. The host
   image points it at its append-only file, so the factory cannot rewrite its own audit log.
 - `apps/workspace-server/src/config.test.ts`: the case for that key.
+
+## 152. Software factory N-04: pairing, passkeys and the desktop client (`sf/n-04`)
+
+Everything else is fork code: `packages/core/src/runtimes/factory/`,
+`apps/workspace-server/src/commands/authorize-desktop.ts` and
+`apps/emdash-desktop/src/core/features/machines/node/factory-identity/`. Files inherited from Emdash
+that changed:
+
+- `packages/core/package.json`, `pnpm-lock.yaml`: `@simplewebauthn/server@14.2.1` (MIT, no install
+  script), which verifies passkey registrations and assertions; nothing in the repo parsed COSE keys
+  or attestation. Its `@peculiar/asn1-schema` must resolve to the same version as its
+  `@peculiar/asn1-ecc` (2.11.1). pnpm first reused the older 2.7.0 that `webcrypto-core` had locked,
+  and then every ECDSA signature failed with "Cannot get schema for 'ECDSASigValue'". The tests in
+  `node/devices/sqlite.test.ts` fail if that comes back.
+- `packages/core/package.json`, `packages/core/tsdown.config.ts`: the `runtimes/factory/api/webauthn`
+  entry point; the package stays external to Core's own build.

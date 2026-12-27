@@ -11,6 +11,12 @@ The §3.1 lifecycle is `api/lifecycle.ts`, written once over an `EscalationStore
 (the host image makes it append-only); without that key it is `<stateDir>/audit/audit.jsonl`. Digest
 lines are kept in `factory.db`. Closed requests and digest lines are dropped after 30 days.
 
+Devices and pairing follow the same split: `api/device-lifecycle.ts` over a `DeviceStore`. A desktop's
+device id is its Ed25519 public key. `api/webauthn.ts` (its own entry
+point, so the phone page does not bundle it) is the only WebAuthn check: the host uses
+it against stored keys, the desktop (`checkPhoneRegistration`, `verifyPhoneVerdict`) against the keys
+it pinned. `testing/virtual-authenticator.ts` is a software passkey for tests.
+
 | Path | Owner |
 | --- | --- |
 | `node/escalations/`, `node/audit/`, `node/db.ts` | E-01 |
