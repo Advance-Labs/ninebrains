@@ -40,6 +40,11 @@
       "types": "./dist/runtimes-factory-api.d.mts",
       "default": "./dist/runtimes-factory-api.mjs"
     },
+    "./runtimes/factory/api/webauthn": {
+      "development": "./src/runtimes/factory/api/webauthn.ts",
+      "types": "./dist/runtimes-factory-api-webauthn.d.mts",
+      "default": "./dist/runtimes-factory-api-webauthn.mjs"
+    },
     "./runtimes/factory/node": {
       "development": "./src/runtimes/factory/node/index.ts",
       "types": "./dist/runtimes-factory-node.d.mts",
@@ -397,6 +402,7 @@
     "@emdash/wire": "workspace:*",
     "@ninebrains/brain-core": "workspace:*",
     "@parcel/watcher": "^2.5.6",
+    "@simplewebauthn/server": "^14.2.1",
     "better-sqlite3": "^12.10.0",
     "croner": "^10.0.1",
     "drizzle-orm": "^0.45.2",

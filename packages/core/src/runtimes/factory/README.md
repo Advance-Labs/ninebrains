@@ -6,9 +6,20 @@ the handshake. It is browser-safe, so the phone PWA and the desktop import it. `
 rules suite every real store must pass unchanged. `node/runtime.ts` composes one service per folder
 and does not change when a lane lands.
 
+The §3.1 lifecycle is `api/lifecycle.ts`, written once over an `EscalationStore`: Maps in the fake,
+`factory.db` on a host. The audit log is the file `EMDASH_WS_AUDIT_LOG_PATH` names, which must exist
+(the host image makes it append-only); without that key it is `<stateDir>/audit/audit.jsonl`. Digest
+lines are kept in `factory.db`. Closed requests and digest lines are dropped after 30 days.
+
+Devices and pairing follow the same split: `api/device-lifecycle.ts` over a `DeviceStore`. A desktop's
+device id is its Ed25519 public key. `api/webauthn.ts` (its own entry
+point, so the phone page does not bundle it) is the only WebAuthn check: the host uses
+it against stored keys, the desktop (`checkPhoneRegistration`, `verifyPhoneVerdict`) against the keys
+it pinned. `testing/virtual-authenticator.ts` is a software passkey for tests.
+
 | Path | Owner |
 | --- | --- |
-| `node/escalations/`, `node/audit/` | E-01 |
+| `node/escalations/`, `node/audit/`, `node/db.ts` | E-01 |
 | `node/delivery/` | E-02 |
 | `node/heartbeat/` | E-06 |
 | `node/fleet/` (and the digest) | E-07 |
@@ -24,7 +35,7 @@ In `apps/workspace-server/src/`:
 | File | Owner |
 | --- | --- |
 | `factory/main.ts` (process entry, status socket) | C0-C |
-| `factory/gateway/` (`index.ts`, a no-op until N-03) | N-03 |
+| `factory/gateway/` (HTTP server, `/wire`, `/push-ack`; off without `gatewayListen`) | N-03 |
 | `commands/factory.ts` | C0-C |
 | `commands/authorize-desktop.ts` | N-04 |
 | `commands/triage.ts` | P-04 |

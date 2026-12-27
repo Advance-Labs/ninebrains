@@ -81,6 +81,14 @@ export interface DeviceService extends Observable {
   revoke(id: string): FactoryResult<void>;
   setPushSubscription(id: string, sub: PushSubscription): FactoryResult<void>;
   authenticatePhone(token: string): Promise<Device | null>;
+  /** N-05 records the `ref` of the test push it just sent; only the latest one can be acked. */
+  noteTestPush?(id: string, ref: string): void;
+  /** `POST /push-ack` (§3.4): sets `lastTestPushAckAt` if `ref` is the latest, else nothing. */
+  ackTestPush?(id: string, ref: string): boolean;
+  /** Counter rule (§3.4), after a valid assertion: false when the count did not go up. */
+  noteSignCount?(id: string, signCount: number): boolean;
+  /** Stamps `lastSeenAt` when the device connects. */
+  noteSeen?(id: string): void;
   /** `authorize-desktop` only; never over Wire (§3.4). */
   authorizeDesktop(publicKey: string, label: string): Device;
 }
@@ -89,6 +97,8 @@ export interface DeviceService extends Observable {
 export interface Verifier {
   registration(input: PhoneRegistration): Promise<Device['credential'] | null>;
   assertion(device: Device, proof: VerdictProof, challenge: Uint8Array): Promise<boolean>;
+  /** The authenticator's signature counter in a proof that `assertion` accepted. */
+  signCount?(proof: VerdictProof): number;
 }
 
 export interface FleetService extends Observable {
@@ -132,6 +142,7 @@ export interface DraftService {
 export interface HostConfig {
   stateDir: string;
   triageSocketPath?: string;
+  auditLogPath?: string;
   gatewayListen?: string;
   gatewayHost?: string;
   rpId?: string;
