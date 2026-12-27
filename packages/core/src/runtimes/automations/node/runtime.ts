@@ -48,6 +48,8 @@ export type AutomationsRuntimeOptions = {
   logger?: Logger;
   tickIntervalMs?: number;
   maxConcurrentRuns?: number;
+  /** Ninebrains: H-05. Deployments are stored but nothing runs, scheduled or manual. */
+  sessionsOff?: boolean;
 };
 
 export class AutomationsRuntime {
@@ -56,12 +58,14 @@ export class AutomationsRuntime {
   private readonly transitions: AutomationRunTransitions;
   private readonly scheduler: AutomationScheduler;
   private readonly clock: Clock;
+  private readonly sessionsOff: boolean;
   private readonly activeAutomationIds = new Set<AutomationId>();
   private allRunEventsActive = false;
   readonly runEventsHost: EventStreamHost<typeof automationsContract.runEvents>;
 
   constructor(options: AutomationsRuntimeOptions) {
     this.clock = options.clock ?? systemClock;
+    this.sessionsOff = options.sessionsOff ?? false;
     const logger = options.logger ?? noopLogger;
 
     this.deploymentStore = new AutomationDeploymentStore(options.handle);
@@ -107,6 +111,7 @@ export class AutomationsRuntime {
   }
 
   start(): void {
+    if (this.sessionsOff) return;
     this.scheduler.start();
   }
 
@@ -121,7 +126,7 @@ export class AutomationsRuntime {
     if (scheduleError) return err(scheduleError);
 
     const stored = this.deploymentStore.upsertDeployment(input, now);
-    this.scheduler.reconcile();
+    if (!this.sessionsOff) this.scheduler.reconcile();
     return ok(stored);
   }
 
@@ -151,6 +156,12 @@ export class AutomationsRuntime {
   }
 
   async startRun(input: StartRunInput): Promise<Result<StartRunResult, StartRunError>> {
+    if (this.sessionsOff) {
+      return err({
+        type: 'runtime-unavailable',
+        message: 'Automations are off while the factory is enabled',
+      });
+    }
     const { automationId } = input;
     const deployment = this.deploymentStore.getDeployment(automationId);
     if (!deployment) {

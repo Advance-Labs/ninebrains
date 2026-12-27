@@ -9,11 +9,16 @@ export {
   type IssuesPluginProvider,
 } from './plugin';
 export type {
+  IssueCollaboratorPermission,
   IssueData,
   IssueDetail,
+  IssueEdit,
   IssueError,
   IssueGetOpts,
   IssueGetResult,
+  IssueHistory,
+  IssueLabelEvent,
+  IssueLabelOpts,
   IssueListResult,
   IssueQueryOpts,
   IssueSearchOpts,
