@@ -44,3 +44,113 @@ ol {
 code {
   overflow-wrap: anywhere;
 }
+
+ul.requests {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A row of a list, not a one-line control. */
+button.request.request {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  width: 100%;
+  height: auto;
+  padding: 0.75rem;
+  text-align: left;
+  white-space: normal;
+}
+
+.request-title {
+  overflow-wrap: anywhere;
+}
+
+.request-meta {
+  color: var(--em-foreground-muted);
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.choices button.choice.choice {
+  height: auto;
+  min-height: 2.75rem;
+}
+
+dl {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+}
+
+dl > div {
+  display: flex;
+  gap: 0.5rem;
+}
+
+dt {
+  color: var(--em-foreground-muted);
+}
+
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.counts {
+  width: 100%;
+}
+
+.counts > div {
+  justify-content: space-between;
+}
+
+/* `break-spaces`: a run of blanks takes the room it has, so it cannot hide what follows it. */
+main pre {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: break-spaces;
+  font-family: ui-monospace, monospace;
+  font-size: 0.8125rem;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.payload,
+.untrusted {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.75rem;
+  border: 1px solid var(--em-border);
+  border-radius: 0.5rem;
+}
+
+.untrusted {
+  border: 2px dashed var(--em-border-warning);
+  background: var(--em-background-warning);
+}
+
+mark {
+  background: var(--em-background-warning);
+  color: var(--em-foreground-warning);
+  font-weight: 600;
+}

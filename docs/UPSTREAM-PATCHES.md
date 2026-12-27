@@ -2271,3 +2271,11 @@ changed:
 The app's browser tests are skipped under `CI`, as in `packages/chat-ui`. The `test-browser` matrix
 entry that runs them is not applied: it is in
 `agents/plans/software-factory/patches/M-01-mobile-browser-tests.patch` (swarm rule 12).
+
+## 161. Software factory M-02: Needs you on the phone (`sf/m-02`)
+
+Everything else is fork code in `apps/mobile/`. Files inherited from Emdash that changed:
+
+- `pnpm-lock.yaml`: `react-markdown@10.1.0` (MIT, no install script) for `@emdash/mobile`. The
+  version was already locked for `packages/ui`. `@emdash/ui`'s own `Markdown` cannot be used on the
+  phone: it renders links and images and brings mermaid, shiki and katex.
