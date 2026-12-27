@@ -3,6 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { jobView } from '@core/features/brain/api/job-view';
 import type { LocalTaskSignal } from '@core/features/escalations/api/schemas';
 import {
+  digestItem,
+  escalation,
+  hostState,
+} from '@core/features/mission-control/testing/host-fixture';
+import {
   buildMissionRows,
   checksCi,
   digestLines,
@@ -415,5 +420,65 @@ describe('CI chip', () => {
     expect(checksCi([check('STARTUP_FAILURE')])).toBe('red');
     expect(checksCi([check('CANCELLED')])).toBe('green');
     expect(checksCi([check(null, 'IN_PROGRESS'), check('SUCCESS')])).toBe('pending');
+  });
+});
+
+describe('the host', () => {
+  const ask = (over: Parameters<typeof escalation>[1] = {}) => {
+    const { subject } = escalation('question');
+    return escalation('question', { subject: { ...subject, taskId: 't1' }, ...over });
+  };
+
+  it('puts a row in Needs you while the host lists its request, and not once answered or expired', () => {
+    const tasks = [task('t1', conversation())];
+    const memory: RowMemory = new Map();
+    const group = (hostEscalations: MissionInput['hostEscalations']) =>
+      build({ tasks, hostEscalations }, memory)[0]!;
+    expect(group([ask()])).toMatchObject({
+      group: 'needs_you',
+      activity: 'has a question',
+      hostEscalations: [{ id: 'question-1' }],
+    });
+    for (const over of [{ state: 'answered' as const }, { expiresAt: NOW }]) {
+      expect(group([ask(over)])).toMatchObject({ group: 'working', hostEscalations: [] });
+    }
+  });
+
+  it('finds the row of a job, and leaves drafts and host alarms out of the rows', () => {
+    const { subject } = escalation('question');
+    const onJob = escalation('permission', { subject: { ...subject, jobId: 'j1' } });
+    expect(build({ jobs: [job()], hostEscalations: [onJob] })[0]!.group).toBe('needs_you');
+    const others = (['draft', 'host'] as const).map((kind) =>
+      escalation(kind, { subject: { ...subject, jobId: 'j1' } })
+    );
+    expect(build({ jobs: [job()], hostEscalations: others })).toMatchObject([
+      { group: 'working', hostEscalations: [] },
+    ]);
+  });
+
+  it('gives the digest one line per subject: pinned, drafts, proposals, then the rest', () => {
+    const draft = escalation('draft', { dedupeKey: 'draft:github:o/r#1' });
+    const host = hostState({
+      escalations: [draft, escalation('draft', { id: 'sent', state: 'answered' })],
+      digest: [
+        digestItem(), // the draft's own thread
+        digestItem({ id: 'd2', subjectKey: 'github:o/r#2', title: 'Later one', count: 3 }),
+        digestItem({ id: 'd3', subjectKey: 'github:o/r#3', title: 'Urgent', pinned: true }),
+        // This Mac shows these itself.
+        ...(['blocked', 'stall', 'paused', 'budget', 'proposal'] as const).map((kind) =>
+          digestItem({ id: kind, kind, subjectKey: kind })
+        ),
+      ],
+    });
+    const proposed = job({ id: 'p', proposed: true, title: 'Proposed' });
+    const lines = digestLines([], [proposed], host);
+    expect(lines.map((line) => [line.kind, line.title])).toEqual([
+      ['event', 'Urgent'],
+      ['draft', 'A draft'],
+      ['proposal', 'Proposed'],
+      ['event', 'Later one'],
+    ]);
+    expect(lines[1]).toMatchObject({ draft: { id: 'draft-1' }, detail: 'Thanks, merged.' });
+    expect(lines[3]).toMatchObject({ count: 3 });
   });
 });

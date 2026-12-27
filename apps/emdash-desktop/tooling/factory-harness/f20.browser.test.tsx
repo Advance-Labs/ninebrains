@@ -1,9 +1,7 @@
 /**
  * F20, desktop part, in a real browser: markup from an issue, an agent or a tool call renders as
- * text on every desktop surface that shows it. The phone parts are stage C.
- *
- * Stage B's F20 is not met: "Open PR" opens with no confirm, pinned as it is today in
- * `f20-link.browser.test.tsx`. Drafts and escalations are stages C and E.
+ * text on every desktop surface that shows it, the host's drafts and escalations included. Links
+ * are in `f20-link.browser.test.tsx`. The phone has its own tests.
  */
 import '@emdash/ui/style.css';
 import { act, type ReactNode } from 'react';
@@ -15,6 +13,7 @@ import { PeekDrawer } from '@core/features/mission-control/browser/peek-drawer';
 import { PermissionList } from '@core/features/mission-control/browser/permission-list';
 import { ProposalDrawer } from '@core/features/mission-control/browser/proposal-drawer';
 import type { MissionRow } from '@core/features/mission-control/browser/rows';
+import { escalation } from '@core/features/mission-control/testing/host-fixture';
 
 const proposal = vi.hoisted(() => vi.fn());
 
@@ -51,6 +50,7 @@ const row: MissionRow = {
   stall: null,
   stalledConversationIds: [],
   permissionConversationIds: [],
+  hostEscalations: [],
   ci: null,
   pr: null,
 };
@@ -126,6 +126,36 @@ describe('F20 untrusted text on the desktop', () => {
     await expectInert();
     // The whole input is there to read, not cut at what fits the screen.
     expect(host.textContent).toContain('x'.repeat(5_000));
+  });
+
+  it('keeps a draft, a host event, a host question and a host alarm inert', async () => {
+    const draft = escalation('draft', { title: PAYLOAD, untrustedText: PAYLOAD });
+    const url = 'javascript:window.__pwned=1';
+    const question = escalation('question', {
+      title: PAYLOAD,
+      untrustedText: PAYLOAD,
+      subject: { projectId: null, taskId: null, jobId: null, conversationId: null, url },
+    });
+    const alarm = { id: 'a', title: PAYLOAD, detail: PAYLOAD };
+    await render(
+      <>
+        <FactoryPauseBanner reasons={null} items={[alarm]} onResume={() => {}} />
+        <MissionControlList
+          rows={[]}
+          digest={[
+            { id: 'd', kind: 'draft', title: PAYLOAD, summary: 'By host', detail: PAYLOAD, draft },
+            { id: 'e', kind: 'event', title: PAYLOAD, summary: 'By host', detail: PAYLOAD, url },
+          ]}
+          onOpen={() => {}}
+        />
+        <PeekDrawer row={{ ...row, hostEscalations: [question] }} onClose={() => {}} />
+      </>
+    );
+    await expectInert();
+    const boxes = [...document.querySelectorAll('[data-testid="untrusted-text"]')];
+    expect(boxes.length).toBeGreaterThanOrEqual(4);
+    expect(boxes.some((box) => box.textContent?.includes('By host'))).toBe(false);
+    expect(document.body.textContent).not.toContain('Open source');
   });
 
   it('keeps a proposal inert, with its whole body next to Start', async () => {

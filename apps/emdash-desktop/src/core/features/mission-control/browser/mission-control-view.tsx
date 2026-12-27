@@ -6,6 +6,8 @@ import { Titlebar } from '@core/features/workbench/contributions/browser/Titleba
 import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import { useViewParams } from '@core/primitives/navigation/browser/navigation-hooks';
 import { defineViewRuntime } from '@core/primitives/views/react';
+import { getMissionControlClient } from '../api/browser/client';
+import { attentionItems, leaseItems } from './attention';
 import { FactoryPauseBanner, FactoryPauseButton } from './factory-pause-banner';
 import { MissionControlList } from './mission-control-list';
 import { PeekDrawer } from './peek-drawer';
@@ -13,7 +15,7 @@ import { ProposalDrawer } from './proposal-drawer';
 import { RowChips } from './row-chips';
 import { StatsPopover } from './stats-popover';
 import { useFactoryPause } from './use-factory-pause';
-import { useMissionRows } from './use-mission-rows';
+import { useGateLeases, useHostState, useMissionRows } from './use-mission-rows';
 
 function MissionControlViewWrapper({ children }: { children: ReactNode }) {
   return <>{children}</>;
@@ -21,7 +23,9 @@ function MissionControlViewWrapper({ children }: { children: ReactNode }) {
 
 function FactoryPauseAction() {
   const { paused, pause } = useFactoryPause();
-  return <FactoryPauseButton paused={paused} onPause={pause} />;
+  // Offered until both sides are paused, so a pause the host missed can be repeated.
+  const hostRuns = useHostState()?.status?.host.paused === false;
+  return <FactoryPauseButton paused={paused && !hostRuns} onPause={pause} />;
 }
 
 function MissionControlTitlebar() {
@@ -34,14 +38,21 @@ function MissionControlTitlebar() {
 }
 
 async function loadFactoryStats() {
-  const result = await (await getBrainClient()).factoryStats();
-  if (!result.success) throw new Error(result.error.message);
-  return result.data;
+  const [local, host] = await Promise.all([
+    getBrainClient().then((client) => client.factoryStats()),
+    getMissionControlClient().then((client) => client.stats({})),
+  ]);
+  if (!local.success) throw new Error(local.error.message);
+  return { ...local.data, host: host.success ? host.data : null };
 }
 
 function FactoryPause() {
   const { reasons, resume } = useFactoryPause();
-  return reasons ? <FactoryPauseBanner reasons={reasons} onResume={resume} /> : null;
+  const items = [
+    ...attentionItems(useHostState(), reasons !== null, Date.now()),
+    ...leaseItems(useGateLeases()),
+  ];
+  return <FactoryPauseBanner reasons={reasons} items={items} onResume={resume} />;
 }
 
 const MissionControlMainPanel = observer(function MissionControlMainPanel() {

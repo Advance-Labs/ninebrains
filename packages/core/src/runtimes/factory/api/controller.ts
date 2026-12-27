@@ -119,6 +119,8 @@ export function createFactoryController(
     },
     monitor: {
       status: () => ok(monitor.status()),
+      config: () =>
+        monitor.settings ? ok(monitor.settings()) : err({ type: 'unavailable' as const }),
       configure: async (config) => {
         await auditConfig('monitor.configure', config);
         monitor.configure(config);

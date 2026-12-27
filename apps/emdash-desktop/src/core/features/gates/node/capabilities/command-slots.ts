@@ -248,6 +248,7 @@ function readRequest(file: string): { mtimeMs: number; pid?: number; cwd?: strin
 }
 
 interface Lease {
+  cwd?: unknown;
   worker?: { pid?: number; start?: string };
   pid: number;
   start?: string;
@@ -280,6 +281,33 @@ export function isHoldingLease(pid: number, startTime: string, dir = defaultSlot
   return [...slots, ...filesIn(join(dir, 'waiting'))].some((file) => {
     const lease = readLease(file);
     return [lease, lease?.worker].some((o) => o?.pid === pid && o.start === startTime);
+  });
+}
+
+const LONG_HOLD_MS = 30 * 60_000;
+
+/**
+ * The slots held for more than 30 minutes, for Mission Control's banner (R5-26). Read-only. `pid` is
+ * the worker's when the app holds the slot for one. `folder` is worker-written: digits, letters and
+ * a few signs only.
+ */
+export function longHeldLeases(
+  dir = defaultSlotDir()
+): { id: string; pid: number; folder: string | null }[] {
+  if (!prepareSlotDir(dir)) return [];
+  return filesIn(dir).flatMap((file) => {
+    const slot = /[/\\]slot-(\d+)$/.exec(file)?.[1];
+    const lease = slot && readLease(file);
+    if (!lease || typeof lease.startedAt !== 'number') return [];
+    if (Date.now() - lease.startedAt <= LONG_HOLD_MS || isStale(file)) return [];
+    const folder = typeof lease.cwd === 'string' ? basename(lease.cwd) : '';
+    return [
+      {
+        id: `${slot}:${lease.startedAt}`,
+        pid: lease.worker?.pid ?? lease.pid,
+        folder: folder.replace(/[^\w.-]/g, '?').slice(0, 60) || null,
+      },
+    ];
   });
 }
 

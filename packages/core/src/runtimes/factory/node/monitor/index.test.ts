@@ -100,6 +100,11 @@ describe('monitor', () => {
     await vi.waitFor(() => expect(monitor.status().slack.error).toBe('config'));
     expect(open()).toMatchObject([{ kind: 'host', dedupeKey: 'host:send-identity:slack' }]);
     expect(monitor.config().slack?.sendAllowed).toBe(false);
+    // The settings form shows what was set, and why it does not send.
+    expect(monitor.settings()).toMatchObject({
+      config: { slack: { sendAllowed: true } },
+      identities: { slack: 'mismatch' },
+    });
 
     monitor.configure({ github: null, linear: null, slack: null });
     await vi.waitFor(() => expect(open()).toEqual([]));

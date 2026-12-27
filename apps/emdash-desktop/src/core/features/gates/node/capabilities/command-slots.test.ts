@@ -18,6 +18,7 @@ import {
   gateCommandSlots,
   isHoldingLease,
   limitShellCommands,
+  longHeldLeases,
   processStartTime,
   startGateBroker,
 } from './command-slots';
@@ -217,6 +218,29 @@ describe('one host-wide lease set', () => {
     runner.finish('pnpm test');
     await job;
     expect(isHoldingLease(process.pid, start, dir)).toBe(false);
+  });
+
+  it('lists the slots held for more than 30 minutes, by whom, until they are stale', () => {
+    const dir = freshDir();
+    const start = processStartTime(process.pid);
+    const lease = (slot: number, minutes: number, over: object = {}) => {
+      const startedAt = Date.now() - minutes * 60_000;
+      const held = { pid: process.pid, start, cwd: '/w/fix\n<b>', startedAt, ...over };
+      writeFileSync(join(dir, `slot-${slot}`), JSON.stringify(held));
+      return `${slot}:${startedAt}`;
+    };
+    lease(0, 29);
+    const long = lease(1, 31);
+    const forWorker = lease(2, 89, { cwd: '/', worker: { pid: 42, start: 'x' } });
+    lease(3, 40, { start: 'another process' });
+    lease(4, 40, { startedAt: undefined });
+    lease(5, 93);
+    writeFileSync(join(dir, 'slot-6'), 'not json');
+    expect(longHeldLeases(dir)).toEqual([
+      { id: long, pid: process.pid, folder: 'fix??b?' },
+      { id: forWorker, pid: 42, folder: null },
+    ]);
+    expect(longHeldLeases(join(dir, 'missing'))).toEqual([]);
   });
 
   it('a CLI gate waits for the app, even one the app started', async () => {

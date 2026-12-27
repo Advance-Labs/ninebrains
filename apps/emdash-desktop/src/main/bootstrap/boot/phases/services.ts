@@ -25,6 +25,7 @@ import { createConversationDeletionSweepKind } from '@core/features/conversation
 import { ConversationBackfillService } from '@core/features/conversations/node/sync/conversation-backfill';
 import { ConversationSyncService } from '@core/features/conversations/node/sync/conversation-sync-service';
 import { TuiConversationProvider } from '@core/features/conversations/node/tui-conversation-provider';
+import { longHeldLeases } from '@core/features/gates/node/capabilities/command-slots';
 import {
   createGitCredentialsService,
   type GitCredentialsService,
@@ -62,6 +63,7 @@ import {
   type PromptLibraryKV,
 } from '@core/features/library/node/prompt-library-service';
 import { LocalSettingsSync } from '@core/features/machines/node/local-settings-sync';
+import type { MissionControlWireService } from '@core/features/mission-control/node/wire-controller';
 import { previewServerService } from '@core/features/preview-servers/api/node/preview-server-service-instance';
 import { PreviewServerAccessService } from '@core/features/preview-servers/node/preview-server-access-service';
 import type { ProjectAttachmentManager } from '@core/features/projects/api/node/project-attachment-manager';
@@ -169,6 +171,7 @@ import {
   type NinebrainsLaunchInput,
   type NinebrainsServices,
 } from '../ninebrains/create-ninebrains-services';
+import { createMissionControlHost } from '../ninebrains/mission-control-host';
 import { registerProviderTokenHandlers, wireAccountTelemetry } from '../wiring';
 import type { DatabaseBundle } from './database';
 import type { InfrastructureBundle } from './infrastructure';
@@ -216,6 +219,7 @@ export type ServicesBundle = {
   readonly intake: ReturnType<typeof createIntake> | undefined;
   /** Ninebrains: the one factory client and its devices (V-02), for J-05 and V-05 too. */
   readonly factoryHost: Awaited<ReturnType<typeof createFactoryHost>> | undefined;
+  readonly missionControl: MissionControlWireService | undefined;
 };
 
 export async function bootServices(
@@ -995,8 +999,21 @@ export async function bootServices(
         },
       })
     : undefined;
+  // Ninebrains: V-05, the host in Mission Control and Settings. Without a gateway it is this Mac only.
+  // ponytail: the host as it was at start; an address set later reaches this one at the next start.
+  const missionControl = FACTORY_ENABLED
+    ? createMissionControlHost({
+        host: factoryHost?.current(),
+        brain: ninebrains.brain,
+        jobs: () => peek(ninebrains.brain.views.allJobs),
+        longHeldLeases,
+        scope: appScope,
+        onError: (error) => log.warn('factory host not reachable', { error: String(error) }),
+      })
+    : undefined;
   return {
     factoryHost,
+    missionControl,
     intake,
     localSignals,
     account: accountService,

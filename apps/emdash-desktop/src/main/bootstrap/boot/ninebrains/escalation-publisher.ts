@@ -14,6 +14,26 @@ function closed(result: Result<unknown, { type: FactoryError }>): void {
   if (!result.success && !CLOSED.includes(result.error.type)) throw new Error(result.error.type);
 }
 
+/** Runs `subscribe` now and after every connection, each time with a new scope. */
+export function perConnection(
+  client: Pick<FactoryClient, 'onConnected'>,
+  label: string,
+  subscribe: (scope: Scope) => void
+): () => void {
+  let scope: Scope | undefined;
+  const renew = () => {
+    void scope?.dispose();
+    scope = createScope({ label });
+    subscribe(scope);
+  };
+  renew();
+  const unsubscribe = client.onConnected(renew);
+  return () => {
+    unsubscribe();
+    void scope?.dispose();
+  };
+}
+
 /** The `EscalationPublisher` port over the one factory client. */
 export function createEscalationPublisher(
   client: Pick<FactoryClient, 'api' | 'onConnected'>
@@ -27,26 +47,16 @@ export function createEscalationPublisher(
       if (type === 'forbidden_kind') return err(type);
       return err(REFUSED.includes(type) ? 'invalid_input' : 'unavailable');
     },
-    onVerdict(handler) {
-      let scope: Scope | undefined;
-      // A new subscription per connection replays every unsettled verdict.
-      const subscribe = () => {
-        void scope?.dispose();
-        scope = createScope({ label: 'factory-verdicts' });
+    // A new subscription per connection replays every unsettled verdict.
+    onVerdict: (handler) =>
+      perConnection(client, 'factory-verdicts', (scope) => {
         const verdicts = remote(factoryContract.escalations.verdicts, escalations.verdicts, {
           scope,
         });
         observe(verdicts(undefined).states.value, ({ value }) => value?.forEach(handler), {
           scope,
         });
-      };
-      subscribe();
-      const unsubscribe = client.onConnected(subscribe);
-      return () => {
-        unsubscribe();
-        void scope?.dispose();
-      };
-    },
+      }),
     settle: async (id, outcome) => closed(await escalations.settle({ id, outcome })),
     retract: async (id, reason) => closed(await escalations.retract({ id, reason })),
   };

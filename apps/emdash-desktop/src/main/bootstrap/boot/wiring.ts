@@ -114,6 +114,7 @@ export function createDesktopWireOptions(
     issueProviders: services.issueProviders,
     lanes: services.ninebrains.lanes,
     localSignals: services.localSignals,
+    missionControl: services.missionControl,
     intake: services.intake,
     factoryHost: services.factoryHost,
     brain: services.ninebrains.brain,

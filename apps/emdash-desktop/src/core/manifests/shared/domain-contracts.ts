@@ -21,6 +21,10 @@ import { promptLibraryContract, promptLibraryDomain } from '@core/features/libra
 import { machinesContract, machinesDomain } from '@core/features/machines/api';
 import { factoryHostContract, factoryHostDomain } from '@core/features/machines/api/factory-host';
 import { mcpContract, mcpDomain } from '@core/features/mcp/api';
+import {
+  missionControlContract,
+  missionControlDomain,
+} from '@core/features/mission-control/api/contract';
 import { packsContract, packsDomain } from '@core/features/packs/api';
 import { plannerContract, plannerDomain } from '@core/features/planner/api';
 import { previewServersContract, previewServersDomain } from '@core/features/preview-servers/api';
@@ -108,4 +112,5 @@ export const desktopDomainContracts = {
   [factoryHostDomain]: factoryHostContract,
   [landingDomain]: landingContract,
   [escalationsDomain]: escalationsContract,
+  [missionControlDomain]: missionControlContract,
 } as const;

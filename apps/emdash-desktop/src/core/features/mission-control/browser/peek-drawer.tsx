@@ -7,6 +7,8 @@ import { conversationRegistry } from '@core/features/conversations/api/browser/s
 import { taskViewDef } from '@core/features/tasks/contributions/views';
 import { useNavigate } from '@core/primitives/navigation/browser/navigation-hooks';
 import { useRemoteModelState } from '@core/primitives/wire/browser/use-remote-model-state';
+import { EscalationActions } from './escalation-actions';
+import { HostLink } from './host-link';
 import { PermissionList } from './permission-list';
 import type { MissionRow } from './rows';
 import { UntrustedText } from './untrusted-text';
@@ -59,6 +61,23 @@ const RowDetail = observer(function RowDetail({ row }: { row: MissionRow }) {
       <UntrustedText text={row.activity} />
       {[...permissionIds].map((id) => (
         <AcpPermissions key={id} conversationId={id} />
+      ))}
+      {row.hostEscalations.map((e) => (
+        <div key={e.id} className="flex flex-col gap-2" data-testid="host-escalation">
+          <span className="text-sm font-medium text-foreground">{e.title}</span>
+          {/* A tool call is shown and answered in its own session, above. */}
+          {e.kind === 'question' && <p className="text-sm text-foreground-muted">{e.body}</p>}
+          {e.kind === 'question' && e.untrustedText && <UntrustedText text={e.untrustedText} />}
+          <HostLink url={e.subject.url} />
+          {e.urgency === 'normal' && (
+            <>
+              <p className="text-xs text-foreground-muted">
+                Also on your phone. Later stops its reminders; the request stays open.
+              </p>
+              <EscalationActions escalation={e} choiceIds={['later']} />
+            </>
+          )}
+        </div>
       ))}
       <div className="flex flex-wrap gap-2">
         {row.taskId && (

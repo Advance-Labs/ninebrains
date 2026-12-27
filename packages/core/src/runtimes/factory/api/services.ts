@@ -16,7 +16,7 @@ import type {
 } from './escalations';
 import type { DigestItem, FactoryEvent, Proposal } from './events';
 import type { FleetRow } from './fleet';
-import type { Heartbeat, HostCaps, MonitorConfig, MonitorStatus } from './monitor';
+import type { Heartbeat, HostCaps, MonitorConfig, MonitorSettings, MonitorStatus } from './monitor';
 import type { AuditLog, SecretName, Verdict } from './ports';
 
 export type FactoryResult<T> = Result<T, { type: FactoryError }>;
@@ -145,6 +145,8 @@ export interface MonitorService extends Disposable {
   config?(): MonitorConfig;
   /** Settles once the send identities of the current config have been checked. */
   ready?(): Promise<void>;
+  /** The config as it was set, with the result of each identity check (the desktop's settings). */
+  settings?(): MonitorSettings;
   /**
    * New events, each at least once, in the order the source gave them (P-04 reads it). A listener
    * stores what it needs before it returns: the cursor moves on right after, unless it throws.

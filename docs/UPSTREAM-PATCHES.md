@@ -2302,3 +2302,28 @@ inherited from Emdash that changed, all under `apps/emdash-desktop/`:
   no service.
 - `src/main/bootstrap/boot/phases/services.ts`, `src/main/bootstrap/boot/wiring.ts`: the service,
   made only with `FACTORY_ENABLED`.
+
+## 164. Software factory V-05: the host in Mission Control and Settings (`sf/v-05`)
+
+The slice (`src/core/features/mission-control/`), its Settings sections
+(`src/core/features/settings/browser/factory/`), the main-process service
+(`src/main/bootstrap/boot/ninebrains/mission-control-host.ts`) and the factory runtime's new
+`monitor.config` read are fork code. Everything stays behind `FACTORY_ENABLED`. Files inherited from
+Emdash that changed, all under `apps/emdash-desktop/`:
+
+| File | Change | Why |
+|---|---|---|
+| `src/core/manifests/shared/domain-contracts.ts` | The `missionControl` domain | Its Wire contract |
+| `src/core/manifests/node/controllers.ts` | Its controller, and an optional `missionControl` in the context | Without the service it answers "unavailable" |
+| `src/main/bootstrap/boot/phases/services.ts` | Creates the service next to the factory host client | It needs that client, the Brain and the jobs |
+| `src/main/bootstrap/boot/wiring.ts` | Passes it to the controllers | |
+
+## 165. Software factory V-05: long gate leases in the banner (`sf/v-05`)
+
+Mission Control's one banner also lists this Mac's H-06 gate slots held for more than 30 minutes
+(R5-26). The reader (`longHeldLeases` in `src/core/features/gates/node/capabilities/command-slots.ts`)
+and the slice are fork code. One file inherited from Emdash changed, under `apps/emdash-desktop/`:
+
+| File | Change | Why |
+|---|---|---|
+| `src/main/bootstrap/boot/phases/services.ts` | Passes `longHeldLeases` to the Mission Control service (section 161) | The gates slice owns the lease files |

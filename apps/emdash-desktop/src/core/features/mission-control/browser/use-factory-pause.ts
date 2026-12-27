@@ -1,9 +1,10 @@
-/** Ninebrains: the factory's Pause as main publishes it, and the Pause and Resume calls (J-02). */
+/** Ninebrains: the factory's Pause as main publishes it (J-02), and Pause and Resume for this Mac and the host (V-05). */
 import { toast } from '@emdash/ui/react/primitives';
 import { remote, type RemoteModel } from '@emdash/wire/state';
 import { brainContract } from '@core/features/brain/api';
 import { getBrainClient } from '@core/features/brain/api/browser/client';
 import { useRemoteModelState } from '@core/primitives/wire/browser/use-remote-model-state';
+import { getMissionControlClient } from '../api/browser/client';
 
 let overviewRemote: Promise<RemoteModel<typeof brainContract.overview>> | undefined;
 
@@ -14,14 +15,13 @@ const getOverviewRemote = () =>
 
 /** Main asks for presence before it resumes; a refusal comes back as a message. */
 async function resume(): Promise<void> {
-  const result = await (await getBrainClient()).resumeFactory();
+  const result = await (await getMissionControlClient()).resume({});
   if (!result.success) toast.error(result.error.message);
 }
 
 async function pause(): Promise<void> {
-  const result = await (
-    await getBrainClient()
-  ).pauseFactory({ reason: 'Paused from Mission Control' });
+  const client = await getMissionControlClient();
+  const result = await client.pause({ reason: 'Paused from Mission Control' });
   if (!result.success) toast.error(result.error.message);
 }
 

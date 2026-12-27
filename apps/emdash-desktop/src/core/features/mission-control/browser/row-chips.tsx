@@ -3,7 +3,7 @@ import { observer } from 'mobx-react-lite';
 import { getTaskPrAssociationStore } from '@core/features/source-control/api/browser/stores/task-source-control-selectors';
 import { getTaskStore } from '@core/features/tasks/api/browser/task-state/task-selectors';
 import { TaskGitDiffStats } from '@core/features/tasks/contributions/browser/task-git-diff-stats';
-import { openExternal } from '@core/primitives/desktop-host/browser/host-client';
+import { confirmOpenExternalLink } from '@core/features/workbench/api/browser/open-external-link';
 import { getPrNumber, selectCurrentPr } from '@core/services/pull-requests/api';
 import { checksCi, type MissionRow } from './rows';
 
@@ -20,7 +20,7 @@ export const RowChips = observer(function RowChips({ row }: { row: MissionRow })
       {pr && <Badge>#{pr.number}</Badge>}
       {pr?.ci && <Badge>CI {pr.ci}</Badge>}
       {pr && row.group === 'ready_for_review' && pr.url.startsWith('https://') && (
-        <Button size="xs" variant="secondary" onClick={() => void openExternal(pr.url)}>
+        <Button size="xs" variant="secondary" onClick={() => confirmOpenExternalLink(pr.url)}>
           Open PR
         </Button>
       )}
