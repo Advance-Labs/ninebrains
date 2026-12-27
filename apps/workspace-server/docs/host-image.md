@@ -69,9 +69,9 @@ the artifact from `<dir>/<version>/` instead of GitHub.
 next to it), installs the new version side by side and runs its `factory --check`, which migrates
 nothing. An upgrade refused up to here leaves the copies of the last one alone, so `rollback` still
 works. Until then nothing has stopped. Then it stops the servers, copies the databases again, moves
-`current` and waits until both servers answer with the new version and triage, if it has its token, has
-run for 10 seconds without a restart. Agent sessions in tmux keep
-running; the desktop reconnects.
+`current` and starts the factory and triage. Once these have run for 10 seconds without a restart
+(triage only if it has its token), it starts `dev`'s server, and waits until both servers answer with
+the new version. Agent sessions in tmux keep running; the desktop reconnects.
 
 If a step after the switch fails, it goes back by itself. `rollback` does the same on demand:
 
@@ -91,8 +91,8 @@ If the machine stopped in the middle, or a rollback failed too, `doctor` says so
 
 `upgrade --tools` keeps the server and takes a lock in the format of `image/versions.lock`. It refuses
 a Claude CLI that loads or runs a tool when asked for none, which is how triage runs it. With the
-triage token present the probe asks the model once (at most 10 cents); without it, it only checks
-what the CLI loads.
+triage token present the probe asks the model once (at most 10 cents). Without it, or when the model
+does not answer, it only checks what the CLI loads, and prints a note that says so.
 
 Old versions stay in `/opt/ninebrains/versions`. Remove one with `sudo rm -r` once `doctor` names
 neither it as the version nor as the one `rollback` goes back to.

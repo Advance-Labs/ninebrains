@@ -1,9 +1,10 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Writable } from 'node:stream';
 import { createInMemoryFactoryRuntime } from '@emdash/core/runtimes/factory/api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { diagnose, runDoctor } from './host-doctor';
+import { diagnose, printAuditLog, runDoctor } from './host-doctor';
 import { hostPaths, systemHost, type Host } from './host-system';
 
 const MIB = 1024 ** 2;
@@ -100,8 +101,8 @@ afterEach(async () => {
 });
 
 /** What fails, apart from the disks of the machine running the test. */
-const failures = async () =>
-  (await diagnose(host))
+const failures = async (deadlineMs?: number) =>
+  (await diagnose(host, deadlineMs))
     .filter((f) => f.level === 'FAIL' && !f.check.endsWith('filesystem'))
     .map((f) => f.check);
 
@@ -186,5 +187,32 @@ describe('doctor', () => {
     );
     expect(await failures()).toEqual(['factory answers', 'upgrade', 'factory']);
     expect(await runDoctor(host)).toBe(false);
+  });
+
+  it('still reports the rest when dev stalls what is asked as dev', async () => {
+    host.as = () => new Promise(() => {});
+    expect(await failures(1_000)).toEqual([
+      'ninebrains-workspace-server.service (dev)',
+      "dev's workspace server answers",
+    ]);
+  });
+
+  it.each([
+    [true, 'old ?[2J\u00e9\nnew ?\n'],
+    [false, 'old \u001b[2J\u00e9\nnew \r\n'],
+  ])('prints the audit log, made harmless for a terminal (%s)', async (isTTY, expected) => {
+    host.paths.auditLog = join(root, 'audit/audit.log');
+    await mkdir(join(root, 'audit'));
+    await writeFile(`${host.paths.auditLog}.20260101T000000Z`, 'old \u001b[2J\u00e9\n');
+    await writeFile(host.paths.auditLog, 'new \r\n');
+    const chunks: Buffer[] = [];
+    const out = new Writable({
+      write: (chunk: Buffer, _, done) => {
+        chunks.push(chunk);
+        done();
+      },
+    });
+    await printAuditLog(host, Object.assign(out, { isTTY }));
+    expect(Buffer.concat(chunks).toString()).toBe(expected);
   });
 });

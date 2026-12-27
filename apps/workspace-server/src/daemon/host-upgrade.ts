@@ -222,10 +222,14 @@ async function switchTo(host: Host, from: Installed, next: Next): Promise<void> 
     await writeRecord(host, record);
     await point(host, record.to);
     await rootSystemctl(host, 'start');
-    await devSystemctl(host, 'start');
+    // Before `dev`'s side, which `dev` can delay: a broken factory has to go back at once.
     await waitHealthy(host, () => factoryHealthy(host, version));
     await waitHealthy(host, triageHealthy(host));
+    await linkForDev(host, record.to);
+    await devSystemctl(host, 'start');
     await waitHealthy(host, () => devHealthy(host, version));
+    // Again: it can have died since.
+    await waitHealthy(host, () => factoryHealthy(host, version));
   } catch (error) {
     const reason = message(error);
     host.log(`upgrade failed: ${reason}\nrolling back to ${from.dir}`);
@@ -289,6 +293,7 @@ async function goBack(host: Host, record: UpgradeRecord, why: string): Promise<R
   // Not before `current` has moved: `dev` would start the version it has to leave.
   if (pointed) {
     await attempt('dev', async () => {
+      await linkForDev(host, from);
       await devSystemctl(host, 'stop');
       await restore('dev', devDatabases(host.paths));
       await devSystemctl(host, 'start');
@@ -333,9 +338,12 @@ const rootSystemctl = (host: Host, verb: 'start' | 'stop') =>
 const devSystemctl = (host: Host, verb: 'start' | 'stop' | 'show', ...options: string[]) =>
   host.as('dev', 'systemctl', ['--user', verb, ...options, DEV_UNIT]);
 
-/** Makes `next` what the units run, what the factory calls pinned, and what the desktop finds. */
+/**
+ * Makes `next` what the units run and what the factory calls pinned. Runs while the factory is down,
+ * so nothing in here may run as `dev`, who could keep it from ending.
+ */
 async function point(host: Host, next: Installed): Promise<void> {
-  const { versions, factoryEnv, devSocket } = host.paths;
+  const { versions, factoryEnv } = host.paths;
   const link = join(versions, '.current');
   await rm(link, { force: true });
   await symlink(next.dir, link);
@@ -354,8 +362,11 @@ async function point(host: Host, next: Installed): Promise<void> {
   const set = Object.entries(values).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]));
   const { mode } = await stat(factoryEnv);
   await replaceFile(factoryEnv, `${[...kept, ...set].join('\n')}\n`, mode & 0o777);
+}
 
-  // `dev`'s own links, only for the desktop's version check: the unit does not use them.
+/** `dev`'s own links, only for the desktop's version check: the unit does not use them. */
+async function linkForDev(host: Host, next: Installed): Promise<void> {
+  const { versions, devSocket } = host.paths;
   const root = dirname(dirname(devSocket));
   try {
     const ours = join(root, 'versions', next.version);
@@ -380,9 +391,16 @@ async function waitHealthy(host: Host, check: () => Promise<void>): Promise<void
   }
 }
 
+/**
+ * One answer is not enough: the status socket opens before the gateway does, so a factory that
+ * crash-loops can still answer.
+ */
 async function factoryHealthy(host: Host, version: string): Promise<void> {
   const factory = await host.factoryStatus();
   if (factory.version !== version) throw new Error(`the factory runs ${factory.version}`);
+  if (factory.uptimeMs < host.stableMs) {
+    throw new Error(`the factory does not stay up: it started ${factory.uptimeMs} ms ago`);
+  }
 }
 
 /**
