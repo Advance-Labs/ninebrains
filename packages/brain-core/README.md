@@ -33,6 +33,15 @@ blocked / failed --requeue--> ready | proposed
   but must never be shown as passed.
 - `resolveGateFloor(projectId, kind, requested)` also receives the requested
   spec, so the app can read a gate-level job kind (`gateSpec.kind`) from it.
+- **Factory jobs** carry `priority`, `source`, `repo`, `baseBranch` and, once
+  work is pushed, `landing`. A second `createJob` or plan node with the same
+  `(source.kind, source.externalId)` in a project returns the existing job.
+  Dispatch goes by priority (absent = 3), then age, then id. `updateLanding` is
+  the only writer of `landing`. `requeueFactoryJob(jobId, reason, feedback?)`
+  takes a `done` job with an open landing back to `ready` (`ci_red`, `regate`),
+  or a held one through `failed` (`interrupted`). It never resets `attempts`;
+  the `ci_red` that reaches the cap leaves the job `done` with
+  `landing.state: needs_human`. Both are Brain-only.
 - Every other transition throws `IllegalTransitionError`.
 - `compilePlan` upserts a planner graph keyed by `(planId, node id)`. It is
   idempotent, archives removed nodes rather than deleting them, and rejects a
@@ -172,7 +181,7 @@ const brain = new Brain({ store: SqliteBrainStore.fromConnection(handle.connecti
 ```
 
 - `SqliteBrainStore` runs over any connection shaped like core's `SqliteConnection`.
-- Core owns pragmas, migrations and backups. `core-store.test.ts` runs the real core runner against these migrations.
+- Core owns pragmas, migrations and backups. `packages/core/src/primitives/sqlite-store/node/brain-core-store.test.ts` runs the real core runner against these migrations.
 - **ABI:** the shim loads no SQLite at all (SEC-01), so it never has to match an ABI.
   - brain-core's own `SqliteBrainStore.open()` uses the built-in `node:sqlite`, for tests and headless in-process tools.
   - It works under the pinned Electron 40.10.2 (Node 24.15) with `ELECTRON_RUN_AS_NODE=1`.
