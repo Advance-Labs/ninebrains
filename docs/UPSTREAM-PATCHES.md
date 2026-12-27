@@ -2129,3 +2129,9 @@ an `admit` argument to `acceptFactoryConnection` in Ninebrains' own factory runt
 No file inherited from Emdash changes. In Ninebrains' factory handshake and gateway, an unpaired
 connection is rate limited per IP and closes after one `devices.register` call or 5 s, and a failed
 hello closes the connection instead of crashing the process.
+
+## 151. Software factory E-01: audit log path (`sf/e-01`)
+
+- `apps/workspace-server/src/config.ts`: `EMDASH_WS_AUDIT_LOG_PATH`, one more factory key. The host
+  image points it at its append-only file, so the factory cannot rewrite its own audit log.
+- `apps/workspace-server/src/config.test.ts`: the case for that key.
