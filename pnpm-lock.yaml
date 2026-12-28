@@ -426,9 +426,6 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      '@emdash/core':
-        specifier: workspace:*
-        version: link:../core
       '@types/node':
         specifier: ^24.13.1
         version: 24.13.1
@@ -620,12 +617,18 @@ importers:
       '@agentclientprotocol/sdk':
         specifier: ^1.1.0
         version: 1.1.0(zod@4.4.3)
+      '@emdash/gates-core':
+        specifier: workspace:*
+        version: link:../gates-core
       '@emdash/shared':
         specifier: workspace:*
         version: link:../shared
       '@emdash/wire':
         specifier: workspace:*
         version: link:../wire
+      '@ninebrains/brain-core':
+        specifier: workspace:*
+        version: link:../brain-core
       '@parcel/watcher':
         specifier: ^2.5.6
         version: 2.5.6

@@ -1,5 +1,9 @@
 import { defaultAgentSettingsContribution } from '@core/features/agents/contributions/settings';
 import {
+  factoryBudgetsSettingsContribution,
+  factoryStateSettingsContribution,
+} from '@core/features/brain/contributions/settings';
+import {
   browserPreviewSettingsContribution,
   browserSettingsContribution,
 } from '@core/features/browser/contributions/settings';
@@ -50,6 +54,8 @@ export const appSettingsSchemaContributions = {
   remoteMachine: hostSettingsSchemaContribution,
   'ninebrains.gates': gatesSettingsContribution,
   'ninebrains.routing': routingSettingsContribution,
+  'ninebrains.factoryBudgets': factoryBudgetsSettingsContribution,
+  'ninebrains.factoryState': factoryStateSettingsContribution,
 } as const;
 
 export type AppSettings = SettingsValues<typeof appSettingsSchemaContributions>;

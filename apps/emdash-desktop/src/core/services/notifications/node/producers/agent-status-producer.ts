@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { AgentEvent } from '@core/primitives/agents/api';
+import { MISSION_CONTROL_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import type { AppDb } from '@core/services/app-db/node/db';
 import { tasks } from '@core/services/app-db/node/schema';
 import type { NotificationService } from '../notification-service';
@@ -26,6 +27,8 @@ export async function publishAgentNotification(
 ): Promise<string | null> {
   const mapping = notificationMapping(event);
   if (!mapping) return null;
+  // Ninebrains: Mission Control's needs-you notification replaces this one (E-05).
+  if (MISSION_CONTROL_ENABLED && mapping.kind === 'agent-attention') return null;
 
   const providerName = event.providerId ? resolveProviderName(event.providerId) : 'Agent';
   const taskName = await getTaskName(db, event.taskId);
