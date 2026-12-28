@@ -145,9 +145,10 @@ describe('fleet', () => {
   it('lists the four groups the host derived, oldest first', async () => {
     const phone = await pairedPhone();
     const now = Date.now();
+    // Ages end at the last heartbeat, which can be just before `now`: none is a whole hour.
     publishRows(phone.runtime, [
       row('Newer blocker', 'error', { sinceMs: now - 2 * MINUTE }),
-      row('Older blocker', 'error', { sinceMs: now - 3 * 60 * MINUTE, activity: 'Tests fail' }),
+      row('Older blocker', 'error', { sinceMs: now - 3.5 * 60 * MINUTE, activity: 'Tests fail' }),
       row('Finished turn', 'completed', {
         pr: { number: 42, url: 'https://github.com/o/r/pull/42', ci: 'green' },
         diff: { added: 120, removed: 7 },
@@ -408,7 +409,7 @@ describe('status', () => {
       github: { ...base.github, enabled: true, lastOkAt: now - 3.5 * MINUTE },
       linear: { ...base.linear, enabled: true, error: 'auth_expired', lastOkAt: null },
       push: { ...base.push, activeSubscriptions: 0, consecutiveFailures: 2, pushesToday: 4 },
-      host: { ...base.host, rebootRequiredSince: now - 2 * 24 * 60 * MINUTE },
+      host: { ...base.host, rebootRequiredSince: now - 2.5 * 24 * 60 * MINUTE },
     };
     vi.spyOn(phone.runtime.monitor, 'status').mockReturnValue(status);
     await unlocked(phone);
