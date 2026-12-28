@@ -2283,7 +2283,7 @@ Everything else is fork code in `apps/mobile/`. Files inherited from Emdash that
 ## 165. Software factory M-03: phone fleet, digest, status and Pause (`sf/m-03`)
 
 No file inherited from Emdash changed. The screens are in `apps/mobile/`, which is new fork code
-(§148), and need no new dependency.
+(§163), and need no new dependency.
 
 ## 166. Software factory V-02: Devices and phone pairing on the desktop (`sf/v-02`)
 
@@ -2326,7 +2326,7 @@ and the slice are fork code. One file inherited from Emdash changed, under `apps
 
 | File | Change | Why |
 |---|---|---|
-| `src/main/bootstrap/boot/phases/services.ts` | Passes `longHeldLeases` to the Mission Control service (section 161) | The gates slice owns the lease files |
+| `src/main/bootstrap/boot/phases/services.ts` | Passes `longHeldLeases` to the Mission Control service (section 167) | The gates slice owns the lease files |
 
 ## 169. Software factory J-05: host Pause and proposals on the desktop (`sf/j-05`)
 
@@ -2388,14 +2388,24 @@ One file inherited from Emdash changed:
 
 ## 174. Software factory I-C: stage C merge and scenarios (`sf/i-c`)
 
-The scenarios (`apps/emdash-desktop/tooling/factory-harness/`) are fork code. No file inherited from
-Emdash changed beyond what sections 123 to 173 list. The merge joined lanes in these fork files:
+The scenarios (`apps/emdash-desktop/tooling/factory-harness/`) are fork code. Files inherited from
+Emdash that this change edits:
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Starts the factory host before intake, and gives intake and Mission Control the host service instead of a client (`Ninebrains:` comments) | They follow the current client, so an address set, changed or removed while the app runs reaches them at once |
+| `apps/workspace-server/scripts/package.ts` | Keeps both `coreBuildFilter` (section 161) and `--mobile` (section 172) | Both lanes edited the same lines |
+| `apps/emdash-desktop/package.json` | `nx` `test` inputs add `apps/mobile` and `apps/workspace-server/src` | The factory harness imports both, so a change there must run the desktop tests and not hit the cache |
+
+The merge and its follow-up changed these fork files:
 
 | File | Change |
 |---|---|
 | `packages/core/src/runtimes/factory/api/{runtime,services}.ts`, `api/fakes/services.ts` | One composition of heartbeat, monitor, delivery and fleet |
 | `packages/core/src/runtimes/factory/node/fleet/index.ts` | A monitor status that throws no longer stops the heartbeat |
+| `packages/core/src/runtimes/factory/api/digest.ts`, `apps/mobile/src/fleet/digest.tsx`, `apps/emdash-desktop/src/core/features/mission-control/browser/mission-control-list.tsx` | The phone and the app fold the digest with one function |
+| `apps/emdash-desktop/src/core/features/landing/node/landing-git.ts` | A copy of verified objects is judged by git's exit codes, not by a pipe that closes early |
+| `apps/emdash-desktop/src/core/features/machines/node/factory-identity/host-service.ts`, `src/core/features/intake/node/intake-service.ts`, `src/main/bootstrap/boot/ninebrains/{create-intake,factory-readiness}.ts` | `follow`: intake's host Pause and proposals start and stop with the attached host |
 | `apps/mobile/src/{app,fleet/home}.tsx`, `app.css`, `lib/host.ts` | One home with M-02's and M-03's tabs; `needs-you/home.tsx` is gone |
 | `apps/emdash-desktop/src/core/features/machines/node/factory-identity/client.ts` | One client for V-02's service and E-03's bridge |
-| `apps/emdash-desktop/src/main/bootstrap/boot/ninebrains/create-factory-host.ts`, `mission-control-host.ts`, `phases/services.ts` | One host attachment; the host starts before intake; one resume path |
-| `apps/workspace-server/scripts/package.ts` | Keeps both `coreBuildFilter` and `--mobile` |
+| `apps/emdash-desktop/src/main/bootstrap/boot/ninebrains/create-factory-host.ts`, `mission-control-host.ts` | One host attachment, followed while the app runs; one resume path |
