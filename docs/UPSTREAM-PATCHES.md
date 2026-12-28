@@ -2448,4 +2448,5 @@ requires them. The decision is in a fork file, `conversations/node/acp-agent-lim
 | `apps/emdash-desktop/src/core/manifests/node/controllers.ts` | Gives the controller the provider config and the git credential resolver | As above |
 | `apps/emdash-desktop/src/main/gateway/desktop-workers.ts` | `requireLimits: FACTORY_ENABLED` for the local ACP worker | As above |
 | `apps/emdash-desktop/src/core/primitives/agents/api/agent-payload.ts` | `agentSupportsAcp` is upstream's again; new `offersChatUi` | Offers Chat UI where main allows it |
-| `apps/emdash-desktop/src/core/features/conversations/browser/create-conversation-modal.tsx`, `tasks/contributions/browser/task-config/initial-conversation-section.tsx`, `automations/browser/useAutomationFormState.ts` | Use `offersChatUi` | Not on another host, and never for an automation |
+| `apps/emdash-desktop/src/core/features/conversations/browser/create-conversation-modal.tsx`, `apps/emdash-desktop/src/core/features/tasks/contributions/browser/task-config/initial-conversation-section.tsx`, `apps/emdash-desktop/src/core/features/automations/browser/useAutomationFormState.ts` | Use `offersChatUi` | Not on another host, and never for an automation |
+| `agents/architecture/acp-runtime.md` | The process cache identity includes the session limits | Matches `connection/source.ts` |
