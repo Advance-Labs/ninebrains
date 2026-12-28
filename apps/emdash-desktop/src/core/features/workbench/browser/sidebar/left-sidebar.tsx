@@ -2,6 +2,8 @@ import { FolderInput, MessageSquareShare, Settings } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
 import React from 'react';
 import { settingsViewDef } from '@core/features/settings/contributions/views';
+import { MissionControlSidebarItem } from '@core/features/workbench/browser/sidebar/mission-control-item';
+import { MISSION_CONTROL_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import { openExternal } from '@core/primitives/desktop-host/browser/host-client';
 import { BoundShortcut } from '@core/primitives/keybindings/browser/shortcut';
 import { WORKBENCH_BOTTOM_BAR_HEIGHT_PX } from '@core/primitives/layouts/api/workbench-layout';
@@ -70,6 +72,8 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
         <SidebarFooter>
           <SidebarMenu>
             <SidebarSearchTrigger />
+            {/* Ninebrains: Mission Control stays reachable without its shortcut (R5-16). */}
+            {MISSION_CONTROL_ENABLED && <MissionControlSidebarItem />}
             <SidebarMenuButton
               isActive={isCurrentView(currentView, 'settings')}
               onClick={() => navigate(settingsViewDef())}

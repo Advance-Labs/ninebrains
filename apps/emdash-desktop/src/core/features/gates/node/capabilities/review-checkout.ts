@@ -9,6 +9,10 @@
  * or hooks applies to git in the checkout, so a lane process that outlives `complete_job` (R14)
  * cannot add a filter driver between the reviewer gate's driver listing and its diff.
  *
+ * A factory job's checkouts are `selfContained` (K-02): their source is a repository main owns,
+ * whose objects are copied in, never the worker's. git does not rehash what it reads, so a
+ * borrowed worker store could show the gates other bytes than the ones that get pushed.
+ *
  * By default the checkout mirrors the lane's working state at HEAD: every tracked or untracked
  * (non-ignored) path whose content differs is written in and paths the lane deleted are removed,
  * so the reviewer sees what the worker actually produced even if it never committed. The mirror
@@ -32,6 +36,7 @@
  */
 import { constants } from 'node:fs';
 import {
+  cp,
   lstat,
   mkdir,
   mkdtemp,
@@ -43,7 +48,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { basename, isAbsolute, join, relative, sep } from 'node:path';
 import {
   processGroups,
   signalGroup,
@@ -93,11 +98,18 @@ export interface ReviewCheckoutRequest extends GitOptions {
   mirrorWorkingTree?: boolean;
   /** Parent dir for checkouts. Default: the OS temp dir. Must not be inside the worktree. */
   root?: string;
+  /**
+   * Copy the source's objects in instead of borrowing them, for a source main owns: the checkout
+   * then works where the source can't be read (bwrap's private /tmp) and after it is gone.
+   */
+  selfContained?: boolean;
 }
 
 export interface ReviewCheckout {
   path: string;
   commit: string;
+  /** Moves the checkout to another commit, keeping untracked and ignored files. */
+  moveTo(commit: string): Promise<void>;
   dispose(): Promise<void>;
 }
 
@@ -326,6 +338,37 @@ export function createPrepareReviewCheckout(
   };
 }
 
+async function objectStore(git: Git, repo: string): Promise<string> {
+  const commonDir = await git(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+  return realpath(join(commonDir.trim(), 'objects'));
+}
+
+/** The worktree's HEAD and the object store it is in. */
+export async function readLaneHead(
+  worktreePath: string,
+  options: GitOptions = {}
+): Promise<{ commit: string; objects: string }> {
+  const source = await realpath(worktreePath);
+  const runner = gitRunner(options, source);
+  const git = runner(await filterDriverFlags(runner([]), source));
+  const commit = (await git(source, ['rev-parse', '--verify', 'HEAD^{commit}'])).trim();
+  return { commit, objects: await objectStore(git, source) };
+}
+
+/** Copies a main-owned object store, and what it borrows, into `to` (a clone where the disk can). */
+async function copyObjects(from: string, to: string): Promise<void> {
+  const borrowed = await readFile(join(from, 'info', 'alternates'), 'utf8').catch(() => '');
+  for (const store of [from, ...borrowed.split('\n').filter(Boolean)]) {
+    // ponytail: a full copy per checkout without reflinks; hardlink packs if that gets slow.
+    await cp(store, to, {
+      recursive: true,
+      force: false,
+      mode: constants.COPYFILE_FICLONE,
+      filter: (path) => basename(path) !== 'alternates',
+    });
+  }
+}
+
 export async function prepareReviewCheckout(
   request: ReviewCheckoutRequest
 ): Promise<ReviewCheckout> {
@@ -348,10 +391,7 @@ export async function prepareReviewCheckout(
   }
   const format = (await laneGit(source, ['rev-parse', '--show-object-format'])).trim();
   if (format !== 'sha1' && format !== 'sha256') throw new Error(`Unknown object format ${format}`);
-  const commonDir = (
-    await laneGit(source, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
-  ).trim();
-  const objects = await realpath(join(commonDir, 'objects'));
+  const objects = await objectStore(laneGit, source);
   const refs = (
     await laneGit(source, [
       'for-each-ref',
@@ -378,7 +418,8 @@ export async function prepareReviewCheckout(
   try {
     await bare(dir, ['init', '-q', '--template=', `--object-format=${format}`, path]);
     await mkdir(join(path, '.git', 'objects', 'info'), { recursive: true });
-    await writeFile(join(path, '.git', 'objects', 'info', 'alternates'), `${objects}\n`);
+    if (request.selfContained) await copyObjects(objects, join(path, '.git', 'objects'));
+    else await writeFile(join(path, '.git', 'objects', 'info', 'alternates'), `${objects}\n`);
     await bare(path, ['config', 'core.symlinks', 'false']);
     const git = runner(await filterDriverFlags(bare, path));
     if (refs.length > 0) await git(path, ['update-ref', '--stdin'], refs.join(''));
@@ -402,6 +443,12 @@ export async function prepareReviewCheckout(
   return {
     path: realPath,
     commit,
+    async moveTo(to) {
+      if (!COMMIT.test(to)) throw new Error(`Invalid review commit: ${to}`);
+      const git = runner(await filterDriverFlags(bare, realPath));
+      await git(realPath, ['read-tree', '-u', '--reset', to]);
+      await git(realPath, ['update-ref', '--no-deref', 'HEAD', to]);
+    },
     dispose() {
       disposed ??= (async () => {
         live.delete(realPath);

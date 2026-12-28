@@ -18,6 +18,7 @@ export const settingsPageTabSchema = z.enum([
   'packs',
   'gates',
   'models',
+  'factory',
   'connections',
   'docs',
 ]);

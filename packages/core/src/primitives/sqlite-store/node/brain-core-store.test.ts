@@ -4,20 +4,44 @@
  * works on the connection it hands back. The app does the same with
  * `betterSqlite3Driver`; here node:sqlite stands in because better-sqlite3 in
  * this repo is rebuilt for Electron's ABI.
+ * Lives in core, not brain-core: core depends on brain-core, so the reverse
+ * devDependency would make the workspace graph circular.
  */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { defineDurableSqliteStore } from '@emdash/core/primitives/sqlite-store/node';
-import { describe, expect, it } from 'vitest';
-import { BRAIN, LANE_A, finish, tempDir } from '../../../test/helpers';
-import { Brain } from '../../brain/brain';
-import { nodeSqliteDriver } from './connection';
 import {
   BRAIN_BUNDLED_MIGRATIONS,
+  Brain,
   CORE_MIGRATIONS_TABLE,
   MIGRATIONS,
+  SqliteBrainStore,
   migrationTag,
-} from './migrations';
-import { SqliteBrainStore } from './sqlite-store';
+  nodeSqliteDriver,
+  type Identity,
+} from '@ninebrains/brain-core';
+import { afterEach, describe, expect, it } from 'vitest';
+import { defineDurableSqliteStore } from './store';
+
+const BRAIN: Identity = { role: 'brain', brainId: 'main' };
+const LANE_A: Identity = { role: 'lane', laneId: 'A', projectId: 'p1' };
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+function tempDir(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'brain-core-'));
+  dirs.push(dir);
+  return dir;
+}
+
+/** Drives a ready job all the way to done through lane `lane`. */
+function finish(brain: Brain, lane: Identity, jobId: string): void {
+  brain.claimJob(lane, jobId, { start: true });
+  brain.completeJob(lane, jobId, { summary: `did ${jobId}` });
+  brain.recordGateResult(BRAIN, jobId, { pass: true });
+}
 
 const brainStoreDefinition = defineDurableSqliteStore({
   name: 'brain',

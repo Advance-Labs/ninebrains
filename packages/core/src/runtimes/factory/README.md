@@ -1,0 +1,39 @@
+# Factory runtime
+
+The host factory of the [software-factory plan](../../../../../agents/plans/software-factory/01-contracts.md).
+`api/` is the frozen contract (§1, §3): schemas, `factoryContract`, ports, the in-memory runtime and
+the handshake. It is browser-safe, so the phone PWA and the desktop import it. `testing/` holds the
+rules suite every real store must pass unchanged. `node/runtime.ts` composes one service per folder
+and does not change when a lane lands.
+
+The §3.1 lifecycle is `api/lifecycle.ts`, written once over an `EscalationStore`: Maps in the fake,
+`factory.db` on a host. The audit log is the file `EMDASH_WS_AUDIT_LOG_PATH` names, which must exist
+(the host image makes it append-only); without that key it is `<stateDir>/audit/audit.jsonl`. Digest
+lines and the last fleet publication are kept in `factory.db`. Closed requests and digest lines are
+dropped after 30 days.
+
+| Path | Owner |
+| --- | --- |
+| `node/escalations/`, `node/audit/`, `node/db.ts` | E-01 |
+| `node/delivery/` | E-02 |
+| `node/heartbeat/` | E-06 |
+| `node/fleet/` (and the digest) | E-07 |
+| `node/devices/`, `node/auth/` | N-04 |
+| `node/push/` | N-05 |
+| `node/secrets/` | P-01 |
+| `node/monitor/` | P-02, P-03 |
+| `node/triage/`, `node/proposals/` | P-04 |
+| `node/drafts/` | P-05 |
+
+In `apps/workspace-server/src/`:
+
+| File | Owner |
+| --- | --- |
+| `factory/main.ts` (process entry, status socket) | C0-C |
+| `factory/gateway/` (`index.ts`, a no-op until N-03) | N-03 |
+| `commands/factory.ts` | C0-C |
+| `commands/authorize-desktop.ts` | N-04 |
+| `commands/triage.ts` | P-04 |
+| `commands/{backup,restore,upgrade,rollback,doctor}.ts` | O |
+
+`fleetPauseSchema` (`api/contract.ts`) is the wire copy of the desktop's `factoryPauseSchema`.

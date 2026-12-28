@@ -34,3 +34,7 @@ grid of lanes. The Brain's unit of work is a Job; lanes only carry `activeJobId`
   (`pack:role`) are optional fields, so older grids load unchanged. `setLaneMode` persists the mode;
   the Brain's dispatcher reads it back through the composition root. The header's mode control
   and the add-lane form's role picker come from the brain and packs slices' `api`/`contributions`.
+- **Factory job worktrees (K-01).** `node/job-worktrees.ts` gives each factory job (one with a
+  `source`) a Task `factory-<jobId>` on branch `factory/<jobId>`. The run, its wall clock and the
+  `interrupted` requeue are `FactoryRunner` in `features/brain/node/unattended.ts`; the lane the
+  dispatcher picks is only the concurrency slot and model.
