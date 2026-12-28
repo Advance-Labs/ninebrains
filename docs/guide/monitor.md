@@ -37,6 +37,15 @@ It never uses an account of yours.
 | Triage | A token from `claude setup-token` | `claude-triage-token` |
 | Dead-man check | Its ping address | `dead-man-url` |
 
+For Linear, install the OAuth app as itself (`actor=app` in the authorize link) and store the whole
+JSON reply to the token request, not only the token inside it:
+
+```json
+{ "access_token": "…", "scope": "read comments:create" }
+```
+
+With a bare token the host can read Linear but never send.
+
 Enter each as `admin`: paste the value, then press Ctrl-D.
 
 ```sh

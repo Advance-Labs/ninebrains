@@ -37,11 +37,20 @@ dependencies, build files or code that guards something.
 ## The setup this needs
 
 - `nb-bot`, with a fine-grained token for one repository and no workflow or administration
-  permission.
+  permission. Its password and web session stay off the agents' macOS user too: with them an agent
+  could make itself a stronger token.
+- A work token that cannot reach the repository `nb-bot` works in.
 - No GitHub login of yours on the agents' macOS user: no `gh` login beyond the work token, no
   browser session, no authorized app.
+- Nothing an agent can load acts as you on GitHub, in any project. Disconnect each of these, or give
+  it the work token: claude.ai's GitHub connector, Composio, Claude Code plugins and
+  `GITHUB_PERSONAL_ACCESS_TOKEN`, MCP servers in `~/.claude.json` and `~/.codex/config.toml`. In
+  Linear's GitHub integration, remove the repository.
 - A ruleset on `main` that requires a code owner's approval, dismisses it when new commits arrive,
   requires CI, and lets nobody bypass it.
+
+Then test it: ask a Claude agent in another project, and a Codex agent, to approve a pull request
+from `nb-bot`. Both must fail.
 
 Without these, an agent can approve a pull request as you, and nothing in Ninebrains stops it.
 The remaining risks are in [known limits](factory-limits.md).

@@ -24,7 +24,7 @@ the Windows computer.
 | **Phone: "Can't reach nb-host"** | All `ok`? Then it is the phone: Tailscale is off, or VPN On Demand is off. If `tailscale serve` says `no mapping`, publish the gateway again |
 | **Phone: "Host offline"** | `sudo tailscale status`, then `journalctl -u ninebrains-factory -n 100`. No SSH either way? On the Windows computer: `VBoxManage list runningvms`, and start the VM |
 | **Dead-man email** | Look up the reason in the next table |
-| **Monitor looks quiet** | Read the `github`, `linear`, `slack` and `triage` lines. `auth_expired`: enter that secret again. `config`: fix the names in Settings → Factory. `rate_limited` and `network` clear by themselves. `paused`: resume on the Mac |
+| **Monitor looks quiet** | Read the `github`, `linear`, `slack` and `triage` lines. `auth_expired`: enter that secret again. `config`: check that the secret is there and is the [right kind](monitor.md#who-it-is) (Slack: an `xoxb-` token; Linear: the whole JSON token reply, not a bare token), then the names in Settings → Factory. `rate_limited` and `network` clear by themselves. `paused`: resume on the Mac |
 | **Host unreachable for days** | `doctor` cannot run. On the Mac, **Machines → host → Devices → Detach host**. The factory goes on without it. The host still trusts its phones: revoke them when it is back |
 | **"upgrade … did not finish"** | Run the exact `rollback` command that `doctor` prints |
 
