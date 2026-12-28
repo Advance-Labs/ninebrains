@@ -46,20 +46,20 @@ export function limitShellCommands(
   // Used only when the lease directory cannot be trusted: the limit then holds inside this app.
   let local = 0;
 
-  const tryTake = (): (() => void) | undefined => {
+  const tryTake = (cwd: string): (() => void) | undefined => {
     if (!prepareSlotDir(dir)) {
       if (local >= slots) return undefined;
       local += 1;
       return () => void (local -= 1);
     }
-    return takeSlot(dir, slots);
+    return takeSlot(dir, slots, { cwd });
   };
 
-  const acquire = async (signal: AbortSignal): Promise<(() => void) | undefined> => {
+  const acquire = async (cwd: string, signal: AbortSignal): Promise<(() => void) | undefined> => {
     let waiting: string | undefined;
     try {
       while (!signal.aborted) {
-        const release = tryTake();
+        const release = tryTake(cwd);
         if (release) return release;
         waiting ??= writeWaiting(dir);
         await delay(pollMs, undefined, { signal }).catch(() => {});
@@ -72,7 +72,7 @@ export function limitShellCommands(
 
   return async (command, opts) => {
     if (opts.argv) return run(command, opts);
-    const release = await acquire(opts.signal);
+    const release = await acquire(opts.cwd, opts.signal);
     if (!release) return run(command, opts);
     const cap = new AbortController();
     const timer = setTimeout(() => cap.abort(), maxHoldMs);
@@ -248,6 +248,8 @@ function readRequest(file: string): { mtimeMs: number; pid?: number; cwd?: strin
 }
 
 interface Lease {
+  /** Taken by a Ninebrains app, for its own command or a worker's: `pid` is the app itself. */
+  app?: unknown;
   cwd?: unknown;
   worker?: { pid?: number; start?: string };
   pid: number;
@@ -288,23 +290,24 @@ const LONG_HOLD_MS = 30 * 60_000;
 
 /**
  * The slots held for more than 30 minutes, for Mission Control's banner (R5-26). Read-only. `pid` is
- * the worker's when the app holds the slot for one. `folder` is worker-written: digits, letters and
- * a few signs only.
+ * the process to act on: the worker's when the app holds the slot for one, and null rather than a
+ * Ninebrains app's own. `folder` is worker-written: digits, letters and a few signs only.
  */
 export function longHeldLeases(
   dir = defaultSlotDir()
-): { id: string; pid: number; folder: string | null }[] {
+): { id: string; pid: number | null; folder: string | null }[] {
   if (!prepareSlotDir(dir)) return [];
   return filesIn(dir).flatMap((file) => {
     const slot = /[/\\]slot-(\d+)$/.exec(file)?.[1];
     const lease = slot && readLease(file);
     if (!lease || typeof lease.startedAt !== 'number') return [];
     if (Date.now() - lease.startedAt <= LONG_HOLD_MS || isStale(file)) return [];
+    const pid = lease.worker?.pid ?? (lease.app ? null : lease.pid);
     const folder = typeof lease.cwd === 'string' ? basename(lease.cwd) : '';
     return [
       {
         id: `${slot}:${lease.startedAt}`,
-        pid: lease.worker?.pid ?? lease.pid,
+        pid: pid === process.pid ? null : pid,
         folder: folder.replace(/[^\w.-]/g, '?').slice(0, 60) || null,
       },
     ];
@@ -358,9 +361,13 @@ let ownStart: string | undefined;
 const self = () => ({ pid: process.pid, start: (ownStart ??= processStartTime(process.pid)) });
 
 /** One pass over the slots: the release function of the slot taken, or nothing if all are held. */
-function takeSlot(dir: string, slots: number, whom: object = {}): (() => void) | undefined {
+function takeSlot(
+  dir: string,
+  slots: number,
+  whom: Pick<Lease, 'cwd' | 'worker'> & { request?: string }
+): (() => void) | undefined {
   const token = randomUUID();
-  const mine = { ...self(), cwd: process.cwd(), startedAt: Date.now(), token, ...whom };
+  const mine = { ...self(), app: true, startedAt: Date.now(), token, ...whom };
   // Written whole, then linked into place: an exclusive create that is never visible empty.
   const temp = join(dir, `.slot-${token}`);
   try {

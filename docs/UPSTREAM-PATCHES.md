@@ -2321,7 +2321,8 @@ Emdash that changed, all under `apps/emdash-desktop/`:
 ## 168. Software factory V-05: long gate leases in the banner (`sf/v-05`)
 
 Mission Control's one banner also lists this Mac's H-06 gate slots held for more than 30 minutes
-(R5-26). The reader (`longHeldLeases` in `src/core/features/gates/node/capabilities/command-slots.ts`)
+(R5-26), by process or, for a command the app runs itself, as run by Ninebrains. The reader
+(`longHeldLeases` in `src/core/features/gates/node/capabilities/command-slots.ts`)
 and the slice are fork code. One file inherited from Emdash changed, under `apps/emdash-desktop/`:
 
 | File | Change | Why |

@@ -27,7 +27,7 @@ export const leaseItems = (leases: readonly GateLease[]): AttentionItem[] =>
   leases.map(({ id, pid, folder }) => ({
     id: `gate_lease:${id}`,
     title: 'A heavy command has held a gate slot for over 30 minutes',
-    detail: `Process ${pid}${folder ? ` in ${folder}` : ''}. Other checks may be waiting for it. It is stopped after 90 minutes.`,
+    detail: `${pid === null ? 'Run by Ninebrains' : `Process ${pid}`}${folder ? ` in ${folder}` : ''}. Other checks may be waiting for it. It is stopped after 90 minutes.`,
   }));
 
 export function attentionItems(
