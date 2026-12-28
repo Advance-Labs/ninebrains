@@ -4,7 +4,7 @@ import { nativePathIdentityKey } from '#primitives/path/api';
 import type { BoundExec } from '#services/exec/api';
 import type { WorkspaceGitSetup } from '../api/schemas';
 import type { RegistryGitContext } from './git-context';
-import { retryTransientLock } from './git-schedule';
+import { isPrunedAddError, retryTransientLock } from './git-schedule';
 import { validateWorktreePath } from './worktree-path-safety';
 
 export type CreateWorktreeExecution = {
@@ -73,8 +73,8 @@ export async function executeCreateWorktree(
     }
     // A worktree deleted with rm -rf (Finder, another agent) leaves an admin entry that
     // would read as `existing` here and still claim its branch for the re-add. Prune drops
-    // only entries whose directories are gone; locked ones are kept.
-    await exec.exec(['worktree', 'prune']);
+    // only entries whose `.git` is gone; locked ones are kept.
+    await pruneStaleWorktrees(execution.git, exec, execution.repositoryPath);
     existing = (await listWorktreePaths(exec)).has(
       nativePathIdentityKey(await canonicalOrResolved(execution.worktreePath))
     );
@@ -154,26 +154,34 @@ export async function executeCreateWorktree(
     }
 
     execution.onStage('add-worktree');
+    const addWorktree = (args: string[]) =>
+      execution.git.pruneLocks.whileAdding(execution.repositoryPath, () =>
+        retryTransientLock(async () => {
+          try {
+            await exec.exec(['worktree', 'add', ...args]);
+          } catch (error) {
+            // Ninebrains: git made the new branch before its entry was pruned, so the retry uses it.
+            if (args.includes('-b') && isPrunedAddError(error)) {
+              createdBranch = true;
+              args = [execution.worktreePath, execution.branch];
+            }
+            throw error;
+          }
+        })
+      );
     try {
       // Concurrent adds against one repository are safe (conflict matrix); a transient
       // ref/index lock collision retries with short backoff instead of serializing.
       if (await branchExists(exec, execution.branch)) {
-        await retryTransientLock(() =>
-          exec.exec(['worktree', 'add', execution.worktreePath, execution.branch])
-        );
+        await addWorktree([execution.worktreePath, execution.branch]);
       } else if (execution.baseRef !== null) {
-        const baseRef = execution.baseRef;
-        await retryTransientLock(() =>
-          exec.exec([
-            'worktree',
-            'add',
-            '--no-track',
-            '-b',
-            execution.branch,
-            execution.worktreePath,
-            baseRef,
-          ])
-        );
+        await addWorktree([
+          '--no-track',
+          '-b',
+          execution.branch,
+          execution.worktreePath,
+          execution.baseRef,
+        ]);
         createdBranch = true;
       } else {
         // Structurally unreachable: input validation requires baseRef or fetchBranch,
@@ -260,14 +268,50 @@ async function rollback(
   }
 }
 
-async function listWorktreePaths(exec: BoundExec): Promise<Set<string>> {
+/**
+ * Drops the entries of deleted worktrees. Ninebrains: only when there is one, and never during an
+ * add, because a prune can delete the entry an add is making (`WorktreePruneLocks`).
+ */
+export async function pruneStaleWorktrees(
+  git: RegistryGitContext,
+  exec: BoundExec,
+  repositoryPath: string
+): Promise<void> {
+  // Git's own rule: an entry is stale when the worktree's `.git` is gone, even if its directory is
+  // back, and a locked one is kept. Checked here because git before 2.31 prints no `prunable` line.
+  // The first entry is the repository itself, which has no `.git` when it is bare.
+  const linked = (await listWorktrees(exec)).slice(1).filter((worktree) => !worktree.locked);
+  const present = await Promise.all(
+    linked.map((worktree) =>
+      fs.lstat(path.join(worktree.path, '.git')).then(
+        () => true,
+        () => false
+      )
+    )
+  );
+  if (present.every(Boolean)) return;
+  await git.pruneLocks.whilePruning(repositoryPath, () => exec.exec(['worktree', 'prune']));
+}
+
+async function listWorktrees(exec: BoundExec): Promise<Array<{ path: string; locked: boolean }>> {
   const result = await exec.exec(['worktree', 'list', '--porcelain']);
-  const paths = new Set<string>();
+  const worktrees: Array<{ path: string; locked: boolean }> = [];
   for (const line of result.stdout.split('\n')) {
-    if (!line.startsWith('worktree ')) continue;
-    paths.add(nativePathIdentityKey(await canonicalOrResolved(line.slice('worktree '.length))));
+    if (line.startsWith('worktree ')) {
+      worktrees.push({ path: line.slice('worktree '.length), locked: false });
+    } else if (/^locked( |$)/.test(line)) {
+      const current = worktrees.at(-1);
+      if (current) current.locked = true;
+    }
   }
-  return paths;
+  return worktrees;
+}
+
+async function listWorktreePaths(exec: BoundExec): Promise<Set<string>> {
+  const paths = await Promise.all(
+    (await listWorktrees(exec)).map((worktree) => canonicalOrResolved(worktree.path))
+  );
+  return new Set(paths.map((worktree) => nativePathIdentityKey(worktree)));
 }
 
 async function branchExists(exec: BoundExec, branch: string): Promise<boolean> {

@@ -1,5 +1,6 @@
 import os from 'node:os';
 import { nativePathIdentityKey } from '#primitives/path/api';
+import { ExecError } from '#services/exec/api';
 
 /**
  * Priority classes for registry-spawned subprocesses (spec: workspace-lifecycle-v2,
@@ -192,12 +193,64 @@ export class WorktreeWriteLocks {
   }
 }
 
+/**
+ * Ninebrains: keeps `git worktree prune` out of the adds running in the same repository. Git makes
+ * a new worktree's admin directory before it locks it, so a prune at that moment deletes it and the
+ * add fails. Adds still run together.
+ */
+export class WorktreePruneLocks {
+  private readonly adds = new Map<string, Set<Promise<unknown>>>();
+  private readonly prunes = new Map<string, Promise<unknown>>();
+
+  async whileAdding<T>(repository: string, task: () => Promise<T>): Promise<T> {
+    const key = pathIdentityKey(repository);
+    while (this.prunes.has(key)) await this.prunes.get(key);
+    const running = this.adds.get(key) ?? new Set();
+    this.adds.set(key, running);
+    const add = task();
+    running.add(add);
+    try {
+      return await add;
+    } finally {
+      running.delete(add);
+      if (running.size === 0 && this.adds.get(key) === running) this.adds.delete(key);
+    }
+  }
+
+  /** Waits for the adds in flight; adds that arrive meanwhile wait for the prune. */
+  async whilePruning<T>(repository: string, task: () => Promise<T>): Promise<T> {
+    const key = pathIdentityKey(repository);
+    while (this.prunes.has(key)) await this.prunes.get(key);
+    const prune = Promise.allSettled(this.adds.get(key) ?? []).then(task);
+    this.prunes.set(
+      key,
+      prune.then(
+        () => this.prunes.delete(key),
+        () => this.prunes.delete(key)
+      )
+    );
+    return prune;
+  }
+}
+
 function pathIdentityKey(path: string): string {
   try {
     return nativePathIdentityKey(path);
   } catch {
     return `raw:${path}`;
   }
+}
+
+/**
+ * Ninebrains: true when something outside the app deleted the entry a `git worktree add` was
+ * making. Since git 2.54 any commit, such as an agent's, can start a `git worktree prune`, and git
+ * locks the entry only after it made it. `WorktreePruneLocks` covers just the app's own prunes.
+ */
+export function isPrunedAddError(error: unknown): boolean {
+  return (
+    error instanceof ExecError &&
+    /could not open '.*worktrees\/[^/]+\/[^/]+' for writing: No such file/i.test(error.stderr)
+  );
 }
 
 const TRANSIENT_LOCK_PATTERNS = [
@@ -208,6 +261,7 @@ const TRANSIENT_LOCK_PATTERNS = [
 
 /** True for git's "another process holds the lock" failures — retryable by design. */
 export function isTransientLockError(error: unknown): boolean {
+  if (isPrunedAddError(error)) return true;
   const message = error instanceof Error ? error.message : String(error);
   return TRANSIENT_LOCK_PATTERNS.some((pattern) => pattern.test(message));
 }

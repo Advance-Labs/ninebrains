@@ -125,7 +125,7 @@ The Solarized themes keep their colour: only the default light and dark themes a
 
 | File | What | Why |
 |---|---|---|
-| `packages/core/package.json`, `packages/core/tsdown.config.ts` | New export and build entry `./primitives/agent-env/api` (additive) | The `exec-runs` slice builds the allowlisted agent env (`buildAllowlistedAgentEnv`, `mergeAgentEnvLayers`) for `claude -p` / `codex exec` spawns (SEC-13). Upstream has no print path, so nothing outside core imported it before |
+| `packages/core/package.json`, `packages/core/tsdown.config.ts`, `pnpm-lock.yaml` | New export and build entry `./primitives/agent-env/api` (additive) | The `exec-runs` slice builds the allowlisted agent env (`buildAllowlistedAgentEnv`, `mergeAgentEnvLayers`) for `claude -p` / `codex exec` spawns (SEC-13). Upstream has no print path, so nothing outside core imported it before |
 
 ## 6. Lanes (W1 `lanes`, Phase 1)
 
@@ -141,6 +141,7 @@ The Solarized themes keep their colour: only the default light and dark themes a
 | `src/core/manifests/browser/browser-contributions.ts` | `+...lanesBrowserContributions.views` | Mount the lanes view runtime |
 | `src/core/manifests/shared/command-catalog.ts`, `command-palette-catalog.ts` | `+LANES_COMMAND_DEFS`, `+LANES_COMMAND_PALETTE_ITEMS` | Lane shortcuts and the Open Lanes palette command |
 | `src/core/manifests/browser/scope-catalog.ts` | Window scope gains `LANES_WINDOW_COMMAND_DEFS`; `+lanesViewScope` | Bind Open Lanes globally and lane shortcuts in the view |
+| `src/core/primitives/telemetry/api/telemetry.ts` | `mission-control` in `FocusView` | Navigation telemetry types the view id |
 | `src/core/features/workbench/browser/window-scope.tsx` | `'lanes.open'` handler (navigate to the lanes view) | Window-scope commands must be implemented here |
 | `src/core/primitives/telemetry/api/telemetry.ts` | `FocusView` gains `'lanes'` | Navigation telemetry types view ids; drop with telemetry removal |
 | `package.json` (desktop), `pnpm-lock.yaml` | `playwright` 1.60.0 devDependency; `e2e` and `e2e:run` scripts | Electron e2e harness (`e2e/`), kept out of CI |
@@ -212,6 +213,7 @@ the composition root passes one (`src/core/features/gates/README.md`, "Wiring").
 | `src/core/features/settings/browser/search/settings-search.ts` | `+gates` search entry | Every settings tab needs a search entry |
 | `src/core/manifests/shared/memento-catalog.ts` | `+gatesProjectPrefsMemento`, `+gatesPrefsIndexMemento` | Per-project rigor override and test command |
 | `src/core/manifests/shared/command-catalog.ts`, `src/core/manifests/browser/scope-catalog.ts` | `+GATES_COMMAND_DEFS`, `+GATES_WINDOW_COMMAND_DEFS` | `gates.openJobVerification({ jobId })`, so other slices open the modal without importing this one |
+| `src/core/primitives/telemetry/api/telemetry.ts` | `mission-control` in `FocusView` | Navigation telemetry types the view id |
 | `src/core/features/workbench/browser/window-scope.tsx` | `'gates.openJobVerification'` handler (`openModal`) | Window-scope commands must be implemented here |
 | `package.json` (desktop), `pnpm-lock.yaml` | `@ninebrains/brain-core` workspace dependency | The runner, rigor resolver and verification service type against the Brain |
 
@@ -226,6 +228,7 @@ the composition root passes one (`src/core/features/gates/README.md`, "Wiring").
 | `src/core/manifests/node/controllers.ts` | `readonly brain: BrainService` + `brain` controller | Serve the `brain` contract |
 | `src/core/manifests/shared/memento-catalog.ts` | `+brainSessionsMemento` | Persist Brain sessions |
 | `src/core/manifests/shared/command-catalog.ts`, `command-palette-catalog.ts`, `browser/scope-catalog.ts` | `+BRAIN_COMMAND_DEFS`, `+BRAIN_COMMAND_PALETTE_ITEMS`, window scope `+BRAIN_WINDOW_COMMAND_DEFS` | Global STOP command |
+| `src/core/primitives/telemetry/api/telemetry.ts` | `mission-control` in `FocusView` | Navigation telemetry types the view id |
 | `src/core/features/workbench/browser/window-scope.tsx` | `'brain.stopAll'` handler | Window-scope commands are implemented here |
 | `src/main/host/chromium-command-line.ts` | `use-mock-keychain` when `NINEBRAINS_E2E=1` | e2e runs never touch or prompt for the real login keychain |
 | `electron.vite.config.ts` | `copyBrainMcpPlugin` → `out/main/brain-mcp/` | Bundle the brain-mcp shim like the adapter assets (SEAMS §3.6) |
@@ -248,6 +251,7 @@ and `lanes/browser/lane-terminal.tsx` (drawer, side-panel source, badge), `lanes
 | `src/core/manifests/shared/command-catalog.ts` | `+PLANNER_COMMAND_DEFS` | The `planner.open` command |
 | `src/core/manifests/shared/command-palette-catalog.ts` | `+PLANNER_COMMAND_PALETTE_ITEMS` | "Open Planner" in the command palette |
 | `src/core/manifests/browser/scope-catalog.ts` | Window scope gains `PLANNER_WINDOW_COMMAND_DEFS` | `planner.open` works from any view |
+| `src/core/primitives/telemetry/api/telemetry.ts` | `mission-control` in `FocusView` | Navigation telemetry types the view id |
 | `src/core/features/workbench/browser/window-scope.tsx` | `'planner.open'` handler: the given, current or first project's canvas | Window-scope commands are implemented here |
 | `src/main/host/menu.ts` | An **Agents** submenu from `agentStopMenuItems({ accelerator: true })`; rebuilt on `onAgentStopStateChange` | SEC-30: STOP and Clear STOP answered in main, so they work with a hung renderer |
 | `src/main/host/tray.ts` | The tray menu is built by `buildTrayMenu()` and gains the STOP items; rebuilt on the latch | Same |
@@ -748,6 +752,7 @@ New Ninebrains-only files: `agents/plans/detached-sessions.md`.
 | `src/core/features/settings/browser/components/TerminalSettingsCard.tsx` | Adds bundled Atkinson Hyperlegible Mono under an always-visible "Easier to read" font group and explains its softer, distinctive letter shapes | The installed-font picker only surfaced fonts already present on the host, so users who need less square, more distinguishable terminal text had no reliable built-in option |
 | `src/renderer/main.tsx` | Loads the variable font's normal and italic CSS | The font must be available to xterm on every supported host and retain ANSI italic styling |
 | `package.json` (desktop), `pnpm-lock.yaml` | Adds `@fontsource-variable/atkinson-hyperlegible-mono` 5.3.0 (OFL-1.1) | Bundles the fixed-width accessibility font without relying on an OS font installation |
+
 ## 47. Gate tmux on the binary being available (`ninebrains/auto-update-*`)
 
 Requesting tmux on a host where the `tmux` binary is not installed used to fail the session
@@ -1006,6 +1011,7 @@ throughout — and two `caffeinate` power assertions dying 11ms *earlier* with `
 is what an agent CLI exiting looks like. That points at the sessions ending first and tmux
 exiting behind them, which would mean the "crash" was never one. The next occurrence is what
 decides it.
+
 ## 58. The Brain loses its UI and gains a CLI (`ninebrains/hydra-integration`)
 
 The Brain is now driven from the shell. `packages/brain-cli` adds `brain`, a
@@ -1023,6 +1029,7 @@ The CLI is a third role on the existing endpoint, not a second door. See
 
 | File | Change | Why |
 |---|---|---|
+| `src/core/primitives/telemetry/api/telemetry.ts` | `mission-control` in `FocusView` | Navigation telemetry types the view id |
 | `src/core/features/workbench/browser/window-scope.tsx` | `brain.stopAll` implementation and its `stop-action` import removed | The command no longer exists. STOP is the app menu, the tray and `brain stop` |
 | `src/core/features/settings/browser/pages/general-settings-page.tsx` | "Brain" section and `BrainSettingsCard` removed; header description no longer mentions the Brain | `brain status`, `brain pause`, `brain resume` replace the card |
 
@@ -1367,18 +1374,21 @@ reported back the main agent resumed without a `UserPromptSubmit`, so nothing tu
 Chromium's built-in PDF viewer opens the native print panel, which segfaults in AppKit (`PJCSessionHasApplicationSetPrinter`, null session) on macOS 27 (#168). The PDF iframe URL carries `#toolbar=0` so the Print button is gone, and the main window swallows Cmd/Ctrl+P in `before-input-event`.
 
 Files: `apps/emdash-desktop/src/main/host/window.ts`, `apps/emdash-desktop/src/core/features/editor/browser/renderers/pdf-renderer.tsx`.
+
 ## 91. tmux server is never born in a task worktree (`fix/tmux-server-cwd`)
 
 | File | Change | Why |
 |---|---|---|
 | `packages/core/src/services/pty/api/tmux-commands.ts` | `buildTmuxShellLine` runs `new-session` (both variants) from `cd /` and passes the pane's own directory explicitly with `-c "$OLDPWD"` | The tmux server keeps the cwd of the first client that starts it. Started from a task worktree, deleting that task left the server in a dead directory and every later pane died at startup, surfacing only as `can't find session` (#169) |
 | `packages/core/src/services/pty/api/tmux.test.ts` | New e2e case on an isolated `TMUX_TMPDIR`: spawn from worktree A, delete A, spawn from B; the pane is still created in B | Fails on the old line, passes on the new one |
+
 ## 92. Retry a transient attach failure automatically (`fix/project-attach-auto-retry`)
 
 | File | Change | Why |
 |---|---|---|
 | `apps/emdash-desktop/src/core/features/projects/node/project-attachment-manager.ts` | `commitFailure` schedules a bounded retry (`retrySchedules.sequence([2s,5s,15s,30s,60s])`, `systemClock`) when the failure is `unexpected`; `startAttempt(..., isRetry)` bypasses the same-generation and non-eligible-failure guards for that retry; `cancelAttempt` clears the timer; manual `recover()` and a successful attach reset the count. `retrySchedule`/`clock` are injectable options | A 30s workspace-registry scan timeout surfaces as `unexpected`, which is not automatically eligible, and the local Host generation never changes, so the `attemptedHostGeneration` guard parked the Project until app restart (#125). Once the schedule is exhausted it waits for the manual Retry from #127 |
 | `apps/emdash-desktop/src/core/features/projects/node/project-attachment-manager.test.ts` | New test: a first `open` timeout is retried automatically and attaches | Fails without the retry |
+
 ## 93. Component workers exit when orphaned (`fix/orphaned-component-workers`)
 
 Workers survived app exit and were reparented to PID 1 (#126). Shutdown waited on `scope.dispose()`
@@ -1398,6 +1408,7 @@ index links them.
 | File | Change | Why |
 |---|---|---|
 | `agents/README.md` | Two entries under `plans/`: `cross-machine-handoff.md` and `pane-ui-adoptions.md` | Agents find staged plans through this index |
+
 ## 95. System-mode theme slots and a theme contrast gate (`feat/theme-slots-contrast`)
 
 System mode used to follow the OS between fixed Light and Dark. It now reads a per-appearance slot, so the dark side can be Hardstyle. A new test fails CI when any registered theme drops below WCAG AA for body text, or below 3:1 for status colours.
@@ -1410,6 +1421,7 @@ System mode used to follow the OS between fixed Light and Dark. It now reads a p
 | `src/core/primitives/theme/browser/theme-provider.tsx`, `theme-classes.ts`, `index.ts`, `src/renderer/lib/providers/theme-provider.tsx` | System mode resolves through the slot; slots cached in localStorage | Applies the chosen theme |
 | `src/renderer/index.html`, `src/core/primitives/theme/node/theme-classes.test.ts` | Pre-paint script reads the cached slots | The first paint matches the slot; the test pins the key |
 | `src/core/features/settings/browser/components/ThemeCard.tsx` | Dark-slot select shown in System mode | The picker |
+
 ## 96. The completed status says it is unseen (`feat/status-grammar`)
 
 `completed` already behaves as "done, unseen": the conversation store only shows it while
@@ -1421,6 +1433,7 @@ System mode used to follow the OS between fixed Light and Dark. It now reads a p
 | `packages/ui/src/react/components/agent-status/agent-status.tsx` | `completed` label → "Agent finished, not yet viewed" | Names the state the dot actually means |
 | `packages/ui/src/react/components/agent-status/agent-status.stories.tsx` | Story label "Completed (done, unseen)" | The story covers every state |
 | `apps/emdash-desktop/src/core/features/conversations/api/browser/conversation-seen-status.browser.test.ts` | New test of seen/clear and task-level ranking | Guards the behaviour that was untested |
+
 ## 97. README version references stay current (`ninebrains/aeo-seo-gf8jr`)
 
 The README said v0.1.0 was out while v0.2.9 was shipping, which search and answer engines quoted
@@ -1429,6 +1442,7 @@ back as the project's state.
 | File | Change | Why |
 |---|---|---|
 | `README.md` | Live release and stars badges; status line and download table no longer name a version | The README cannot fall behind a release again |
+
 ## 98. A new conversation's PTY takes the pane size on mount (`ninebrains/new-conversation-digpb`)
 
 A conversation opened into a pane that had already calibrated kept its spawn size (seen: 153x88
@@ -1536,7 +1550,7 @@ Nothing changes for users yet: every new field is optional and the new procedure
 | `packages/core/src/workspace-server/index.ts`, `packages/core/src/workspace-server/wire/{contract,schemas,contract.test}.ts` | `catalog` mounted beside `portForwards`; health gains optional `connectedClients` | Server-only, so local desktop workers never carry the catalog |
 | `packages/core/src/runtimes/terminals/api/{contract,schemas,index,schemas.test}.ts`, `packages/core/src/runtimes/tui-agents/api/{contract,schemas}.ts` | Optional `viewer` and `controller`; new `takeControl` and `uploadImage`; `session-key.ts` and tests (new); `viewer` left out of persisted TUI intents | Two desktops on one session must agree on who owns its size and keyboard |
 | `packages/core/src/runtimes/{terminals,tui-agents}/node/api/controller.ts`, `packages/core/src/runtimes/tui-agents/node/runtime/runtime.ts` | Typed-error stubs for the two procedures; `viewer` dropped when an intent is stored | The host implementation is separate work |
-| `packages/core/package.json`, `packages/core/tsdown.config.ts` | Exports and build entries for the catalog and session control | The server and desktop import them |
+| `packages/core/package.json`, `packages/core/tsdown.config.ts`, `pnpm-lock.yaml` | Exports and build entries for the catalog and session control | The server and desktop import them |
 | `apps/workspace-server/src/gateway/{worker-manifest,worker-manifest.test,workspace-workers}.ts`, `apps/workspace-server/src/runtime/{paths,paths.test}.ts`, `apps/workspace-server/src/api/{controller,controller.test}.ts`, `apps/workspace-server/src/testing/controller.ts` | Catalog worker spawned, forwarded and given `catalog.db` in the state directory | Runs the host catalog |
 | `src/core/services/hosts/api/node/host-runtime.ts`, `src/core/services/hosts/node/{host-service,hosts.test}.ts`, `src/main/gateway/host-availability.test.ts` | `HostRuntimeAccess.agreedMinor()` | The desktop must know per host what the server supports |
 | `src/core/primitives/desktop-host/api/host-contract.ts`, `src/main/bootstrap/boot/wiring.ts` | `getViewerIdentity`, from `src/main/core/runtime/viewer-identity.ts` (new) | The renderer says who is viewing |
@@ -1853,3 +1867,593 @@ failed: three suites open Lanes from the command palette.
 |---|---|---|
 | `apps/emdash-desktop/src/core/primitives/app-identity/api/fork-flags.ts` | `BRAIN_UI_ENABLED` is on when localStorage `ninebrains.brainUi` is `on` | A switch the harness can set at runtime; also lets a user bring the Brain back |
 | `apps/emdash-desktop/e2e/harness.mjs` | `launchApp` sets that key and reloads | Every suite launches through it |
+
+## 128. Software factory C0-A: flags, job types, fleet, budgets, stub slices (`sf/c0-a`)
+
+Stage A contracts. Everything ships dark behind `MISSION_CONTROL_ENABLED` and `FACTORY_ENABLED`
+(both off). Only files inherited from Emdash are listed.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/package.json`, `packages/core/tsdown.config.ts`, `pnpm-lock.yaml` | `@ninebrains/brain-core` dependency; `./runtimes/factory/api` entry | `fleet.ts` reads job and landing states |
+| `packages/core/src/primitives/sqlite-store/node/brain-core-store.test.ts` | Moved here from brain-core | brain-core's `@emdash/core` devDependency would make the workspace graph circular |
+| `packages/core/src/runtimes/factory/api/` *(new)* | `deriveFleetGroup`, `fleetRowSchema`, escalation enums | Contracts §3.3 |
+| `src/core/primitives/app-identity/api/fork-flags.ts` | `MISSION_CONTROL_ENABLED`, `FACTORY_ENABLED` | Contracts §7; the Brain UI keeps `BRAIN_UI_ENABLED` |
+| `src/core/features/settings/contributions/{views,settings-pages}.ts`, `src/core/features/settings/browser/{components/SettingsPage.tsx,search/settings-search.ts}`, `src/core/features/settings/browser/factory` | `factory` settings tab, registered only with `FACTORY_ENABLED` | Placeholder so V-04 needs no manifest edit |
+| `src/core/manifests/browser/{browser-contributions,view-catalog,scope-catalog,settings-page-contributions,settings-page-contributions.test}.ts`, `src/core/manifests/shared/{command-catalog,domain-contracts}.ts`, `src/core/manifests/node/controllers.ts` | Register the empty `intake`, `landing`, `mission-control`, `escalations` slices and the `landing` wire domain | Later lanes only edit their own slice |
+
+## 129. Software factory V-01: Mission Control view (`sf/v-01`)
+
+Stage A view, dark behind `MISSION_CONTROL_ENABLED`. The view itself lives in the fork's
+`features/mission-control/` slice. Only files inherited from Emdash are listed.
+
+| File (under `apps/emdash-desktop/`) | Change | Why |
+|---|---|---|
+| `src/core/features/workbench/browser/sidebar/left-sidebar.tsx` | Mission Control item with the Needs-you badge, behind the flag | R5-16 |
+| `src/core/primitives/telemetry/api/telemetry.ts` | `mission-control` in `FocusView` | Navigation telemetry types the view id |
+| `src/core/features/workbench/browser/window-scope.tsx` | Binds `app.toggleMissionControl` (`Mod+Shift+M`) | R4-30 |
+| `src/renderer/main.tsx` | Lands on Mission Control on the first launch with the flag on | R4-30 |
+| `src/core/primitives/conversations/api/conversations.ts`, `src/main/core/agent-status/agent-status-service.ts`, `src/core/features/conversations/api/browser/conversation-manager.ts` | `agent-status-changed` carries `notificationType`; the renderer keeps it | An `idle_prompt` is "your turn", not a blocker (R4-12). Not persisted: after a restart the type is unknown and counts as a blocker |
+
+## 130. Software factory E-05: local needs-you signals (`sf/e-05`)
+
+Stall watchdog, pending ACP permissions and Mission Control's needs-you notification. Dark behind
+`MISSION_CONTROL_ENABLED`; with it off no timer runs and notifications behave as before. Only files
+inherited from Emdash are listed.
+
+| File | Change | Why |
+|---|---|---|
+| `src/main/core/acp/agent-status-bridge.ts`, `src/main/core/agent-status/tui-agent-status-bridge.ts` | `localSessions()` accessor | The watchdog reads last output, pid and pending permission counts |
+| `src/main/core/acp/agent-status-transition.{ts,test.ts}` | `start` when the last pending permission is answered mid-turn (not flag-gated) | The conversation stayed `awaiting-input` until the turn ended |
+| `src/main/bootstrap/boot/ninebrains/create-local-signals.ts` *(new)* | Wires the service to the DB, bridges, window focus and `powerMonitor` | Main-process adapter |
+| `src/main/bootstrap/boot/{phases/services,wiring}.ts` | Creates the service with Mission Control on | Boot wiring |
+| `src/core/manifests/{shared/domain-contracts,node/controllers}.ts` | `escalations` wire domain | Live model of local signals, focused-task report |
+| `src/core/services/notifications/api/{routing,routing.test}.ts` | `mission-control.needs-you` shows while the app is focused | Its producer suppresses only the task on screen |
+| `src/core/services/notifications/node/producers/agent-status-producer.ts` | No `agent-attention` with Mission Control on | Replaced, never both; `agent-complete` unchanged |
+| `src/core/features/workbench/browser/window-scope.tsx` | Calls `useReportFocusedTask` | Main has no other view of the focused task |
+| `packages/core/src/runtimes/acp/node/session/permission-broker.test.ts` *(new)* | A pending permission never expires | The in-app band waits as before |
+
+## 131. Software factory I-A: harness and stage A scenarios (`sf/i-a`)
+
+F10 and F15's stage A part as end-to-end tests. The harness is new
+(`apps/emdash-desktop/tooling/factory-harness/`); only files inherited from Emdash are listed.
+
+| File (under `apps/emdash-desktop/`) | Change | Why |
+|---|---|---|
+| `vitest.config.ts` | `factory` project | Runs the scenarios in `pnpm run test`, so in CI too |
+| `package.json` | `test:factory` script | The one command that runs the harness |
+
+## 132. Software factory build plan (`ninebrains/next-steps-gv5ga`)
+
+Docs only. Adds the multi-lane plan under `agents/plans/software-factory/` and lists it in the agent
+docs map.
+
+| File | Change | Why |
+|---|---|---|
+| `agents/README.md` | Adds the `software-factory/` plan to the `plans/` list | The docs map must list every plan |
+
+## 133. Software factory H-05: agent credentials (`sf/h-05`)
+
+All of it is off unless `FACTORY_ENABLED` is on (SEC-49), except the longer secret deny list in
+`sandbox-settings.ts` (Ninebrains' own file). Paths are under `apps/emdash-desktop/`.
+
+| File | Change |
+|---|---|
+| `src/core/features/github/node/services/git-credential-server.ts` | An agent session's channel is served only a fine-grained PAT. The user's terminals and the app's own git operations are unchanged. |
+| `src/core/features/github/api/node/services/git-credentials-service.ts` | `resolveSessionSpec` takes `agent`; an agent session with no account, or on "system", gets credential helpers scrubbed. |
+| `src/core/features/conversations/node/tui-conversation-provider.ts` | Asks as an agent; gives the session `gh` with the fine-grained PAT or no login (an empty `GH_CONFIG_DIR`, placeholder `GH_TOKEN`); lets a lane launch replace the git credential spec; and starts a plain Claude task in ninebrains with no MCP servers or claude.ai connectors. On another host the project's remote URLs decide, and unreadable ones count as ninebrains. |
+| `src/main/bootstrap/boot/phases/services.ts` | `getProjectRemoteUrls` reads the project's remotes on its own host for that check. |
+| `src/core/features/conversations/node/tui-conversation-provider.test.ts` | Supplies `getProjectRemoteUrls`. |
+| `src/core/features/automations/node/deployment-builder.ts` | Automations deploy disabled. |
+| `src/main/gateway/desktop-workers.ts` | Starts the local automations runtime with `sessionsOff`. |
+| `packages/core/src/runtimes/automations/node/{runtime,component,worker-spec}.ts` | `sessionsOff`: deployments are stored, nothing runs. |
+| `packages/core/src/services/pty/api/tmux-commands.ts` | A session the app marks carries the `gh`, SSH and connector limits into tmux, with no `-e`-less fallback. |
+| `src/core/features/github/api/node/services/git-credentials-service.test.ts` | Expects the `agent` mark on the session target. |
+| `packages/core/src/runtimes/automations/node/runtime.test.ts` | `sessionsOff` case. |
+| `packages/core/src/services/pty/api/tmux.test.ts` | Forwarded-limits case. |
+| `src/core/features/conversations/node/wire-controller.ts` | `acp.attach` is refused. |
+| `src/core/primitives/agents/api/agent-payload.ts` | `agentSupportsAcp` is false, so the UI offers no Chat UI. |
+
+## 134. Software factory H-06: shared gate script and one host-wide lease set (`sf/h-06`)
+
+`tooling/scripts/gated.mjs` (new) and `gate-slots.mjs` now share one lease set with the app's tests
+gate (`gates/node/capabilities/command-slots.ts`). Those files are Ninebrains-only; only the file
+inherited from Emdash is listed.
+
+| File | Change | Why |
+|---|---|---|
+| `CONTRIBUTING.md` | Gate slot paragraph rewritten; new "Gated commands" section | Documents the shared slots, the config file, the 90-minute cap and how to point the `~/.claude` hook at `gated.mjs` |
+
+## 135. Software factory H-07: workflow hygiene (`sf/h-07`)
+
+Workflow changes ship as `agents/plans/software-factory/patches/H-07-*.patch` for Lucas to apply
+(agents cannot push workflow files). `tooling/scripts/workflow-hygiene.test.mjs` (new) checks the
+result.
+
+| File | Change | Why |
+|---|---|---|
+| `CONTRIBUTING.md` | "CI and merging" no longer says the repository is private on the free plan | It is public, so a ruleset can require `ci-ok` |
+| `.github/workflows/build-matrix.yml` (patch) | `actions/checkout` pinned to a SHA with `persist-credentials: false`; comment | Threat-model G12, G8 |
+| `.github/workflows/code-consistency-check.yml` (patch) | Every action pinned to a SHA; `persist-credentials: false`; comment | G12, G8 |
+| `.github/workflows/workspace-server-package-check.yml` (patch) | Every action pinned to a SHA; `persist-credentials: false`; comment | G12, G8 |
+| `.github/workflows/release.yml` (patch) | `environment: release` on the `build` and `release` jobs, the two that read secrets | G10: a pushed branch's workflow cannot read release secrets once they live in the Environment |
+
+## 136. Software factory H-10: Electron fuses, remote-debugging refusal, presence (`sf/h-10`)
+
+Release builds fuse off the Node inspector and `NODE_OPTIONS`, load only an integrity-checked asar,
+and refuse `--remote-debugging-port`/`-pipe`. `runAsNode` stays on: workers, the ACP adapters and
+brain-mcp need it, so C11 stays open (H-11). New files (presence helper, release guard, fuses, profiling config, smoke) are
+not listed.
+
+| File (under `apps/emdash-desktop/`) | Change | Why |
+|---|---|---|
+| `electron-builder.config.ts`, `electron-builder.canary.config.ts` | `electronFuses: RELEASE_FUSES` | One fuse set for both channels |
+| `package.json` | `package:profiling` script | The only build with the inspector on |
+| `src/entry/main.ts`, `main.test.ts` | Exit before bootstrap on a remote-debugging switch | Same-user code could drive the renderer |
+| `src/main/bootstrap/boot/phases/apply-identity.ts` | Dev builds are named `… Dev` | Own safeStorage item |
+| `src/main/host/secrets/encrypted-app-secrets-store.ts`, `apps/emdash-desktop/src/main/host/secrets/encrypted-app-secrets-store.db.test.ts` | Optional key prefix, `dev:` in dev and profiling builds | They never load release secrets. Dev builds must re-add saved tokens once |
+| `src/main/host/updates/update-service.ts` | Profiling build never updates | It must not become a daily install |
+| `src/core/primitives/app-identity/api/app-identity.ts` | `profiling` variant | Own name and profile |
+| `src/core/features/gates/node/capabilities/tests-sandbox.ts`, `.test.ts` | Seatbelt denies signals outside the sandbox and the app's mach services | A tests command could signal the app |
+| `agents/workflows/flows.md` (repo root) | Profiling and fuse-smoke commands, and a note on the fused inspector | Maintainers need another way to profile main |
+
+## 137. Software factory E-08: gate leases in the stall watchdog (`sf/e-08`)
+
+A session whose process tree holds or waits for a gate slot is not stalled. The escalations slice,
+`create-local-signals.ts` and the new `stall-gate-lease.test.ts` are Ninebrains-only, so no file
+inherited from Emdash changes.
+
+## 138. Software factory J-02: dispatch budgets, Pause, Resume with presence (`sf/j-02`)
+
+Factory jobs (those with a `source`) pass the budgets before each dispatch; a tripped rule writes a
+persisted Pause that only a presence-checked Resume clears. Wired only with `FACTORY_ENABLED`. New
+files and Ninebrains-only slices (brain, mission-control, brain-core) are not listed.
+
+| File (under `apps/emdash-desktop/`) | Change | Why |
+|---|---|---|
+| `src/core/manifests/shared/settings-contributions.ts` | Adds `ninebrains.factoryBudgets` and `ninebrains.factoryState` | Budgets, Pause record and day spend survive restarts |
+| `src/core/services/settings/node/wire-controller.ts`, `wire-controller.test.ts` | Refuses renderer writes to `ninebrains.factoryState` | A generic settings write would skip the presence check (R5-4) |
+
+## 139. Software factory J-03: GitHub issue intake (`sf/j-03`)
+
+All of it is off unless `FACTORY_ENABLED` is on; the `intake` wire domain then answers
+`unavailable`. New files (the plugin's `impl/github/intake.ts`, the intake slice,
+`factory-issue-reader.ts`, `create-intake.ts`) are not listed.
+
+| File | Change |
+|---|---|
+| `packages/plugins/src/issues/capabilities/issues.ts`, `types.ts`, `index.ts` | Optional reads: issues by label, one issue's label and edit history, a user's permission, repo admins. |
+| `packages/plugins/src/issues/impl/github/index.ts` | Registers those reads. |
+| `packages/plugins/src/issues/impl/github/index.test.ts` | Tests which 403s read as `forbidden`. |
+| `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Builds intake; `resolveProjectRepositoryUrls` is lifted out of the pull-requests registration so both use it. |
+| `apps/emdash-desktop/src/main/bootstrap/boot/wiring.ts` | Passes `intake` to the controllers. |
+| `apps/emdash-desktop/src/core/manifests/node/controllers.ts`, `shared/domain-contracts.ts` | Registers the `intake` domain. |
+
+## 140. Software factory K-01: job worktrees and unattended factory runs (`sf/k-01`)
+
+No file inherited from Emdash is edited. The job worktrees reach upstream's Task service only
+through the existing lanes `LaneTasksPort`. Everything is dark without `FACTORY_ENABLED`.
+
+## 141. Software factory K-01 review fixes (`sf/k-01`)
+
+- `packages/core/src/runtimes/workspace-registry/node/runtime.ts`: `resolveProjectConfigFor` drops
+  the lifecycle scripts and `shellSetup` for worktrees created on a `factory/` branch, so a job's
+  files are never run outside its sandbox.
+  `packages/core/src/runtimes/workspace-registry/node/api/delete-worktree.contract.test.ts` covers it.
+
+## 142. Software factory K-01: STOP during verification, preserved files (`sf/k-01`)
+
+- `packages/core/src/runtimes/workspace-registry/node/runtime.ts`: `finalizeWorktreeCreation` forces
+  `preservePatterns` to `[]` for `factory/` branches, so no `.env` or other preserved file is copied
+  into a factory worktree. `packages/core/src/runtimes/workspace-registry/node/api/delete-worktree.contract.test.ts` covers it.
+
+## 143. Software factory K-02: gates on headSha, squash commit, secret scan, draft PR (`sf/k-02`)
+
+A factory job's gates now run on a clean checkout of the worker's HEAD; after they pass, main
+pushes one squash commit of its own with the builder PAT and opens a draft PR. All of it is dark
+without `FACTORY_ENABLED`. New files (the landing slice's `node/`) are Ninebrains-only.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/services/exec/api/index.ts` | Exports `hardenGitExec` | The push goes through the T36 hardening |
+| `apps/emdash-desktop/src/main/host/secrets/encrypted-app-secrets-store.ts`, `apps/emdash-desktop/src/main/host/secrets/encrypted-app-secrets-store.db.test.ts` | `listSecretValues()` | The push is scanned for every secret main holds |
+| `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Passes `builderToken` (the project's GitHub account token) | Main's push credential |
+| `apps/emdash-desktop/src/main/bootstrap/boot/wiring.ts` | Passes the landing service to the controllers | `landing.status` |
+
+## 144. Software factory K-03: landing state, requeues, merge detection (`sf/k-03`)
+
+Main polls each open factory PR, moves `Job.landing`, requeues on red CI or a conflict, takes a
+ready PR out of draft with the builder PAT and records merges made in the GitHub UI. All of it is
+dark without `FACTORY_ENABLED`. New files (the landing slice's `node/`) are Ninebrains-only.
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Passes `clients.pullRequests` to the Ninebrains services | The landing poll reads synced PR data |
+
+## 145. Software factory V-04: Settings → Factory and Stats (`sf/v-04`)
+
+Settings → Factory saves intake through J-03's presence-checked `intake` domain and the caps through
+the app settings; Mission Control gets a Stats popover. Both show only with `FACTORY_ENABLED`. New
+files and Ninebrains-only slices (brain, intake, mission-control) are not listed.
+
+| File (under `apps/emdash-desktop/`) | Change | Why |
+|---|---|---|
+| `src/core/features/settings/browser/search/settings-search.ts` | Better description and keywords on the Factory entry | Search finds repositories and maintainers |
+
+## 146. Software factory I-B: stage B scenarios (`sf/i-b`)
+
+| File                                             | Change                                                                  | Why                                                                      |
+| ------------------------------------------------ | ----------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `apps/emdash-desktop/vitest.config.ts`           | `browser` project includes `tooling/factory-harness/**/*.browser.test.tsx` | F20 renders the Mission Control surfaces in a real browser               |
+| `apps/emdash-desktop/tsconfig.{node,browser}.json` | That file moves from the Node program to the browser program          | It imports renderer components, which the Node program must not see      |
+
+## 147. Software factory C0-C: runtime contracts and command table
+
+The factory runtime (`packages/core/src/runtimes/factory/`), `apps/workspace-server/src/factory/`
+and `apps/workspace-server/src/commands/` are new fork code. Files inherited from Emdash that
+changed:
+
+- `apps/workspace-server/src/index.ts`: a table loads one file per new command
+  (`Ninebrains:` comments). The existing commands are unchanged.
+- `apps/workspace-server/src/config.ts`: eight command names and the factory keys, returned under
+  `factory` only when one is set. A factory command's argv skips the serve option parser and is
+  returned as `args`.
+- `apps/workspace-server/src/config.test.ts`: cases for the factory keys and command argv.
+- `apps/emdash-desktop/src/core/features/machines/browser/pages/machine-details-page.tsx`: a
+  Devices section, shown only with `FACTORY_ENABLED` (placeholder panel in `../devices/`, V-02's).
+- `apps/emdash-desktop/src/core/features/machines/browser/pages/machine-details-page.browser.test.tsx`:
+  one case for that flag.
+- `packages/core/package.json`, `packages/core/tsdown.config.ts`: the `runtimes/factory/node` and
+  `runtimes/factory/testing` entry points.
+
+## 148. Software factory N-02: WebSocket wire transport (`sf/n-02`)
+
+`websocketTransport` and `openWebSocketTransport` for Wire, written against the native `WebSocket`
+shape, and the server half (`apps/workspace-server/src/factory/gateway/websocket.ts`, on `ws@8.21.0`,
+MIT, already in the lockfile transitively). Nothing listens yet: N-03 wires it. New files are fork
+code. Files inherited from Emdash that changed:
+
+- `packages/wire/src/api/transports/stream.ts`: an optional `maxFrameBytes` (default unchanged).
+- `packages/wire/src/api/transports/reconnecting.ts`: a `SERIALIZATION` failure from `post` is
+  rethrown without dropping the link.
+- `packages/wire/src/api/connect.ts`: a `SERIALIZATION` failure from `post` rejects only that call
+  or blob frame; the connection stays connected and holds nothing.
+- `packages/wire/src/api/serve.ts`: a result the transport refuses with `SERIALIZATION` is answered
+  with that error instead of leaving the caller to time out.
+- `packages/wire/src/api/transports/index.ts`, `packages/wire/src/api/index.ts`,
+  `packages/wire/src/rpc/index.ts`: exports.
+- `apps/workspace-server/package.json`, `pnpm-lock.yaml`: `ws` (Node has no WebSocket server) and
+  `@types/ws` (dev).
+- `apps/emdash-desktop/vitest.config.ts`: a `globalSetup` on the browser project that runs the
+  WebSocket peer (`apps/workspace-server/src/factory/gateway/websocket-test-peer.ts`).
+
+## 149. Software factory N-03: phone gateway (`sf/n-03`)
+
+No file inherited from Emdash changes. The gateway is in
+`apps/workspace-server/src/factory/gateway/` (new); it adds two optional `DeviceService` methods and
+an `admit` argument to `acceptFactoryConnection` in Ninebrains' own factory runtime.
+
+## 150. Software factory N-03: review fixes (`sf/n-03`)
+
+No file inherited from Emdash changes. In Ninebrains' factory handshake and gateway, an unpaired
+connection is rate limited per IP and closes after one `devices.register` call or 5 s, and a failed
+hello closes the connection instead of crashing the process.
+
+## 151. Software factory E-01: audit log path (`sf/e-01`)
+
+- `apps/workspace-server/src/config.ts`: `EMDASH_WS_AUDIT_LOG_PATH`, one more factory key. The host
+  image points it at its append-only file, so the factory cannot rewrite its own audit log.
+- `apps/workspace-server/src/config.test.ts`: the case for that key.
+
+## 152. Software factory N-04: pairing, passkeys and the desktop client (`sf/n-04`)
+
+Everything else is fork code: `packages/core/src/runtimes/factory/`,
+`apps/workspace-server/src/commands/authorize-desktop.ts` and
+`apps/emdash-desktop/src/core/features/machines/node/factory-identity/`. Files inherited from Emdash
+that changed:
+
+- `packages/core/package.json`, `pnpm-lock.yaml`: `@simplewebauthn/server@14.2.1` (MIT, no install
+  script), which verifies passkey registrations and assertions; nothing in the repo parsed COSE keys
+  or attestation. Its `@peculiar/asn1-schema` must resolve to the same version as its
+  `@peculiar/asn1-ecc` (2.11.1). pnpm first reused the older 2.7.0 that `webcrypto-core` had locked,
+  and then every ECDSA signature failed with "Cannot get schema for 'ECDSASigValue'". The tests in
+  `node/devices/sqlite.test.ts` fail if that comes back.
+- `packages/core/package.json`, `packages/core/tsdown.config.ts`: the `runtimes/factory/api/webauthn`
+  entry point; the package stays external to Core's own build.
+
+## 153. Software factory N-05: web push (`sf/n-05`)
+
+Everything else is fork code in `packages/core/src/runtimes/factory/`. Files inherited from Emdash
+that changed:
+
+- `packages/core/package.json`, `pnpm-lock.yaml`: `web-push@4.0.0` (MPL-2.0, used unmodified, no
+  install script) and `@types/web-push` (dev). It does the RFC 8291 encryption and the VAPID
+  signature; nothing in the repo did, and hand-rolling them in a critical path was refused (decision
+  R2-18).
+- `packages/core/tsdown.config.ts`: the package stays external to Core's own build.
+
+## 154. Software factory E-03: desktop escalation bridge (`sf/e-03`)
+
+The bridge is fork code: `apps/emdash-desktop/src/core/features/escalations/node/` and
+`apps/emdash-desktop/src/main/bootstrap/boot/ninebrains/`. `canonicalJson` moved from the factory
+runtime to `packages/core/src/primitives/canonical-json/`, because one runtime may not import
+another. Files inherited from Emdash that changed:
+
+- `packages/core/src/runtimes/acp/api/models/permissions.ts`: an optional `bound` on a permission
+  request: the tool, its call id, its input as canonical JSON (at most 16 KiB) and the session epoch.
+- `packages/core/src/runtimes/acp/node/session/permission-broker.ts`: computes `bound`. It is absent
+  when the agent sent no input or the input is too large, so such a request is never on the phone.
+- `packages/core/src/runtimes/acp/node/session/cell.ts`: gives the broker the provider id and adds
+  `bound` to the request it publishes. How a request is shown and answered in the app is unchanged.
+- `packages/core/src/runtimes/acp/node/session/permission-broker.test.ts`, `cell.test.ts`: the cases.
+- `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts`: creates the factory client, the
+  bridge and the fleet publisher, only with `FACTORY_ENABLED` and a stored gateway URL.
+
+## 155. Software factory E-03: what a phone approval names (`sf/e-03`)
+
+- `packages/core/src/primitives/acp-transcript/api/normalized-event.ts`: an optional `toolName` on
+  `tool_call`, `tool_update` and `subagent`: the provider's own name for the tool.
+- `packages/plugins/src/agents/impl/claude/acp-transform.ts`: sets it from
+  `_meta.claudeCode.toolName`. For a shell call the title is the model's own `description`.
+- `packages/core/src/runtimes/acp/node/session/cell.ts`: passes it to the permission broker.
+- `packages/core/src/runtimes/acp/node/session/permission-broker.ts`: signs that name, or else the
+  ACP `kind`, never the title. Without a name, a request whose input does not say what would run has
+  no `bound`, so it is answered only in the app: Codex MCP approvals and forms, a command without its
+  text, SOCKS network access, and any tool of kind `other`.
+- `packages/core/src/runtimes/acp/api/models/permissions.ts`: comments.
+- `permission-broker.test.ts`, `cell.test.ts` and Claude's `acp-transform.test.ts`: the cases. Two
+  Claude cases that expected an unchanged event now expect the added `toolName`.
+
+## 156. Software factory E-06: host heartbeat, dead-man, Pause, alarms (`sf/e-06`)
+
+No Emdash file changed. Everything is in the factory runtime
+(`packages/core/src/runtimes/factory/`) and `apps/workspace-server/src/factory/`, both fork-only.
+
+## 157. Software factory P-01: monitor secrets and tokens (`sf/p-01`)
+
+The secret store, token minter and send-identity check (`runtimes/factory/node/secrets/`) are new
+fork code. Files inherited from Emdash that changed:
+
+| File | Change | Why |
+|---|---|---|
+| `packages/shared/src/logger/redact.ts`, `redact.test.ts` | Redacts Slack app, Linear and stateless `ghs_<appId>_<JWT>` GitHub installation tokens (`Ninebrains:` comments) | The host holds all three (SEC-54) |
+| `apps/workspace-server/src/config.ts` | `sentinelAppId` factory key | The App JWT needs the Sentinel App's id |
+
+## 158. Live replicas ignore a refetched snapshot older than what they hold (`sf/p-01`)
+
+| File | Change | Why |
+|---|---|---|
+| `packages/wire/src/live/follower.ts` | The resync loop skips a snapshot of the same generation with a lower sequence than the cursor | An update can overtake the snapshot reply. The replica then went back, and terminal output stayed missing until the next output (tmux's redraw 5 s later, which failed the shared-host test) |
+| `packages/wire/src/live/state/source.ts` | `reseed` always advances the generation, like `LiveLogSource` | Two reseeds in one millisecond would otherwise look like an older snapshot |
+| `packages/wire/src/live/log/live-log.test.ts`, `packages/wire/src/live/state/live-state.test.ts` | One case each | Guard both |
+
+## 159. Software factory P-02: Sentinel GitHub source (`sf/p-02`)
+
+No file inherited from Emdash changed. The GitHub source, the monitor's config, cursors and
+send-identity wiring (`packages/core/src/runtimes/factory/node/monitor/`, `node/db.ts`) and the edits
+to `api/`, `node/secrets/github-app.ts` and `docs/THREAT-MODEL.md` are all fork code. `node/db.ts` is
+byte-identical to E-01's, so either branch may merge first.
+
+## 160. Software factory P-03: Sentinel Linear and Slack sources (`sf/p-03`)
+
+No file inherited from Emdash changed. The two sources (`packages/core/src/runtimes/factory/node/monitor/`)
+and the edits to `api/monitor.ts`, `api/runtime.ts` and `docs/THREAT-MODEL.md` are fork code. The Linear
+query mirrors `packages/plugins/src/issues/impl/linear/queries.ts` instead of importing it, because
+`@emdash/plugins` depends on `@emdash/core`.
+
+## 161. Software factory P-04: rules, digest and triage (`sf/p-04`)
+
+The rules, pipeline, proposals and triage unit (`packages/core/src/runtimes/factory/`,
+`apps/workspace-server/src/commands/triage.ts`) are fork code. Files inherited from Emdash that changed:
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/package.json`, `pnpm-lock.yaml` | `@emdash/gates-core` as a workspace dependency | The triage prompt uses the one existing fence for untrusted text (SEC-19) instead of a second copy |
+| `packages/core/tsdown.config.ts` | `@emdash/gates-core` in the external list (`Ninebrains:` comment) | As for `@ninebrains/brain-core` |
+| `apps/workspace-server/scripts/package.ts`, `package-helpers.ts`, `package.test.ts` | Builds `@emdash/core...` instead of a fixed list of three packages (`Ninebrains:` comments) | On a clean checkout `gates-core` and `brain-core` had no `dist`, so the server bundle kept them as externals and packaging failed. `sf/o-01` adds only `brain-core` to the old list: on conflict keep this version |
+
+## 162. Software factory P-05: drafts and send-on-verdict (`sf/p-05`)
+
+No file inherited from Emdash changed. The draft service (`packages/core/src/runtimes/factory/node/drafts/`)
+and the edits to `api/`, `node/audit/`, `node/monitor/index.ts`, `node/secrets/send-identity.ts` and
+`docs/THREAT-MODEL.md` are fork code.
+
+## 163. Software factory M-01: phone PWA scaffold and pairing (`sf/m-01`)
+
+The phone app (`apps/mobile/`) is new fork code, picked up by the existing `apps/*` workspace glob.
+It ships dark: nothing serves it until the factory gateway exists. Files inherited from Emdash that
+changed:
+
+| File             | Change                                                                  | Why                     |
+| ---------------- | ----------------------------------------------------------------------- | ----------------------- |
+| `pnpm-lock.yaml` | New `apps/mobile` importer; every package is one the repo already uses | The app's dependencies |
+
+The app's browser tests are skipped under `CI`, as in `packages/chat-ui`. The `test-browser` matrix
+entry that runs them is not applied: it is in
+`agents/plans/software-factory/patches/M-01-mobile-browser-tests.patch` (swarm rule 12).
+
+## 164. Software factory M-02: Needs you on the phone (`sf/m-02`)
+
+Everything else is fork code in `apps/mobile/`. Files inherited from Emdash that changed:
+
+- `pnpm-lock.yaml`: `react-markdown@10.1.0` (MIT, no install script) for `@emdash/mobile`. The
+  version was already locked for `packages/ui`. `@emdash/ui`'s own `Markdown` cannot be used on the
+  phone: it renders links and images and brings mermaid, shiki and katex.
+
+## 165. Software factory M-03: phone fleet, digest, status and Pause (`sf/m-03`)
+
+No file inherited from Emdash changed. The screens are in `apps/mobile/`, which is new fork code
+(§163), and need no new dependency.
+
+## 166. Software factory V-02: Devices and phone pairing on the desktop (`sf/v-02`)
+
+Everything else is fork code: `src/core/features/machines/{api/factory-host.ts,browser/devices/}`,
+`src/core/features/machines/node/factory-identity/` and `src/main/bootstrap/boot/ninebrains/`. Files
+inherited from Emdash that changed, all under `apps/emdash-desktop/`:
+
+- `package.json`, `pnpm-lock.yaml`: `uqr@0.1.3` (MIT, no dependencies, no install script) turns the
+  pairing address into QR modules inside the renderer. Nothing in the repo makes QR codes, and an
+  online service would see the pairing code.
+- `src/core/features/machines/browser/pages/machine-details-page.tsx`: the Devices panel gets the
+  machine, the other machines' names and the workspace server's version.
+- `src/core/features/machines/browser/pages/machine-details-page.browser.test.tsx`: opens Devices.
+- `src/core/manifests/shared/domain-contracts.ts`: the `factoryHost` domain.
+- `src/core/manifests/node/controllers.ts`: its controller; it answers `unavailable` when boot made
+  no service.
+- `src/main/bootstrap/boot/phases/services.ts`, `src/main/bootstrap/boot/wiring.ts`: the service,
+  made only with `FACTORY_ENABLED`.
+
+## 167. Software factory V-05: the host in Mission Control and Settings (`sf/v-05`)
+
+The slice (`src/core/features/mission-control/`), its Settings sections
+(`src/core/features/settings/browser/factory/`), the main-process service
+(`src/main/bootstrap/boot/ninebrains/mission-control-host.ts`) and the factory runtime's new
+`monitor.config` read are fork code. Everything stays behind `FACTORY_ENABLED`. Files inherited from
+Emdash that changed, all under `apps/emdash-desktop/`:
+
+| File | Change | Why |
+|---|---|---|
+| `src/core/manifests/shared/domain-contracts.ts` | The `missionControl` domain | Its Wire contract |
+| `src/core/manifests/node/controllers.ts` | Its controller, and an optional `missionControl` in the context | Without the service it answers "unavailable" |
+| `src/main/bootstrap/boot/phases/services.ts` | Creates the service next to the factory host client | It needs that client, the Brain and the jobs |
+| `src/main/bootstrap/boot/wiring.ts` | Passes it to the controllers | |
+
+## 168. Software factory V-05: long gate leases in the banner (`sf/v-05`)
+
+Mission Control's one banner also lists this Mac's H-06 gate slots held for more than 30 minutes
+(R5-26), by process or, for a command the app runs itself, as run by Ninebrains. The reader
+(`longHeldLeases` in `src/core/features/gates/node/capabilities/command-slots.ts`)
+and the slice are fork code. One file inherited from Emdash changed, under `apps/emdash-desktop/`:
+
+| File | Change | Why |
+|---|---|---|
+| `src/main/bootstrap/boot/phases/services.ts` | Passes `longHeldLeases` to the Mission Control service (section 167) | The gates slice owns the lease files |
+
+## 169. Software factory J-05: host Pause and proposals on the desktop (`sf/j-05`)
+
+Everything else is fork code: `src/core/features/intake/node/{host-pause,host-proposals}.ts`, the Brain
+slice's Resume and `src/main/bootstrap/boot/ninebrains/`. Files inherited from Emdash that changed, all
+under `apps/emdash-desktop/`:
+
+- `src/main/bootstrap/boot/phases/services.ts`: creates the factory client before intake and gives it to
+  `createIntake`, only with `FACTORY_ENABLED` and a stored gateway URL.
+
+`ninebrains/create-factory-host.ts` is the part of `sf/e-03`'s file of that name that J-05 needs, so on
+conflict keep E-03's, and in `services.ts` call it before `createIntake` with
+`factoryClient: factoryHost?.client`. `onConnected` in the factory client and `factory-host-fixture.ts`
+are byte-identical to E-03's. `sf/v-02` makes the client in `create-factory-host-service.ts` and can
+replace it while the app runs: there must be one client, and intake must follow the one that is current.
+
+## 170. Software factory O-01: host image (`sf/o-01`)
+
+One file inherited from Emdash changed:
+
+- `apps/workspace-server/scripts/package.ts`: builds `@ninebrains/brain-core` before
+  `@emdash/core`. Without it the server bundle is not self-contained (C0-C's factory contracts).
+
+`apps/workspace-server/image/`, its tests and
+`apps/workspace-server/docs/host-image.md` are new fork code. `host-setup/setup-wsl.sh`, itself fork
+code, is now `setup-linux.sh` (with `--sha256`); the old name stays as a wrapper.
+
+## 171. Software factory O-04: catalog.db backup and restore (`sf/o-04`)
+
+`backup`, `restore` and `doctor` (the backup's age only) replace C0-C's stubs. They and
+`src/daemon/catalog-backup.ts`, the timer units in `image/units/` and `docs/catalog-backup.md` are
+new fork files. One file inherited from Emdash changed:
+
+- `apps/workspace-server/vitest.config.ts`: aliases `better-sqlite3` to the system-Node copy, as
+  `packages/core` does (`Ninebrains:` comment).
+
+## 172. Software factory O-05: release workflow, host image workflow and runbooks (`sf/o-05`)
+
+Workflow changes ship as `agents/plans/software-factory/patches/O-05-*.patch` for Lucas to apply.
+`apps/workspace-server/scripts/github-release.test.ts` (fork code) judges the workflows with the
+patches applied. `host-image.yml`, `docs/zephyr-host.md` and `docs/host-image.md` are fork code.
+
+| File | Change | Why |
+|---|---|---|
+| `apps/workspace-server/scripts/package.ts`, `apps/workspace-server/scripts/package-helpers.ts`, `apps/workspace-server/scripts/package.test.ts` | Optional `--mobile <dir>` copies a built phone app into the artifact as `mobile/` | The factory gateway serves it from the root-owned server version |
+| `apps/workspace-server/docs/packaging.md` | Documents `--mobile`, attestation and the frozen channel pointers | Follows the release workflow patch |
+
+## 173. Software factory O-06: pinned host upgrade, rollback and doctor (`sf/o-06`)
+
+One file inherited from Emdash changed:
+
+- `apps/workspace-server/src/index.ts`: control characters in the final error message are replaced
+  (`Ninebrains:` comment), because `upgrade` and `rollback` print it on root's terminal.
+
+`upgrade`, `rollback` and `doctor` replace C0-C's stubs; they,
+`src/daemon/{host-system,host-upgrade,host-databases,host-doctor,claude-probe}.ts`,
+`src/factory/probe.ts` and the edits to `src/factory/main.ts` and `image/` (all under
+`apps/workspace-server/`) are fork code.
+
+## 174. Software factory I-C: stage C merge and scenarios (`sf/i-c`)
+
+The scenarios (`apps/emdash-desktop/tooling/factory-harness/`) are fork code. Files inherited from
+Emdash that this change edits:
+
+| File | Change | Why |
+|---|---|---|
+| `apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts` | Starts the factory host before intake, and gives intake and Mission Control the host service instead of a client (`Ninebrains:` comments) | They follow the current client, so an address set, changed or removed while the app runs reaches them at once |
+| `apps/workspace-server/scripts/package.ts` | Keeps both `coreBuildFilter` (section 161) and `--mobile` (section 172) | Both lanes edited the same lines |
+| `apps/emdash-desktop/package.json` | `nx` `test` inputs add `apps/mobile` and `apps/workspace-server/src` | The factory harness imports both, so a change there must run the desktop tests and not hit the cache |
+
+The merge and its follow-up changed these fork files:
+
+| File | Change |
+|---|---|
+| `packages/core/src/runtimes/factory/api/{runtime,services}.ts`, `api/fakes/services.ts` | One composition of heartbeat, monitor, delivery and fleet |
+| `packages/core/src/runtimes/factory/node/fleet/index.ts` | A monitor status that throws no longer stops the heartbeat |
+| `packages/core/src/runtimes/factory/api/digest.ts`, `apps/mobile/src/fleet/digest.tsx`, `apps/emdash-desktop/src/core/features/mission-control/browser/mission-control-list.tsx` | The phone and the app fold the digest with one function |
+| `apps/emdash-desktop/src/core/features/landing/node/landing-git.ts` | A copy of verified objects is judged by git's exit codes, not by a pipe that closes early |
+| `apps/emdash-desktop/src/core/features/machines/node/factory-identity/host-service.ts`, `src/core/features/intake/node/intake-service.ts`, `src/main/bootstrap/boot/ninebrains/{create-intake,factory-readiness}.ts` | `follow`: intake's host Pause and proposals start and stop with the attached host |
+| `apps/mobile/src/{app,fleet/home}.tsx`, `app.css`, `lib/host.ts` | One home with M-02's and M-03's tabs; `needs-you/home.tsx` is gone |
+| `apps/emdash-desktop/src/core/features/machines/node/factory-identity/client.ts` | One client for V-02's service and E-03's bridge |
+| `apps/emdash-desktop/src/main/bootstrap/boot/ninebrains/create-factory-host.ts`, `mission-control-host.ts` | One host attachment, followed while the app runs; one resume path |
+
+## 175. The activation tests stop cutting real teardowns off at 500 ms (`sf/fix-teardown-race`)
+
+"concurrent activate and deactivate" failed on CI with `order-log` holding only `prepare`: its
+teardown ran past the suite's 500 ms default time-box, was killed, and deactivation succeeds anyway
+by design.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/runtimes/workspace-registry/node/api/activation.contract.test.ts` | The suite default is the production teardown time-box; only the hanging-teardown test sets 500 ms. The concurrent test also asserts no notices | §18 gave one test its own bound and left every other test on the 500 ms one; a future failure now shows the notice that says why |
+
+## 176. Three races behind tests that failed now and then (`sf/gap-tests`)
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/runtimes/workspace-registry/node/create-worktree.ts`, `delete-worktree.ts` | `git worktree prune` runs only when a listed worktree's directory is gone, and never during a `git worktree add` in that repository | Git makes a new worktree's admin directory before it locks it. The prune of one creation (or deletion) could delete the entry another creation was making, which then failed with `could not open '.git/worktrees/<name>/gitdir'` and left its branch behind |
+| `packages/core/src/runtimes/workspace-registry/node/git-schedule.ts`, `git-context.ts` | `WorktreePruneLocks`, one per git context | Adds still run together; only a prune that is needed waits for them |
+| `packages/core/src/services/config-model/node/config-model.ts` | `watchConfigFile` also compares the file's stat every 500 ms | On macOS `fs.watch` starts in the background and drops what happens before that, so an edit of the host settings could stay unseen until the next one |
+| `packages/core/src/runtimes/host-settings/node/runtime.ts` | Comment only | It said there is no poll |
+| `packages/core/src/runtimes/workspace-registry/node/create-worktree.test.ts`, `packages/core/src/services/config-model/node/config-model.test.ts` | Tests for both | |
+
+The fake agent in `shared-host.db.test.ts` (fork code) handles SIGWINCH before it reads its size.
+tmux starts an agent at 80x24, and Node lost a resize that came between the two.
+
+## 177. The worktree prune check follows git's own rule (`sf/gap-tests`)
+
+Section 176 pruned only when a worktree's directory was gone. Git calls an entry stale when the
+worktree's `.git` is gone, so a deleted worktree whose directory came back (a dev server writing its
+cache during the `rm -rf`) kept its branch, and every later creation on that branch failed.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/runtimes/workspace-registry/node/create-worktree.ts` | `pruneStaleWorktrees` checks `<worktree>/.git` of each linked worktree that is not locked | Clears such an entry again; a locked worktree on an unmounted drive, or an add in flight, causes no prune |
+| `packages/core/src/runtimes/workspace-registry/node/create-worktree.test.ts` | Tests for creation, deletion and a locked worktree | |
+
+## 178. A creation survives a prune started by someone's commit (`sf/gap-tests`)
+
+Since git 2.54, automatic maintenance runs `git worktree prune` after any commit when it sees an
+entry to prune. An entry that `git worktree add` has made and not yet locked looks like one. So an
+agent's commit could delete it: the creation failed with `could not open
+'.git/worktrees/<name>/locked'` and left its branch behind. Section 176 covers only the app's own
+prunes.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/runtimes/workspace-registry/node/git-schedule.ts`, `create-worktree.ts` | That error runs the add again, on the branch the first try made | The prune runs in another process, so no lock in the app can hold it back |
+| `packages/core/src/runtimes/workspace-registry/node/create-worktree.test.ts` | Tests for a new and an existing branch; the test's own git calls run no maintenance | The setup's commit pruned the unfinished entry the test had made (CI, git 2.56.1) |

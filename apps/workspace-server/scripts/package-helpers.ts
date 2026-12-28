@@ -1,4 +1,6 @@
 export const artifactRootName = 'emdash-workspace-server';
+// Ninebrains: the trailing `...` also selects core's workspace dependencies, built first.
+export const coreBuildFilter = '@emdash/core...';
 export const RIPGREP_VERSION = '15.2.0';
 
 const targetDefinitions = {
@@ -62,6 +64,8 @@ export type PackageCliOptions = {
   verify: boolean;
   /** Build Linux native modules and verify on this machine instead of in Docker. */
   native: boolean;
+  /** Ninebrains: the built phone app (`apps/mobile/dist`) to ship as `mobile/`. */
+  mobile?: string;
   help: boolean;
 };
 
@@ -95,6 +99,7 @@ export function parsePackageTarget(value: string): PackageTarget {
 export function parsePackageArgs(args: string[]): PackageCliOptions {
   const targets: PackageTarget[] = [];
   let version: string | undefined;
+  let mobile: string | undefined;
   let verify = false;
   let native = false;
   let help = false;
@@ -135,6 +140,12 @@ export function parsePackageArgs(args: string[]): PackageCliOptions {
       version = argument.slice('--version='.length);
       continue;
     }
+    if (argument === '--mobile') {
+      mobile = args[index + 1];
+      if (mobile === undefined) throw new Error('--mobile requires a value');
+      index += 1;
+      continue;
+    }
     throw new Error(`Unknown packaging option '${argument}'`);
   }
 
@@ -145,6 +156,7 @@ export function parsePackageArgs(args: string[]): PackageCliOptions {
     version,
     verify,
     native,
+    mobile,
     help,
   };
 }

@@ -28,6 +28,13 @@ async function reconcileSettingsRuntimeState(
   }
 }
 
+/** Ninebrains: main writes these itself. A renderer write would skip the presence check (R5-4). */
+const MAIN_OWNED: ReadonlySet<AppSettingsKey> = new Set(['ninebrains.factoryState']);
+
+function refuseMainOwned(key: AppSettingsKey): void {
+  if (MAIN_OWNED.has(key)) throw new Error(`The setting "${key}" cannot be changed from the app.`);
+}
+
 async function updateSetting<K extends AppSettingsKey>(
   service: AppSettingsService,
   key: K,
@@ -53,14 +60,17 @@ export function createAppSettingsWireController(
     getAll: () => service.getAll(),
     getWithMeta: ({ key }) => service.getWithMeta(key),
     update: async ({ key, value }) => {
+      refuseMainOwned(key);
       await updateSetting(service, key, value);
       await reconcileSettingsRuntimeState(service, runtime, key);
     },
     reset: async ({ key }) => {
+      refuseMainOwned(key);
       await service.reset(key);
       await reconcileSettingsRuntimeState(service, runtime, key);
     },
     resetField: async ({ key, field }) => {
+      refuseMainOwned(key);
       await resetSettingField(service, key, field);
       await reconcileSettingsRuntimeState(service, runtime, key);
     },

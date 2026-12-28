@@ -59,3 +59,24 @@ export type IssueError = IntegrationError;
 export type IssueListResult = Result<IssueData[], IssueError>;
 
 export type IssueGetResult = Result<IssueDetail, IssueError>;
+
+/** Ninebrains J-03: reads the software factory's trust rule needs (GitHub only). */
+export type IssueLabelOpts = { label: string; repositoryUrl?: string };
+
+/** `actor` is a user's login; null for a ghost, a bot or any other non-user actor. */
+export type IssueLabelEvent = { label: string; actor: string | null; at: number };
+export type IssueEdit = { actor: string | null; at: number };
+
+/** One issue's content with who labeled and edited it, read together. */
+export type IssueHistory = {
+  title: string;
+  body: string;
+  url: string;
+  labels: IssueLabelEvent[];
+  /** Title renames and body edits, deleted revisions included. */
+  edits: IssueEdit[];
+  /** False when the provider had more events than were read. */
+  complete: boolean;
+};
+
+export type IssueCollaboratorPermission = 'admin' | 'write' | 'read' | 'none' | 'forbidden';

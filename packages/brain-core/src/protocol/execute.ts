@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Brain } from '../brain/brain';
-import { InvalidInputError, isBrainError } from '../errors';
+import { ForbiddenError, InvalidInputError, isBrainError } from '../errors';
 import type { Attachment, Identity, ProjectId } from '../types';
 import {
   type BrainResponse,
@@ -226,6 +226,7 @@ function run(brain: Brain, grant: BrainGrant, request: ParsedBrainRequest): unkn
       if (jobId) return jobDetail(brain.claimJob(me, jobId, { start: true }));
       // Take the oldest ready job; if another lane wins a race for it, try the next.
       for (const job of brain.listJobs(me, { states: ['ready'] })) {
+        if (job.source) continue;
         try {
           return jobDetail(brain.claimJob(me, job.id, { start: true }));
         } catch (error) {
@@ -294,8 +295,14 @@ function run(brain: Brain, grant: BrainGrant, request: ParsedBrainRequest): unkn
     }
     case 'link_jobs':
       return brain.linkJobs(me, request.args.from, request.args.to);
-    case 'assign_job':
-      return jobSummary(brain.assignJob(me, request.args.jobId, request.args.laneId));
+    case 'assign_job': {
+      const { jobId, laneId } = request.args;
+      // No token may hand out a factory job: that would skip the Pause and budgets.
+      if (brain.getJob(me, jobId).source) {
+        throw new ForbiddenError('factory jobs are dispatched by the app, not assigned');
+      }
+      return jobSummary(brain.assignJob(me, jobId, laneId));
+    }
     case 'requeue_job':
       return jobSummary(brain.requeueJob(me, request.args.jobId));
     case 'list_lanes':

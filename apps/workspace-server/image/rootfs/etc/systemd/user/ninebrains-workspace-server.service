@@ -1,0 +1,19 @@
+# Installed with the host image. ExecStart keeps the format `service status` reads.
+[Unit]
+Description=Ninebrains workspace server
+ConditionUser=dev
+
+[Service]
+Type=simple
+ExecStart="/opt/ninebrains/versions/current/bin/emdash-workspace-server" serve --socket "/home/dev/.ninebrains/workspace-server/run/workspace.sock"
+Environment=PATH=/opt/ninebrains/versions/current/tools/bin:/opt/ninebrains/versions/current/tools/node/bin:/usr/local/bin:/usr/bin:/bin
+Environment=DISABLE_AUTOUPDATER=1
+KillMode=process
+OOMPolicy=continue
+Restart=always
+RestartSec=5
+SuccessExitStatus=143
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target

@@ -515,6 +515,9 @@ const hook = (name) => {
     execFileSync('/bin/sh', ['-c', command], { input: JSON.stringify({ session_id: 'fake' }) });
 };
 log('agents.log', String(process.pid));
+// tmux starts it at 80x24 and resizes it when the host attaches. Node reads the size before it
+// handles SIGWINCH, so without this a resize in between is lost for good.
+process.on('SIGWINCH', () => {});
 log('sizes.log', size());
 process.stdout.on('resize', () => log('sizes.log', size()));
 console.log('agent ready');
@@ -639,8 +642,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
       await until(() => expect(onM.role()).toBe('viewer'));
       expect(onM.controllerLabel()).toBe('w');
       expect(onM.grid()).toEqual([100, 30]);
+      await until(async () => expect((await lines('sizes.log')).at(-1)).toMatch(/^100x/));
       const before = await lines('sizes.log');
-      expect(before.at(-1)).toMatch(/^100x/);
 
       onM.type('mine\r');
       await until(() => {
