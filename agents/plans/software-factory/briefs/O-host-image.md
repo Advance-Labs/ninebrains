@@ -36,7 +36,8 @@ in `STATUS.md` Known limits. WSL keeps today's `setup-windows.ps1` behavior; the
   (`x-systemd.requires=` the state mount), so every path stays as written and a full root disk never
   stops the factory writing. The factory, triage and tailnet-status units carry
   `RequiresMountsFor=/var/lib/ninebrains-state` (R5-18): with the state VDI missing they do not start,
-  so no `factory.db` is ever created on the root filesystem, and the pinger reports `/fail`.
+  so no `factory.db` is ever created on the root filesystem. No ping leaves either (the factory
+  sends them), so the dead-man check reports the missing ping, not `/fail`.
 - **Users and custody** (decisions R1-1, R2-10, R3-16): `admin` (sudo, key-only SSH); `dev` (no
   sudo; runs the workspace server as a user unit **from the root-owned
   `/opt/ninebrains/versions/current`**, agent sessions with its own Claude and Codex logins, linger); `nbfactory`

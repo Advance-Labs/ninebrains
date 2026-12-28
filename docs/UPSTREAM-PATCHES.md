@@ -2429,3 +2429,12 @@ inherited from Emdash changes:
 | File | Change | Why |
 |---|---|---|
 | `agents/README.md` | Lists `architecture/factory-runtime.md`; the `software-factory/` entry links its status | The docs map must list every topic page |
+
+## 177. A factory host works from `host.env` alone (`sf/gap-host`)
+
+The image, `doctor`, the Devices screen and the factory docs are fork files. One file inherited from
+Emdash changes:
+
+| File | Change | Why |
+|---|---|---|
+| `apps/workspace-server/tsdown.config.ts` | Defines `ws`'s own switches `WS_NO_BUFFER_UTIL` and `WS_NO_UTF_8_VALIDATE` at build time | The gateway bundles `ws`, which asks for two native add-ons that no artifact ships. `package.ts` refused the bundle, so no server could be packaged or put in an image |

@@ -1,7 +1,7 @@
 # Status
 
-**Stage C integrated on `sf/i-c`; no stage is released.** F10 (A and C, the elicitation dialog) and F20's
-"Open PR" confirm (B) have not passed. F16–F18 (R-C) are Lucas's. Update this page as jobs merge.
+**Stage C integrated on `sf/i-c`; no stage is released.** F10 (A and C, the elicitation dialog)
+has not passed. F16–F18 (R-C) are Lucas's. Update this page as jobs merge.
 Review rounds 1–7 revisions applied (2026-12-24); see [`00-design.md` → Decisions](00-design.md#decisions).
 This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gate rows.
 
@@ -29,7 +29,7 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
 | F6, stage B: one job, archived on close | `9bd59222b` | Passed |
 | F7, stage B, with a base already red when the issue is filed and an issue withdrawn during a Pause or a restart | local merge of `sf/j-02`, `sf/j-03`, `sf/k-01`, `sf/k-03`, `sf/v-04` | Passed |
 | F8, stage B: landing verdicts over K-02's own push | `9bd59222b` | Passed |
-| F20, stage B desktop: **not passed** ("Open PR" has no confirm); what exists renders inert in Chromium | `f78095122` | Done-when not met; the gap is asserted as it behaves |
+| F20, stage B desktop: hostile text renders inert in Chromium, and "Open PR" opens the synced link only after a confirm that shows it (`f20.browser.test.tsx`, `f20-link.browser.test.tsx`) | `sf/gap-host` | Passed |
 | F22, stage B: the factory only reads, pushes factory branches and opens draft/ready PRs; the six attempts are refused or dismissed by a replay | `f78095122` | Passed against the replay; live is R-B |
 | F24, stage B: planted tokens, add-then-delete, held secret, moved tracking ref | `9bd59222b` | Passed |
 | F1, stage C host rows, in the container: `dev` reads no factory or triage file, no GitHub login on the host (with a planted one as control) | `9bda7e500` | Passed |
@@ -49,6 +49,7 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
 | F25: `/fail` and one host request after two checks of a full root (fake probe); in the container, with `/tmp` full the factory starts and `authorize-desktop` writes `factory.db` and the audit log; without the state disk neither unit starts and nothing is written on the root filesystem | `9bda7e500`, container included | Passed |
 | After merging the later heads of every `sf/*` lane, S0-a and PR #245, on Lucas's Mac at a load average of about 5 to 10: the whole harness twice (99 scenarios pass, 2 are the expected failures above) and its two F20 browser files; all tests of `packages/core` (2557), `apps/workspace-server` (275, 11 skipped) and `apps/mobile` (124); the desktop tests that depend on a changed file (`vitest --changed`: 285, 4 skipped, 7 todo); typecheck, lint and format of those four projects | `4af7eb185`, mobile `2ffd6cde1` | Passed |
 | F1, F12, F21, F21b, F23, F25 in the container again, with O-06's new upgrade order (the factory and triage must stay up before `dev`'s server starts) | `4af7eb185` | Passed, all 61 checks |
+| A host from `host.env` alone: gateway, push, GitHub App id and the first desktop. `boot-test.sh` in an emulated VM (first boot, reboot, no state disk), and the container again, all 71 checks | `sf/gap-host` | Passed |
 | R-03: eight guide pages in `docs/guide/` and `agents/architecture/factory-runtime.md`, read against the source; links, anchors, paths and command names checked | `sf/r-03` | Written. No row of the runbook was tried on a host |
 
 ## Not checked
@@ -63,12 +64,13 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
   6 of 6 runs passed, at a load average of about 6 to 13.
 - F25: Pause pressed while the root disk is full. A state disk that is gone is not reported by `/fail`: the
   factory that would send it does not run, so the check goes red by the missing ping, which only F17
-  shows. The scenario text in `02-execution.md` says `/fail`.
+  shows.
 - F11: that tapping a push opens its item on a real phone, and what iOS shows on the lock screen.
 - F21b: open and sent drafts through a real `upgrade` in the container. There the database is empty; the
   harness restores an old copy with the same functions.
 - The container has the shipped units, users and this checkout's server, but no Tailscale, no firewall,
-  no cloud-init and arm64 only. The VM itself is O-01's `boot-test.sh`, not run again here.
+  no cloud-init and arm64 only. The VM itself is `boot-test.sh` (Checked), which has no tailnet: `tailscale
+  serve` in front of the gateway is not tried.
 - F23 with the real Claude CLI and a real injected prompt. The CLI in the scenario is a script that
   tries to open the files. `upgrade --tools` probes the real one on the host (R-C).
 - F12's `tcpdump` was tried as the packet socket it opens. F25 filled `/tmp`, not the container's root,
@@ -93,8 +95,7 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
 - Whether the builder PAT can read a collaborator's live permission. The docs say yes (S0-a, A13); not
   tried with a real PAT.
 - That the builder PAT can bypass push protection through the REST API, as the docs say (S0-a, A14:
-  delegated bypass is not available on the Free plan). Not tried live; U-1 step 9 and C21 need the
-  change that A14 lists.
+  delegated bypass is not available on the Free plan). Not tried live. U-1 step 9 and C21 say so now.
 - Share of attended prompts from ACP vs Claude TUI (S0-b, R5-9).
 - Whether `tailscale serve` proxies to a Unix socket, and whether the node's ephemeral flag is
   readable from the host (S0-b, A10, A12).
@@ -171,20 +172,16 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
   fine-grained PAT. A lane can still read the keychain directly where nothing sandboxes it (U-1).
 - Sandboxed lanes read one SSH key, `~/.ssh/ninebrains_dev` (or `NINEBRAINS_DEV_SSH_KEY`). Without
   that file, git over SSH fails in attended lanes (Lucas, U-1 step 10).
-- F20: "Open PR" (`mission-control/browser/row-chips.tsx`) opens the synced https URL with no
-  confirm (R4-2). Follow-up job for V.
 - F11: a permission request lives for 10 minutes, as long as the push window. One that opens in the
   same instant as an earlier push expires before the next push is due, so it never pushes. Follow-up
   for P.
 - An answered request stays "answered" for good if the desktop never returns; it does not expire.
 - The phone app's own policy blocks the style tag of `sonner`, which `@emdash/ui` bundles and the app
   does not use. Nothing is missing on screen. Follow-up for M.
-- `doctor` looks for backups in `/mnt/nb-backups` only, whatever `EMDASH_WS_BACKUP_TARGET` says, and
-  `docs/host-image.md` still says that O-06 is not merged. Follow-up for O.
 - **The phone's permission answers cannot occur in the app.** Only ACP sessions raise a `permission`
   escalation, and ACP is refused while `FACTORY_ENABLED` is on. F9 passes because the harness starts
   the ACP session itself. Found by R-03; needs a decision before R-C.
-- **The image leaves the gateway, push and the GitHub source off.** `image/provision.sh` writes no
-  `EMDASH_WS_GATEWAY_LISTEN`, `EMDASH_WS_VAPID_SUBJECT` or `EMDASH_WS_SENTINEL_APP_ID`, and `host.env`
-  has no field for them. Nothing reads the `desktop-factory.pub` it writes, so `DESKTOP_FACTORY_KEY`
-  authorizes no desktop. The guide's "Host" page has the steps by hand. Found by R-03; follow-up for O.
+- After the first boot an admin still publishes the gateway (`tailscale serve`) and enters the secrets.
+  Nothing on the host runs `tailscale serve` by itself, by design (N-03).
+- Only the image installs a factory. `host-setup/` (Linux, WSL) installs `dev`'s server alone, and the
+  macOS service (O-03) is not built, so neither has a gateway to configure.

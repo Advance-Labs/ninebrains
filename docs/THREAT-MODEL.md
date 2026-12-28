@@ -815,14 +815,14 @@ job or checklist step still has to, and `Accepted` that no more is planned.
 | C11 | Same-user code can run inside desktop main (inspector, `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS`, remote debugging) and write the settings DB | Fuses, refusal of debugging switches, presence checks in main, live maintainer permission | Open (H-10; J-03, F1) |
 | C12 | MCP connectors and the app's GitHub account act as Lucas | Every path that acts as Lucas is disconnected or limited to the work PAT; `--strict-mcp-config` | Open (U-1; H-05, F1) |
 | C13 | A PAT with `Contents: write` reaches the tags and release assets the host installs | Tag and release rulesets, immutable releases, attestation checks | Open (U-1; O-01, O-06; F1, F22) |
-| C14 | A worker or lane commits a secret to the public repo, in history, a message or an author email | One main-authored squash commit, scanned; push protection | Open (K-02, U-1; F24) |
+| C14 | A worker or lane commits a secret to the public repo, in history, a message or an author email | One main-authored squash commit, scanned; push protection against mistakes only, because the builder PAT can bypass it | Open (K-02, U-1; F24) |
 | C15 | A monitor send token is a user token | Identity check before use | Open (P-01, F14) |
 | C16 | The admin SSH key for the machine that holds the host's disks is usable without a prompt | FIDO or passphrase key outside the agent; sandboxed lanes see only the `dev` key | Open (U-1; H-05, F1) |
 | C17 | Untrusted GitHub, Slack and Linear text reaches a renderer that can merge, resolve permissions and start jobs | Plain text or compact markdown without raw HTML or images, inert links | Open (V-01, V-05; F20) |
 | C18 | The agent host could reach the Mac, the phone and other tailnet nodes | No outbound tailnet access from the host | Open (U-4; R-C) |
 | C19 | Anyone who can write the backup share can plant a backup set | Removed: trust state is never backed up or restored | Open (O-01 builds no `factory.db` backup) |
 | C20 | "No push before U-1" was a line any session could write, and a pre-push check binds only cooperative agents | U-1 plus the ruleset gate every flag flip and unattended worker | Accepted for supervised build sessions (R6-sec-B1); Open (U-1) |
-| C21 | `nb-bot`'s web login on the agent user would let a lane mint a stronger token or bypass push protection | The login lives only on another macOS user or device | Open (U-1; H-05, F1) |
+| C21 | `nb-bot`'s web login on the agent user would let a lane mint a stronger token | The login lives only on another macOS user or device. It does not stop a push protection bypass, which the builder PAT can do by itself (docs only; C14) | Open (U-1; H-05, F1) |
 
 ## 10. Phone gateway, pairing and push
 

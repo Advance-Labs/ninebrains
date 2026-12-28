@@ -75,9 +75,9 @@ as `nb-bot` any build PR opened under your own login: you cannot approve your ow
        releases**. (7 min)
 9. [ ] Settings → Actions → General: **Workflow permissions: read-only**; turn **off** "Allow GitHub
        Actions to create and approve pull requests". Settings → Code security: turn on **secret
-       scanning** and **push protection**, with **delegated bypass** (bypass requests go to you) if
-       S0-a found it available on the Free plan (A14); otherwise a bypass needs `nb-bot`'s web
-       session, which lives only on the separate user. (7 min)
+       scanning** and **push protection**. Watch the bypass alerts they email you: anyone who can push,
+       the builder PAT included, can bypass a block through the REST API, and delegated bypass needs
+       paid Secret Protection (A14). So this catches mistakes; it does not stop a lane. (7 min)
        9b. [ ] **Release Environment** (moved here from U-2, R5-2; **do it before step 7**, right after
        step 6, so the workflow edit can go straight to `main`): create Environment **`release`** with
        deployment branches `main` and tags only and you as required reviewer. Move Apple, Azure,

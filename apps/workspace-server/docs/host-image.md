@@ -9,7 +9,9 @@ and paste a file instead, see `docs/guide/cloud-host.md`; the seed here grew fro
 1. Copy `image/host.env.example` to a file outside the repository and fill it in. It is read as
    data, never run. It may hold no private key and no token except the one-off Tailscale auth key
    (single-use, pre-approved, `tag:nb-host`, **not** ephemeral), and must say
-   `TS_AUTHKEY_EPHEMERAL=false`.
+   `TS_AUTHKEY_EPHEMERAL=false`. `build.sh` refuses unknown keys and bad values, and prints a note for
+   each optional field that is empty: `DESKTOP_FACTORY_KEY`, `VAPID_SUBJECT` (notifications) and
+   `SENTINEL_APP_ID` (the monitor's GitHub source).
 2. Verify the released server on your own computer, and copy the printed hash to `SERVER_SHA256`. The
    host trusts only that hash, never a checksum file from the release.
    `--source-ref` is what refuses a build from any branch but `main`:
@@ -61,6 +63,20 @@ on the state disk. Without that disk the factory, triage and tailnet-status unit
 The factory appends its audit lines to `/var/log/ninebrains-audit/audit.log`, named by
 `EMDASH_WS_AUDIT_LOG_PATH` in `/etc/ninebrains/factory.env`. Root owns the file and it is
 `chattr +a`; the factory never creates it and does not start without it.
+
+`GATEWAY_LISTEN` may be only `127.0.0.1:844` (default) or `/run/ninebrains-factory/gateway.sock`. `dev`
+can take neither, and neither is on the network. Nothing publishes the gateway until an admin runs
+`tailscale serve`; `doctor` says when the mapping is missing.
+
+The first boot runs `authorize-first-desktop.sh` with the key from `host.env`, before the factory
+starts. It writes the key to `/etc/ninebrains/desktop-factory.pub` and calls `authorize-desktop`, so
+the audit log has it. From then on it refuses any other key, so a changed or replayed seed adds no
+desktop. No program reads that file to decide who may connect. If the step fails, the boot goes on and
+`/var/log/cloud-init-output.log` has a warning.
+
+This is the image only. `host-setup/setup-linux.sh`, `setup-wsl.sh` and `setup-windows.ps1` install
+`dev`'s workspace server and no factory, so they have no `host.env`. There is no macOS VM route; an
+x86-64 VM elsewhere can use this image with `HYPERVISOR=none`.
 
 ## Upgrade, roll back, check
 
@@ -144,7 +160,11 @@ released version. The workflow has not run yet.
 
 ### Last full run
 
-2026-12-24, at `0cdc9174f`, in the image above on an arm64 Mac (emulated, 12 minutes): the schema
+2026-12-28, on `sf/gap-host` (server `0.1.6-gap.1`, built from the same tree), emulated on an arm64 Mac
+in 18 minutes: every check passed, including the gateway on `127.0.0.1:844` only, the push key, the
+GitHub App id, and the desktop key from `host.env`, before and after a reboot.
+
+The run before, with the sizes and hashes of its files: 2026-12-24, at `0cdc9174f`, in the image above on an arm64 Mac (emulated, 12 minutes): the schema
 check, first boot, reboot and the boot without the state disk all passed. The server artifact
 `0.1.6-o01.3`, SHA-256 `99dd7890751b1210732f281cea3a42a1414bf6fe5160287277f9f940d5afcb05`, was built
 from this branch merged with `sf/e-01` (`c85ae0f1a`), so the factory was the one that opens
@@ -196,9 +216,8 @@ run on Linux. The installer has not been run on a Windows host.
 After the first boot the image is for recovery only. Day-to-day changes come from unattended security
 updates and from `upgrade`.
 
-Every row starts with `doctor`, run as `admin`. Until job O-06 merges, `doctor` does not make the host
-checks named here, and `upgrade` and `rollback` fail with "not implemented yet". Use `systemctl status`
-and `tailscale status` until then.
+Every row starts with `doctor`, run as `admin`. It looks for backups in `/mnt/nb-backups`. For another
+folder, put `EMDASH_WS_BACKUP_TARGET=<folder>` right after `sudo`.
 
 ```sh
 sudo /opt/ninebrains/versions/current/bin/emdash-workspace-server doctor
@@ -350,7 +369,8 @@ to send, and every monitor source starts from now.
       it the same way with owner and group `nbtriage`, as
       `/var/lib/ninebrains-triage/secrets/claude-triage-token`. Then
       `sudo systemctl restart ninebrains-factory ninebrains-triage`.
-   3. **Desktop.** Run `authorize-desktop <public key>` with sudo, unless `host.env` had the right key.
+   3. **Gateway.** `sudo tailscale serve --bg --https=443 http://127.0.0.1:844`. **Desktop:** the first
+      boot authorized the key in `host.env`. For another one, run the command its Devices page shows.
    4. **Phones.** Pair each one again.
    5. **Push.** The host makes a new VAPID key, and phones subscribe again when they pair.
    6. **Sending.** Turn on `sendAllowed` again for each monitor source that may send.

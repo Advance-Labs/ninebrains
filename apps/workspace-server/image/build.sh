@@ -47,7 +47,7 @@ NB_HOSTNAME='' ADMIN_SSH_KEY='' DEV_SSH_KEY='' DESKTOP_FACTORY_KEY='' TS_AUTHKEY
 # shellcheck disable=SC2034
 TS_AUTHKEY_EPHEMERAL='' SERVER_VERSION='' SERVER_SHA256='' GATEWAY_HOST='' VM_RAM_MB=''
 # shellcheck disable=SC2034
-HYPERVISOR=''
+HYPERVISOR='' GATEWAY_LISTEN='' VAPID_SUBJECT='' SENTINEL_APP_ID=''
 ssh_key='^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/=]+( [A-Za-z0-9@._ -]+)?$'
 
 while IFS= read -r line || [ -n "$line" ]; do
@@ -57,7 +57,8 @@ while IFS= read -r line || [ -n "$line" ]; do
   value=${line#*=}
   case "$key" in
     NB_HOSTNAME | ADMIN_SSH_KEY | DEV_SSH_KEY | DESKTOP_FACTORY_KEY | TS_AUTHKEY | \
-      TS_AUTHKEY_EPHEMERAL | SERVER_VERSION | SERVER_SHA256 | GATEWAY_HOST | VM_RAM_MB | HYPERVISOR) ;;
+      TS_AUTHKEY_EPHEMERAL | SERVER_VERSION | SERVER_SHA256 | GATEWAY_HOST | VM_RAM_MB | HYPERVISOR | \
+      GATEWAY_LISTEN | VAPID_SUBJECT | SENTINEL_APP_ID) ;;
     *) fail "host.env: unknown key '$key'" ;;
   esac
   secret='PRIVATE KEY|ghp_|gho_|ghs_|github_pat_|sk-ant-|sk-proj-|xox[abprs]-'
@@ -76,14 +77,27 @@ check() {
 check NB_HOSTNAME '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
 check ADMIN_SSH_KEY "$ssh_key"
 check DEV_SSH_KEY "$ssh_key"
-check DESKTOP_FACTORY_KEY '^[A-Za-z0-9_-]{43}$'
+# 32 bytes in base64url: the last character carries only 4 bits, as `authorize-desktop` insists.
+[ -z "$DESKTOP_FACTORY_KEY" ] || check DESKTOP_FACTORY_KEY '^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$'
 [ -z "$TS_AUTHKEY" ] || check TS_AUTHKEY '^tskey-auth-[A-Za-z0-9-]+$'
 check SERVER_VERSION '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$'
 check SERVER_SHA256 '^[0-9a-f]{64}$'
-check GATEWAY_HOST '^[A-Za-z0-9.-]+$'
+# The gateway compares the Host header with this exactly; browsers send it in lower case.
+check GATEWAY_HOST '^[a-z0-9-]+\.[a-z0-9-]+\.ts\.net$'
+# Only what `tailscale serve` can publish and `dev` cannot take: a port below 1024 on loopback, or a
+# socket in the factory's own directory. Never an address on the network.
+: "${GATEWAY_LISTEN:=127.0.0.1:844}"
+check GATEWAY_LISTEN '^(127\.0\.0\.1:844|/run/ninebrains-factory/gateway\.sock)$'
+[ -z "$VAPID_SUBJECT" ] ||
+  check VAPID_SUBJECT '^mailto:[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$'
+[ -z "$SENTINEL_APP_ID" ] || check SENTINEL_APP_ID '^[1-9][0-9]{0,15}$'
 check VM_RAM_MB '^[0-9]{4,6}$'
 [ "$VM_RAM_MB" -ge 4096 ] || fail "host.env: VM_RAM_MB must be at least 4096"
 check HYPERVISOR '^(virtualbox|none)$'
+[ -n "$DESKTOP_FACTORY_KEY" ] ||
+  echo 'note: DESKTOP_FACTORY_KEY is empty: run authorize-desktop on the host before a desktop can use it'
+[ -n "$VAPID_SUBJECT" ] || echo 'note: VAPID_SUBJECT is empty: the host sends no notifications'
+[ -n "$SENTINEL_APP_ID" ] || echo 'note: SENTINEL_APP_ID is empty: the monitor cannot read GitHub'
 
 # ---- seed: holds the Tailscale key, so everything written from here on is private to the builder
 umask 077
@@ -100,7 +114,8 @@ done
 printf '%s\n' "$data" >"$seed/user-data"
 printf 'instance-id: %s-%s\nlocal-hostname: %s\n' "$NB_HOSTNAME" "$SERVER_VERSION" "$NB_HOSTNAME" \
   >"$seed/meta-data"
-for name in NB_HOSTNAME SERVER_VERSION SERVER_SHA256 GATEWAY_HOST VM_RAM_MB HYPERVISOR DESKTOP_FACTORY_KEY; do
+for name in NB_HOSTNAME SERVER_VERSION SERVER_SHA256 GATEWAY_HOST GATEWAY_LISTEN VAPID_SUBJECT \
+  SENTINEL_APP_ID VM_RAM_MB HYPERVISOR DESKTOP_FACTORY_KEY; do
   printf "%s='%s'\n" "$name" "${!name}"
 done >"$seed/host.conf"
 if [ "$render_only" = 1 ]; then exit 0; fi

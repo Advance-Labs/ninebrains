@@ -44,6 +44,8 @@ TS_AUTHKEY_EPHEMERAL=false
 SERVER_VERSION=$version
 SERVER_SHA256=$sha
 GATEWAY_HOST=nb-host.example.ts.net
+VAPID_SUBJECT=mailto:boot-test@example.test
+SENTINEL_APP_ID=1234567
 VM_RAM_MB=4096
 HYPERVISOR=none
 ENV

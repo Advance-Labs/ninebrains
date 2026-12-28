@@ -57,6 +57,32 @@ check 'dev cannot bind port 844' not as_dev "$opt/current/node" -e \
 check 'dev cannot connect to the factory socket' not as_dev "$opt/current/node" -e \
   "require('net').connect('/run/ninebrains-factory/status.sock').on('error',()=>process.exit(1)).on('connect',()=>process.exit(0))"
 check 'the factory socket is there' test -S /run/ninebrains-factory/status.sock
+# What host.env asked for, in the running factory and without a manual step.
+in_env() { tr '\0' '\n' <"/proc/$factory_pid/environ" | grep -qxE "$1"; }
+check 'the factory has its push contact' in_env 'EMDASH_WS_VAPID_SUBJECT=mailto:.+@.+'
+check 'push has its key' test -s /var/lib/ninebrains-factory/secrets/vapid-private.jwk
+check 'the factory has its GitHub App' in_env 'EMDASH_WS_SENTINEL_APP_ID=[0-9]+'
+listening() { ss -Hltnp | awk -v "pid=pid=$factory_pid," 'index($0, pid) { print $4 }'; }
+check 'the factory listens on 127.0.0.1:844 and nowhere else' is listening 127.0.0.1:844
+gateway() { curl -s -o /dev/null -w '%{http_code}' -H "Host: $1" http://127.0.0.1:844/; }
+gateway_host=$(sed -n 's/^EMDASH_WS_GATEWAY_HOST=//p' /etc/ninebrains/factory.env)
+check 'the gateway answers for its own name' sh -c "echo $(gateway "$gateway_host") | grep -Eqx '200|404'"
+check 'the gateway refuses another name' test "$(gateway evil.example)" = 403
+desktops() {
+  "$opt/current/node" --no-warnings -e 'const db = new (require("node:sqlite").DatabaseSync)(
+    "/var/lib/ninebrains-factory/state/factory.db", { readOnly: true });
+  for (const { data } of db.prepare("SELECT data FROM devices").all()) {
+    const { device } = JSON.parse(data);
+    if (device.revokedAt === null) console.log(device.role, device.id);
+  }'
+}
+desktop_key=$(cat /etc/ninebrains/desktop-factory.pub)
+first_desktop=/usr/local/lib/ninebrains/authorize-first-desktop.sh
+check 'the desktop from host.env is authorized' test "$(desktops)" = "desktop $desktop_key"
+check 'that is in the audit log' grep -rqF -e "$desktop_key" /var/log/ninebrains-audit
+check 'authorizing it again is fine' "$first_desktop" "$desktop_key"
+check 'a replayed seed with another key is refused' not "$first_desktop" "$(printf 'g%.0s' $(seq 43))"
+check 'and only the first desktop is in' test "$(desktops)" = "desktop $desktop_key"
 check 'state filesystem is nb-state' is 'findmnt -no LABEL /var/lib/ninebrains-state' nb-state
 for dir in /var/lib/ninebrains-factory /var/lib/ninebrains-triage /var/log/ninebrains-audit; do
   check "$dir is on the state filesystem" is "findmnt -no LABEL $dir" nb-state

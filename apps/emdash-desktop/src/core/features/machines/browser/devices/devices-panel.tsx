@@ -33,9 +33,10 @@ import { PairPhone } from './pair-phone';
 const REFRESH_MS = 5_000;
 /** Workspace server releases up to this one were made before the factory. */
 export const LAST_VERSION_WITHOUT_FACTORY = '0.1.5';
-/** What the gateway itself prints when it starts with its default socket (N-03). */
-export const SERVE_COMMAND =
-  'tailscale serve --bg --https=443 unix:/run/ninebrains-factory/gateway.sock';
+/** Publishes the gateway where the image starts it (`GATEWAY_LISTEN` in `host.env`). */
+export const SERVE_COMMAND = 'sudo tailscale serve --bg --https=443 http://127.0.0.1:844';
+/** In full: sudo resets PATH to its `secure_path`, which does not have it. */
+const HOST_SERVER = '/opt/ninebrains/versions/current/bin/emdash-workspace-server';
 
 type Act = (
   title: string,
@@ -283,7 +284,7 @@ function GatewayStatus({
     connection === 'unreachable'
       ? SERVE_COMMAND
       : connection === 'refused'
-        ? `sudo emdash-workspace-server authorize-desktop ${desktopKey}`
+        ? `sudo ${HOST_SERVER} authorize-desktop ${desktopKey}`
         : null;
   return (
     <div className="flex flex-col gap-3">
@@ -301,8 +302,18 @@ function GatewayStatus({
       {command ? <CopyLine label="Command to run on the host" text={command} /> : null}
       {connection === 'unreachable' ? (
         <p className="text-sm text-foreground-muted">
-          If the host listens on a port, end the line with http://127.0.0.1:844 instead.
+          If the host listens on a socket, end the line with
+          unix:/run/ninebrains-factory/gateway.sock instead.
         </p>
+      ) : null}
+      {connection === 'unreachable' && desktopKey ? (
+        <>
+          <p className="text-sm text-foreground-muted">
+            Building the host now? Put this desktop&apos;s key in its host.env as
+            DESKTOP_FACTORY_KEY.
+          </p>
+          <CopyLine label="Key of this desktop" text={desktopKey} />
+        </>
       ) : null}
       {connection === 'version_mismatch' ? (
         <Button

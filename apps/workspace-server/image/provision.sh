@@ -90,13 +90,15 @@ install -d -m 0755 /etc/ninebrains
   # The chattr +a file above. The factory appends to it and never creates it.
   echo "EMDASH_WS_AUDIT_LOG_PATH=/var/log/ninebrains-audit/audit.log"
   echo "EMDASH_WS_TRIAGE_SOCKET_PATH=/run/ninebrains-triage/triage.sock"
+  echo "EMDASH_WS_GATEWAY_LISTEN=$GATEWAY_LISTEN"
   echo "EMDASH_WS_GATEWAY_HOST=$GATEWAY_HOST"
   echo "EMDASH_WS_RP_ID=$GATEWAY_HOST"
   echo "EMDASH_WS_PINNED_SERVER_VERSION=$SERVER_VERSION"
   echo "EMDASH_WS_PINNED_SERVER_SHA256=$SERVER_SHA256"
+  if [ -n "$VAPID_SUBJECT" ]; then echo "EMDASH_WS_VAPID_SUBJECT=$VAPID_SUBJECT"; fi
+  if [ -n "$SENTINEL_APP_ID" ]; then echo "EMDASH_WS_SENTINEL_APP_ID=$SENTINEL_APP_ID"; fi
   if [ -d "$version_dir/mobile" ]; then echo "EMDASH_WS_MOBILE_DIST_DIR=$opt/current/mobile"; fi
 } >/etc/ninebrains/factory.env
-printf '%s\n' "$DESKTOP_FACTORY_KEY" >/etc/ninebrains/desktop-factory.pub
 
 step "dev"
 dev_uid=$(id -u dev)
@@ -150,6 +152,9 @@ ufw allow in on tailscale0
 ufw --force enable
 systemctl --global enable ninebrains-workspace-server.service \
   ninebrains-reap-worktrees.timer ninebrains-backup.timer
+# Before the factory starts, so nothing else has factory.db open. A failure leaves a host that runs.
+/usr/local/lib/ninebrains/authorize-first-desktop.sh "$DESKTOP_FACTORY_KEY" ||
+  echo 'warning: the desktop was not authorized; run authorize-desktop as admin'
 # --no-block: these are WantedBy=multi-user.target, which is itself waiting for cloud-init.
 systemctl enable ninebrains-factory.service ninebrains-triage.service \
   ninebrains-tailnet-status.timer ninebrains-audit-rotate.timer
