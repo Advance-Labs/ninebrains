@@ -26,6 +26,7 @@ import type { ProjectAttachmentManager } from '@core/features/projects/api/node/
 import type { SharedCatalogResolver } from '@core/features/projects/api/node/shared-catalog';
 import type { TaskSessionLaunchContextResolver } from '@core/features/tasks/api/node/task-session-launch-context';
 import type { TaskSessionManager } from '@core/features/tasks/api/node/task-session-manager';
+import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import type { TelemetryService } from '@core/primitives/telemetry/api/telemetry';
 import type { AppDb } from '@core/services/app-db/node/db';
 import { tasks } from '@core/services/app-db/node/schema';
@@ -180,6 +181,9 @@ export function createConversationsWireController(
     events: conversationWireEvents,
     acp: {
       attach: async ({ conversationId }, meta) => {
+        // Ninebrains: H-05. No credential, token or MCP limit reaches an ACP session, so with
+        // the factory on none starts here. The other starter, the automations runtime, is off too.
+        if (FACTORY_ENABLED) throw new Error('Chat UI is off while the factory is enabled');
         const runtimeTarget = await target(conversationId);
         const input = runtimeTarget.acpInput;
         if (!input) throw missingAcpInputError(runtimeTarget);

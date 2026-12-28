@@ -1,4 +1,5 @@
 import type { Configuration } from 'electron-builder';
+import { RELEASE_FUSES } from './scripts/release/lib/fuses.ts';
 import { resolveMacSigning, resolveWinSigning } from './scripts/release/lib/signing.ts';
 import {
   APP_ID,
@@ -80,12 +81,8 @@ const config: Configuration = {
     runAfterFinish: true,
   },
   npmRebuild: false,
-  // Encrypt Chromium's on-disk cookie store (in-app browser logins) with OS-level
-  // keys, like Chrome does. One-way: never disable once shipped or existing
-  // cookie stores become unreadable.
-  electronFuses: {
-    enableCookieEncryption: true,
-  },
+  // Ninebrains: software factory H-10 (C11).
+  electronFuses: RELEASE_FUSES,
 };
 
 export default config;

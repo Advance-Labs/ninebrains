@@ -134,6 +134,11 @@ export class TuiAgentStatusBridge {
     if (this.attachments.get(key) !== attachment) await scope.dispose();
   }
 
+  /** Ninebrains: latest sessions of the local host, for the local signals (E-05). */
+  localSessions(): TuiSessionState[] {
+    return [...(this.attachments.get(formatHostRef(LOCAL_HOST_REF))?.sessions.values() ?? [])];
+  }
+
   detachHost(host: HostRef): void {
     const key = formatHostRef(host);
     const attachment = this.attachments.get(key);
