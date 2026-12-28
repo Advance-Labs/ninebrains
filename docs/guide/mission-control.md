@@ -15,7 +15,7 @@ Mission Control answers one question: does anything need me? Open it from the si
 
 | Group | What is in it |
 |---|---|
-| **Needs you** | A permission prompt or question, an agent that failed, a blocked or failed job, a session that has been quiet for 30 minutes. Oldest first |
+| **Needs you** | A permission prompt, a question or a form (Claude Code's elicitation dialog), an agent that failed, a blocked or failed job, a session that has been quiet for 30 minutes. Oldest first |
 | **Ready for review** | Factory pull requests with green CI, then sessions where it is **your turn**: the agent finished and you have not looked yet |
 | **Working** | Everything that runs |
 | **Done / idle** | Collapsed |
@@ -45,8 +45,6 @@ attention, and lists them.
 
 ## Limits
 
-- An agent that asks through a form (Claude Code's elicitation dialog) shows up as "your turn" in
-  Ready for review, and nothing notifies you.
 - Pause, the host's requests and drafts appear only when the [factory](software-factory.md) is on.
 
 Next: [your merge flow](merge-flow.md), [the phone](phone.md).

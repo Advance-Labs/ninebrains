@@ -50,17 +50,24 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
 | F21b: automatic rollback after a migration, its report of the lost window, catalog backup and restore (container); in the harness, a restored old `factory.db` whose open drafts are expired by the real factory start and never sent again, and an empty `factory.db` after a draft was sent | `9bda7e500`, container included | Passed |
 | F23, with a scripted CLI: no tool, connector or secret reaches it, and uid `nbtriage` is refused by the files | `6173d81f0` | Passed |
 | F25: `/fail` and one host request after two checks of a full root (fake probe); in the container, with `/tmp` full the factory starts and `authorize-desktop` writes `factory.db` and the audit log; without the state disk neither unit starts and nothing is written on the root filesystem | `9bda7e500`, container included | Passed |
-| After merging the later heads of every `sf/*` lane, S0-a and PR #245, on Lucas's Mac at a load average of about 5 to 10: the whole harness twice (99 scenarios pass, 2 are the expected failures above) and its two F20 browser files; all tests of `packages/core` (2557), `apps/workspace-server` (275, 11 skipped) and `apps/mobile` (124); the desktop tests that depend on a changed file (`vitest --changed`: 285, 4 skipped, 7 todo); typecheck, lint and format of those four projects | `4af7eb185`, mobile `2ffd6cde1` | Passed |
+| After merging the later heads of every `sf/*` lane, S0-a and PR #245, on Lucas's Mac at a load average of about 5 to 10: the whole harness twice (99 scenarios pass, 2 were expected failures of F10's dialog, fixed since in `de4e885e7`) and its two F20 browser files; all tests of `packages/core` (2557), `apps/workspace-server` (275, 11 skipped) and `apps/mobile` (124); the desktop tests that depend on a changed file (`vitest --changed`: 285, 4 skipped, 7 todo); typecheck, lint and format of those four projects | `4af7eb185`, mobile `2ffd6cde1` | Passed |
 | F1, F12, F21, F21b, F23, F25 in the container again, with O-06's new upgrade order (the factory and triage must stay up before `dev`'s server starts) | `4af7eb185` | Passed, all 61 checks |
 | A host from `host.env` alone: gateway, push, GitHub App id and the first desktop. `boot-test.sh` in an emulated VM (first boot, reboot, no state disk), and the container again, all 71 checks | `sf/gap-host` | Passed |
+| #267 (F9, F10): the rows of `de4e885e7` above, plus all tests of `packages/core`, `packages/plugins` and `apps/workspace-server`, and the whole harness (105). One desktop test (`transports.test.ts`) failed once in a full run and passed alone and in the next full run; not explained | `184e96e8d` | Passed; CI green |
+| #268 (host from `host.env`, F20's confirm): the two `sf/gap-host` rows above, plus all tests of `apps/workspace-server` (297, 11 skipped) | `23bbc3eeb` | Passed; CI green |
+| #269: `git worktree prune` no longer breaks a worktree that is being made, a host settings edit that `fs.watch` misses is seen, and X5 of the shared-host suite no longer loses a resize. All tests of `packages/core`; the shared-host suite in a Linux container (17, 3 skipped), maybe before its last two commits; CI ran the suite on the last one. On the Mac 3 of its tests fail (see Not checked) | `44288b897` | Passed; CI green |
+| #267, #268 and #269 together, on Lucas's Mac under the gate: all tests of `packages/core` (2574, 1 skipped), `packages/plugins` (392), `apps/workspace-server` (297, 11 skipped) and `apps/mobile` (124); the whole harness (105) and its two F20 browser files; the desktop `node` (4290, 1 skipped, 7 todo), `node-spawn` (282) and `main-db` (571, without the shared-host suite) tests; the browser tests that depend on a changed file (245, 24 skipped); the container (71 checks); typecheck, lint and format. The first `packages/core` run had 1 failure: a test that expected the first of two racing answers to win. The store takes either, so the test changed | `sf/final` | Passed |
 | R-03: eight guide pages in `docs/guide/` and `agents/architecture/factory-runtime.md`, read against the source; links, anchors, paths and command names checked | `sf/r-03` | Written. No row of the runbook was tried on a host |
 
 ## Not checked
 
-- Stage C ran on Lucas's Mac only, under the gate. Everything but `phone-app.test.ts` and the container
-  also passes with `CI=1` there; no CI run has happened. CI runs neither of those two: the browser one
-  is skipped, and the container is a script (`tooling/factory-harness/container/run.sh`, about 3
-  minutes, needs Docker).
+- The harness and the container ran on Lucas's Mac only, under the gate. CI is green on #265 to #269,
+  but it runs neither: no job runs the `factory` test project, and the container is a script
+  (`tooling/factory-harness/container/run.sh`, about 3 minutes, needs Docker). CI does run the unit,
+  database, shared-host and browser tests, F20's two files included.
+- `sf/final` itself: no CI run, no shared-host suite, no full browser suite and no VM boot test yet. On
+  a Mac the shared-host suite's fake agent writes to the real home directory, and one test needs `/proc`,
+  so run it on Linux only.
 - A steady run of the whole harness on a loaded machine. In an earlier series, at a load average of 50 to
   113, most scenario files of every stage failed, and those errors were not kept. The cause of the
   separate `f24` and `f7` failures is fixed (a race in landing, `landing-git.ts`; see its test). Since then
@@ -104,7 +111,6 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
   readable from the host (S0-b, A10, A12).
 - GitHub's Update branch dismisses an approval, by the docs (S0-a, A6). Not tried under the `main`
   ruleset.
-- F10 and F15 stage A in CI (the harness was run locally only).
 - H-05 F1, ran offline against fakes (`src/main/f1-credentials.test.ts`): Brain attended (Claude
   and Codex), plain task (Claude and Codex), factory-dispatched, unattended and reviewer
   (`git credential fill`, `gh auth token`, MCP servers, secret paths and `~/.ssh` in the lane
@@ -176,6 +182,11 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
 - F11: a permission request lives for 10 minutes, as long as the push window. One that opens in the
   same instant as an earlier push expires before the next push is due, so it never pushes. Follow-up
   for P.
+- The guard against a prune during a worktree's creation works inside one process. A prune by an agent or
+  a person only makes the add run again. `git worktree remove` of the last worktree can still break an
+  add (seen once in 1500). Found by #269.
+- A real agent CLI may lose its first resize and stay at 80x24 until the next one, as X5's fake agent did.
+  The fix is to give `tmux new-session` the size, in `tmux-commands.ts`. Lucas decides (#269).
 - An answered request stays "answered" for good if the desktop never returns; it does not expire.
 - The phone app's own policy blocks the style tag of `sonner`, which `@emdash/ui` bundles and the app
   does not use. Nothing is missing on screen. Follow-up for M.
