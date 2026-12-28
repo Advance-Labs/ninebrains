@@ -49,6 +49,7 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
 | F25: `/fail` and one host request after two checks of a full root (fake probe); in the container, with `/tmp` full the factory starts and `authorize-desktop` writes `factory.db` and the audit log; without the state disk neither unit starts and nothing is written on the root filesystem | `9bda7e500`, container included | Passed |
 | After merging the later heads of every `sf/*` lane, S0-a and PR #245, on Lucas's Mac at a load average of about 5 to 10: the whole harness twice (99 scenarios pass, 2 are the expected failures above) and its two F20 browser files; all tests of `packages/core` (2557), `apps/workspace-server` (275, 11 skipped) and `apps/mobile` (124); the desktop tests that depend on a changed file (`vitest --changed`: 285, 4 skipped, 7 todo); typecheck, lint and format of those four projects | `4af7eb185`, mobile `2ffd6cde1` | Passed |
 | F1, F12, F21, F21b, F23, F25 in the container again, with O-06's new upgrade order (the factory and triage must stay up before `dev`'s server starts) | `4af7eb185` | Passed, all 61 checks |
+| R-03: eight guide pages in `docs/guide/` and `agents/architecture/factory-runtime.md`, read against the source; links, anchors, paths and command names checked | `sf/r-03` | Written. No row of the runbook was tried on a host |
 
 ## Not checked
 
@@ -180,3 +181,10 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
   does not use. Nothing is missing on screen. Follow-up for M.
 - `doctor` looks for backups in `/mnt/nb-backups` only, whatever `EMDASH_WS_BACKUP_TARGET` says, and
   `docs/host-image.md` still says that O-06 is not merged. Follow-up for O.
+- **The phone's permission answers cannot occur in the app.** Only ACP sessions raise a `permission`
+  escalation, and ACP is refused while `FACTORY_ENABLED` is on. F9 passes because the harness starts
+  the ACP session itself. Found by R-03; needs a decision before R-C.
+- **The image leaves the gateway, push and the GitHub source off.** `image/provision.sh` writes no
+  `EMDASH_WS_GATEWAY_LISTEN`, `EMDASH_WS_VAPID_SUBJECT` or `EMDASH_WS_SENTINEL_APP_ID`, and `host.env`
+  has no field for them. Nothing reads the `desktop-factory.pub` it writes, so `DESKTOP_FACTORY_KEY`
+  authorizes no desktop. The guide's "Host" page has the steps by hand. Found by R-03; follow-up for O.

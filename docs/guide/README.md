@@ -45,6 +45,16 @@ Ninebrains is free and open source (Apache-2.0), and a fork of
 - [Troubleshooting](troubleshooting.md).
 - [Architecture](architecture.md) and [contributing](contributing.md), for contributors.
 
+## Built, not released
+
+These parts are in the code and switched off in every released build:
+
+- [Mission Control](mission-control.md): every agent and job by who has to act next.
+- [Run the factory](software-factory.md): from a labeled GitHub issue to a draft pull request, and
+  [your merge flow](merge-flow.md).
+- [Host](factory-host.md), [phone](phone.md) and [monitor](monitor.md).
+- [Runbook](factory-runbook.md) and [known limits](factory-limits.md).
+
 ## What Ninebrains adds
 
 On top of **Claude Code**, which it runs unchanged:

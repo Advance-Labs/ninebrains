@@ -2420,3 +2420,12 @@ by design.
 | File | Change | Why |
 |---|---|---|
 | `packages/core/src/runtimes/workspace-registry/node/api/activation.contract.test.ts` | The suite default is the production teardown time-box; only the hanging-teardown test sets 500 ms. The concurrent test also asserts no notices | §18 gave one test its own bound and left every other test on the 500 ms one; a future failure now shows the notice that says why |
+
+## 176. Software factory R-03: guide, runbook and architecture docs (`sf/r-03`)
+
+The new pages in `docs/guide/` and `agents/architecture/factory-runtime.md` are fork files. One file
+inherited from Emdash changes:
+
+| File | Change | Why |
+|---|---|---|
+| `agents/README.md` | Lists `architecture/factory-runtime.md`; the `software-factory/` entry links its status | The docs map must list every topic page |
