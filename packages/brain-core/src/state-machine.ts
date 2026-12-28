@@ -1,5 +1,5 @@
 import { IllegalTransitionError } from './errors';
-import type { JobId, JobState } from './types';
+import type { JobId, JobState, LandingState, RequeueReason } from './types';
 
 /** Failed gate runs allowed before a job is blocked. */
 export const MAX_ATTEMPTS = 3;
@@ -19,6 +19,9 @@ export const MAX_ATTEMPTS = 3;
  * - Any live state can go to `blocked` (lane gave up, attempt cap, Brain
  *   decision). `failed` is for runs that crashed or were abandoned.
  * - `done` is terminal. Removal from a plan archives, it does not transition.
+ *   One exception, outside this table: a factory job whose landing is still open
+ *   may go `done -> ready` (see `FactoryRequeue`).
+ * - An interrupted factory job goes `failed -> ready` over the existing edges.
  */
 const TRANSITIONS: Readonly<Record<JobState, readonly JobState[]>> = {
   proposed: ['ready', 'blocked', 'failed'],
@@ -31,16 +34,36 @@ const TRANSITIONS: Readonly<Record<JobState, readonly JobState[]>> = {
   failed: ['ready', 'proposed'],
 };
 
-export function canTransition(from: JobState, to: JobState): boolean {
-  return TRANSITIONS[from].includes(to);
+/** What a factory requeue passes to unlock `done -> ready`. */
+export interface FactoryRequeue {
+  /** `job.landing?.state`; undefined for a job without landing. */
+  landingState: LandingState | undefined;
+  requeueReason: RequeueReason | null | undefined;
+}
+
+export function canTransition(from: JobState, to: JobState, factory?: FactoryRequeue): boolean {
+  if (TRANSITIONS[from].includes(to)) return true;
+  if (from !== 'done' || to !== 'ready') return false;
+  const { landingState, requeueReason } = factory ?? {};
+  return (
+    landingState !== undefined &&
+    landingState !== 'landed' &&
+    landingState !== 'closed' &&
+    (requeueReason === 'ci_red' || requeueReason === 'regate')
+  );
 }
 
 export function allowedTransitions(from: JobState): readonly JobState[] {
   return TRANSITIONS[from];
 }
 
-export function assertTransition(jobId: JobId, from: JobState, to: JobState): void {
-  if (!canTransition(from, to)) {
+export function assertTransition(
+  jobId: JobId,
+  from: JobState,
+  to: JobState,
+  factory?: FactoryRequeue
+): void {
+  if (!canTransition(from, to, factory)) {
     throw new IllegalTransitionError(jobId, from, to);
   }
 }

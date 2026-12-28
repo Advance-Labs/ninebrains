@@ -30,6 +30,8 @@ import {
 } from '@core/features/dev-perf/node/wire-controller';
 import type { EditorBufferService } from '@core/features/editor/node/editor-buffer-service';
 import { createEditorWireController } from '@core/features/editor/node/wire-controller';
+import type { LocalSignalsService } from '@core/features/escalations/node/local-signals-service';
+import { createEscalationsWireController } from '@core/features/escalations/node/wire-controller';
 import { createFilesWireController } from '@core/features/files/node/wire-controller';
 import {
   createGatesWireController,
@@ -39,9 +41,18 @@ import {
 import type { GitCredentialsService } from '@core/features/github/api/node/services/git-credentials-service';
 import { createGithubWireController } from '@core/features/github/node/wire-controller';
 import type { HostCatalog } from '@core/features/host-catalog/api/node/host-catalog';
+import {
+  createIntakeWireController,
+  type IntakeWireService,
+} from '@core/features/intake/node/wire-controller';
 import { createIntegrationsWireController } from '@core/features/integrations/node/wire-controller';
 import type { IssueProviderRegistry } from '@core/features/issues/node/registry';
 import { createIssuesWireController } from '@core/features/issues/node/wire-controller';
+import {
+  createLandingWireController,
+  unavailableLandingWireService,
+  type LandingWireService,
+} from '@core/features/landing/node/wire-controller';
 import type { LaneService } from '@core/features/lanes/node/lane-service';
 import { createLanesWireController } from '@core/features/lanes/node/wire-controller';
 import {
@@ -197,6 +208,12 @@ export type DesktopControllerContext = {
   readonly planner?: PlannerService;
   /** Ninebrains model routing (features/routing/README.md). Absent: profiles off. */
   readonly routing?: RoutingService;
+  /** Ninebrains factory issue intake. Present only with the factory on. */
+  readonly intake?: IntakeWireService;
+  /** Ninebrains factory landing status. Absent until boot wiring passes one. */
+  readonly landing?: LandingWireService;
+  /** Ninebrains local needs-you signals (E-05). Present only with Mission Control on. */
+  readonly localSignals?: LocalSignalsService;
 };
 
 type DesktopDomain = Extract<keyof typeof desktopDomainContracts, string>;
@@ -520,6 +537,20 @@ export const desktopNodeControllers = {
   },
   routing: {
     create: ({ routing }) => createRoutingWireController(routing ?? createDisabledRoutingService()),
+  },
+  intake: {
+    create: ({ intake }) => createIntakeWireController(intake),
+  },
+  landing: {
+    create: ({ landing }) => createLandingWireController(landing ?? unavailableLandingWireService),
+  },
+  escalations: {
+    create: ({ localSignals, scope }) =>
+      controllerFromImpl(
+        desktopDomainContracts.escalations,
+        createEscalationsWireController(localSignals),
+        scope
+      ),
   },
 } satisfies {
   readonly [Domain in DesktopDomain]: DesktopNodeControllerContribution;

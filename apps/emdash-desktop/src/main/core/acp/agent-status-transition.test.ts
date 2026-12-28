@@ -101,6 +101,17 @@ describe('deriveAcpAgentStatusActions', () => {
     expect(actions[0]).toMatchObject({ kind: 'event', event: { type: 'notification' } });
   });
 
+  it('emits start when a permission is answered and the turn keeps going', () => {
+    const busy = { lifecycle: 'working', isGenerating: true } as const;
+    const actions = deriveAcpAgentStatusActions(
+      summary({ ...busy, pendingPermissionCount: 1 }),
+      summary(busy)
+    );
+
+    expect(actions).toHaveLength(1);
+    expect(actions[0]).toMatchObject({ kind: 'event', event: { type: 'start' } });
+  });
+
   it('emits stop when busy work ends normally', () => {
     const actions = deriveAcpAgentStatusActions(
       summary({ lifecycle: 'working', isGenerating: true }),

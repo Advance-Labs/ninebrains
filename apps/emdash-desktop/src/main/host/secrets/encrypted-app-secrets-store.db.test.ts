@@ -68,4 +68,25 @@ describe('EncryptedAppSecretsStore', () => {
     await store.deleteSecret('test-key');
     await expect(store.getSecret('test-key')).resolves.toBeNull();
   });
+
+  it('lists only the values under its own prefix, for the push scan (K-02)', async () => {
+    const store = await makeStore();
+    const dev = new EncryptedAppSecretsStore(fixture!.db, fakeSafeStorage, 'darwin', 'dev:');
+    await store.setSecret('a', secret('release-value'));
+    await dev.setSecret('a', secret('dev-value'));
+
+    await expect(dev.listSecretValues()).resolves.toEqual(['dev-value']);
+  });
+});
+
+describe('dev and profiling builds against a release profile (C11)', () => {
+  it('find none of the release secrets', async () => {
+    const release = await makeStore();
+    const dev = new EncryptedAppSecretsStore(fixture!.db, fakeSafeStorage, 'darwin', 'dev:');
+    await release.setSecret('builder-pat', secret('release-value'));
+
+    await expect(dev.getSecret('builder-pat')).resolves.toBeNull();
+    await dev.deleteSecret('builder-pat');
+    expect((await release.getSecret('builder-pat'))?.expose()).toBe('release-value');
+  });
 });

@@ -19,7 +19,13 @@
       "jsdom": ["./tooling/types/jsdom.browser.d.ts"]
     }
   },
-  "include": ["src/renderer/**/*", "src/core/**/*", "src/types/**/*"],
+  // Ninebrains: the software-factory browser scenario (tooling/factory-harness).
+  "include": [
+    "src/renderer/**/*",
+    "src/core/**/*",
+    "src/types/**/*",
+    "tooling/factory-harness/*.browser.test.tsx"
+  ],
   "exclude": [
     "node_modules",
     "dist",
