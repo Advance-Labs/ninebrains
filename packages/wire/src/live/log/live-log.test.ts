@@ -104,6 +104,28 @@ describe('LiveLogClient', () => {
     await vi.waitFor(() => expect(refetchSnapshot).toHaveBeenCalledTimes(1));
   });
 
+  it('keeps output that arrives while an older refetched snapshot is in flight', async () => {
+    const { server, client, onReset, onAppend, refetchSnapshot } = setup();
+    server.append('prompt');
+    let deliver: () => void = () => {};
+    refetchSnapshot.mockImplementationOnce(() => {
+      const older = server.snapshot();
+      return new Promise((resolve) => {
+        deliver = () => resolve(older);
+      });
+    });
+
+    const refresh = client.refresh();
+    server.append(' output');
+    onReset.mockClear();
+    deliver();
+    await refresh;
+
+    expect(onReset).not.toHaveBeenCalled();
+    server.append(' more');
+    expect(onAppend.mock.calls.flat()).toEqual(['prompt', ' output', ' more']);
+  });
+
   it('refreshes from a fresh snapshot on demand', async () => {
     const server = new LiveLogSource({ generation: 1000 });
     const onReset =

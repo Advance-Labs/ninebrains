@@ -3,11 +3,20 @@ import { createScope } from '@emdash/shared/concurrency';
 import type { Logger } from '@emdash/shared/logger';
 import { initProcessLogging } from '@emdash/shared/logger/node';
 import { createWorkspaceWireController } from './api/controller';
+import { run as authorizeDesktop } from './commands/authorize-desktop';
+import { run as backup } from './commands/backup';
+import { run as doctor } from './commands/doctor';
+import { run as factory } from './commands/factory';
+import { run as restore } from './commands/restore';
+import { run as rollback } from './commands/rollback';
+import { run as triage } from './commands/triage';
+import { run as upgrade } from './commands/upgrade';
 import {
   formatWorkspaceServerConfigError,
   loadWorkspaceServerConfig,
   type WorkspaceServerConfig,
 } from './config';
+import { printable } from './daemon/host-system';
 import { daemonPaths } from './daemon/paths';
 import { removePidFile, writePidFile } from './daemon/pid-file';
 import {
@@ -25,6 +34,18 @@ import { stopDaemon } from './daemon/stop';
 import { createWorkspaceServerRuntimeHost } from './gateway/workspace-workers';
 import { serveSocket } from './wire/serve-socket';
 import { serveStdio } from './wire/serve-stdio';
+
+// Ninebrains: software-factory commands, one file each so lanes never share this one.
+const factoryCommands = {
+  factory,
+  triage,
+  'authorize-desktop': authorizeDesktop,
+  backup,
+  restore,
+  upgrade,
+  rollback,
+  doctor,
+};
 
 type Disposable = {
   dispose(): void | Promise<void>;
@@ -55,6 +76,11 @@ async function main(): Promise<void> {
     case 'service':
       await runService(config.data);
       break;
+    // Ninebrains: everything else is in the command table.
+    default: {
+      const active = await factoryCommands[config.data.command](config.data);
+      if (active) installSignalHandlers(active);
+    }
   }
 }
 
@@ -231,8 +257,8 @@ function installSignalHandlers(active: Disposable): void {
 }
 
 void main().catch((error: unknown) => {
-  process.stderr.write(
-    `workspace-server failed: ${error instanceof Error ? error.message : String(error)}\n`
-  );
+  // Ninebrains: `upgrade` and `rollback` run as root and can fail with what `dev` said.
+  const message = printable(error instanceof Error ? error.message : String(error));
+  process.stderr.write(`workspace-server failed: ${message}\n`);
   process.exit(1);
 });

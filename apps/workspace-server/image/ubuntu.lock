@@ -1,0 +1,5 @@
+# The pinned Ubuntu cloud image (amd64 only). Bump every 90 days (../docs/host-image.md).
+UBUNTU_RELEASE=24.04
+UBUNTU_SERIAL=20261213
+UBUNTU_URL=https://cloud-images.ubuntu.com/releases/noble/release-20261213/ubuntu-24.04-server-cloudimg-amd64.img
+UBUNTU_SHA256=ce8aacfc51dca2628edf87901336f21d0443bb9961d8523e727f33d76c2c77e2

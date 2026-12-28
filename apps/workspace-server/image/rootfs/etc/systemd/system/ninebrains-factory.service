@@ -1,0 +1,38 @@
+[Unit]
+Description=Ninebrains software factory
+# No state disk, no factory: factory.db is never created on the root filesystem.
+RequiresMountsFor=/var/lib/ninebrains-state /var/lib/ninebrains-factory /var/log/ninebrains-audit
+StartLimitIntervalSec=0
+
+[Service]
+User=nbfactory
+Group=nbfactory
+# To connect to triage's socket. That group owns nothing else.
+SupplementaryGroups=nbtriage
+EnvironmentFile=/etc/ninebrains/factory.env
+Environment=HOME=/var/lib/ninebrains-factory/state DISABLE_AUTOUPDATER=1
+WorkingDirectory=/var/lib/ninebrains-factory/state
+ExecStart=/opt/ninebrains/versions/current/bin/emdash-workspace-server factory
+RuntimeDirectory=ninebrains-factory
+RuntimeDirectoryMode=0700
+Restart=always
+RestartSec=10
+OOMScoreAdjust=-900
+MemoryMin=256M
+MemoryHigh=384M
+MemoryMax=512M
+# The gateway's port 844, when it does not listen on a Unix socket.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ninebrains-factory/state /var/lib/ninebrains-factory/secrets /var/log/ninebrains-audit
+ProtectHome=yes
+PrivateTmp=yes
+# Status and triage sockets; the gateway and outgoing HTTPS.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallFilter=@system-service
+# No MemoryDenyWriteExecute: V8's JIT needs writable and executable pages.
+
+[Install]
+WantedBy=multi-user.target

@@ -35,6 +35,26 @@
     ]
   },
   "exports": {
+    "./runtimes/factory/api": {
+      "development": "./src/runtimes/factory/api/index.ts",
+      "types": "./dist/runtimes-factory-api.d.mts",
+      "default": "./dist/runtimes-factory-api.mjs"
+    },
+    "./runtimes/factory/api/webauthn": {
+      "development": "./src/runtimes/factory/api/webauthn.ts",
+      "types": "./dist/runtimes-factory-api-webauthn.d.mts",
+      "default": "./dist/runtimes-factory-api-webauthn.mjs"
+    },
+    "./runtimes/factory/node": {
+      "development": "./src/runtimes/factory/node/index.ts",
+      "types": "./dist/runtimes-factory-node.d.mts",
+      "default": "./dist/runtimes-factory-node.mjs"
+    },
+    "./runtimes/factory/testing": {
+      "development": "./src/runtimes/factory/testing/index.ts",
+      "types": "./dist/runtimes-factory-testing.d.mts",
+      "default": "./dist/runtimes-factory-testing.mjs"
+    },
     "./primitives/path/api": {
       "development": "./src/primitives/path/api/index.ts",
       "types": "./dist/primitives-path-api.d.mts",
@@ -378,21 +398,26 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^1.1.0",
+    "@emdash/gates-core": "workspace:*",
     "@emdash/shared": "workspace:*",
     "@emdash/wire": "workspace:*",
+    "@ninebrains/brain-core": "workspace:*",
     "@parcel/watcher": "^2.5.6",
+    "@simplewebauthn/server": "^14.2.1",
     "better-sqlite3": "^12.10.0",
     "croner": "^10.0.1",
     "drizzle-orm": "^0.45.2",
     "minimatch": "^10.2.5",
     "semver": "^7.8.4",
     "smol-toml": "^1.6.0",
+    "web-push": "^4.0.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^24.13.1",
     "@types/semver": "^7.7.1",
+    "@types/web-push": "^3.6.4",
     "@typescript/native-preview": "7.0.0-dev.20260609.1",
     "drizzle-kit": "^0.31.10",
     "node-pty": "1.1.0",
