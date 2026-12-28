@@ -31,6 +31,15 @@ pnpm run package --target linux-x64 --native --verify
 It needs a C++ compiler, `make` and `python3`, and the result needs the build machine's glibc or a
 newer one. Use it for a host you build on, not for releases.
 
+Add `--mobile <dir>` to ship a built phone app in the artifact as `mobile/`. Releases do. From the
+repository root:
+
+```bash
+pnpm exec nx build @emdash/mobile
+cd apps/workspace-server
+pnpm run package --target linux-x64 --mobile ../mobile/dist
+```
+
 Add `--verify` to smoke-test each finished archive:
 
 ```bash
@@ -68,14 +77,18 @@ Ninebrains publishes the server as GitHub releases. A release asset's URL is
 `releases/download/<tag>/<file>`, so each directory of the layout the desktop expects is a tag:
 
 ```text
-workspace-server/<version>            install.sh, and an archive and .sha256 per target
-workspace-server/channels/<channel>   protocol-<major>.json
+workspace-server/<version>   install.sh, and an archive and .sha256 per target
 ```
 
-`.github/workflows/release-workspace-server.yml` builds `linux-x64` and `linux-arm64`, smoke-tests
-both, runs `install.sh` against the staged files, publishes the version, and then moves the channel
-pointer. Only the publish job can write to the repository, and it runs nothing but `gh`. It runs only when someone dispatches it, from `main` or `release/*`, on a commit with a
-green `ci-ok`.
+`.github/workflows/release-workspace-server.yml` builds the phone app and packages it with the server
+for `linux-x64` and `linux-arm64`, smoke-tests both, runs `install.sh` against the staged files,
+attests the archives and publishes the version. Then it checks what GitHub serves, attestation
+included. Only the attest job can sign and only the publish job can write to the repository; neither
+checks out or installs anything. The workflow runs only when someone dispatches it, from `main` or
+`release/*`, on a commit with a green `ci-ok`.
+
+Before you install a version on a host, verify its attestation and pin its SHA-256:
+[host image](host-image.md#build). Hosts take only versions built from `main`.
 
 **Stable** uses the version in `apps/workspace-server/package.json`. **Canary** raises the patch and
 adds the run number: `0.1.0` becomes `0.1.1-canary.<run>`.
@@ -92,11 +105,13 @@ Rules the workflow relies on:
 - **Never "Latest".** The desktop updater reads `/releases/latest`. Every server release is a
   prerelease with `latest=false`, and the last step fails if one became Latest anyway. Do not edit
   these releases into normal ones.
-- **Versions are immutable.** The workflow refuses a published version. `install.sh` treats an
-  installed `versions/<version>/` as final.
-- **The channel release is edited in place.** GitHub's immutable-releases setting must stay off for
-  this repository. The pointer is missing for a moment while it is replaced; installs that hit that
-  moment fail and can be retried.
+- **Versions are immutable.** The workflow refuses a published version and rewrites nothing, so
+  GitHub's immutable-releases setting can be on. `install.sh` treats an installed
+  `versions/<version>/` as final.
+- **Channel pointers are frozen.** `workspace-server/channels/<channel>` used to be edited in place
+  to name the newest version, which immutable releases forbid. The desktop still reads it when it
+  installs a server on a machine by itself, so it gets the last version the pointer named, and fails
+  for a protocol major that never had a pointer. Install newer versions by hand, as below.
 - **A failed publish** is repeated with **Re-run failed jobs**, which reuses the same artifacts. Do
   not re-run all jobs.
 

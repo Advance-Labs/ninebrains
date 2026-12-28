@@ -1,12 +1,65 @@
-# Set up an always-on host (Windows with WSL)
+# Set up an always-on host
 
 One computer, called Zephyr here, runs every terminal and agent. Your other computers connect to it
-over SSH and show the same sessions. The server runs in Linux inside WSL2. For what you can do once it
-is set up, see [Work from several computers](guide/several-computers.md).
+over SSH and show the same sessions. For what you can do once it is set up, see
+[Work from several computers](guide/several-computers.md).
 
-Some of this has not been tried on Zephyr. See [What is proven](#what-is-proven) first.
+| Your computer | Use |
+|---|---|
+| Zephyr: Windows 10 Home with VirtualBox | [The `nb-host` VM](#zephyr-the-nb-host-vm), below. The only host the software factory is built and tested for |
+| Windows 11 | [WSL](#windows-11-with-wsl). Best effort |
+| No computer of your own | [Rent a cloud server](guide/cloud-host.md) |
 
-## Before you start
+**None of this has run on Zephyr yet.** The image has been boot-tested in qemu, and the VirtualBox
+installer only against a fake `VBoxManage`. For WSL, see [What is proven](#what-is-proven).
+
+## Zephyr: the nb-host VM
+
+Zephyr runs Windows 10 Home and several VirtualBox VMs. The host is one more VM, `nb-host`, built from
+a pinned Ubuntu image. [Host image](../apps/workspace-server/docs/host-image.md) has the details, every
+installer option and the [runbooks](../apps/workspace-server/docs/host-image.md#runbooks).
+
+You need a published server version, a Tailscale tailnet, and two SSH key pairs: a FIDO key for
+`admin` and an ordinary one for `dev`.
+
+1. **Fill in `host.env`** on your own computer, with a new Tailscale key: single-use, pre-approved,
+   tagged `tag:nb-host`, not ephemeral. Verify the server's attestation and pin its SHA-256
+   ([steps](../apps/workspace-server/docs/host-image.md#build)).
+2. **Build the image** with `image/build.sh`, and
+   [keep a copy](../apps/workspace-server/docs/host-image.md#keep-what-you-built).
+3. **Copy to Zephyr** the two `.vdi` files, `seed.iso`, `SHA256SUMS` and `host-setup/setup-vbox.ps1`.
+4. **Install.** On Zephyr, in PowerShell **as administrator**, as the user that owns the other VMs:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\setup-vbox.ps1 -ImageDir C:\VMs\image -DryRun
+   powershell -ExecutionPolicy Bypass -File .\setup-vbox.ps1 -ImageDir C:\VMs\image
+   ```
+
+   It creates the VM with 10 GB of memory and two capped CPUs, so the other VMs keep running, and
+   registers a task that starts it with Windows, before anyone signs in.
+5. **After the first boot**, run `setup-vbox.ps1 -DetachSeed` and delete every copy of `seed.iso`. It
+   holds the Tailscale key.
+6. **Set up [break-glass SSH](../apps/workspace-server/docs/host-image.md#break-glass-ssh)** and check
+   that `ssh nb-host-admin true` asks for your FIDO key and works.
+7. **Sign in as `dev`** to the tools agents use: `git config`, `claude`, `codex login`, and GitHub
+   [with the `nb-bot` builder token only](../apps/workspace-server/docs/host-image.md#github-sign-in-for-dev).
+   Never use a token of your own account, however narrow: every agent on the host could approve pull
+   requests as you.
+8. **On each computer**, add `dev@nb-host` as a machine in Ninebrains and turn on tmux for it.
+
+Know these limits:
+
+- Windows 10 Home is past end of support. A forced Windows restart stops the VM until the startup task
+  brings it back.
+- The VM stops answering while Zephyr sleeps. The installer reports the sleep settings and changes none.
+- The VM's disks are not encrypted, so whoever administers Zephyr can read every secret on them.
+- Only `dev`'s `catalog.db` is backed up, to `C:\VMs\nb-host-backups` on the same computer.
+
+## Windows 11 with WSL
+
+The server runs in Linux inside WSL2.
+
+### Before you start
 
 - Windows 11 with WSL2 and Ubuntu: `wsl --install -d Ubuntu-24.04`. Choose a normal user, not root.
 - systemd on in the distro. `/etc/wsl.conf` needs:
@@ -23,7 +76,7 @@ Some of this has not been tried on Zephyr. See [What is proven](#what-is-proven)
   git clone https://github.com/Advance-Labs/ninebrains.git ~/ninebrains-src
   ```
 
-## 1. Set up WSL
+### 1. Set up WSL
 
 Run as your normal user, not with `sudo`. The script asks for your password when it needs it. Add
 `--dry-run` to either command to see every change first. Both are safe to run again.
@@ -32,7 +85,7 @@ Run as your normal user, not with `sudo`. The script asks for your password when
 
 ```bash
 cd ~/ninebrains-src/apps/workspace-server
-sh host-setup/setup-wsl.sh --version <version>
+sh host-setup/setup-linux.sh --version <version>
 ```
 
 **From a local archive**, for when nothing is published yet. Build it in WSL:
@@ -44,7 +97,7 @@ cd ~/ninebrains-src
 pnpm install --frozen-lockfile --ignore-scripts
 cd apps/workspace-server
 pnpm run package --target linux-x64 --version 0.1.6-local.1 --native --verify
-sh host-setup/setup-wsl.sh \
+sh host-setup/setup-linux.sh \
   --tarball dist-artifacts/emdash-workspace-server-0.1.6-local.1-linux-x64.tar.gz
 ```
 
@@ -57,7 +110,7 @@ tries to install the published one, which fails while none exists. Start it by h
 The script checks systemd, installs `tmux` and `openssh-server`, installs the server and its
 service, turns on lingering so the service starts without a login, and prints what is left.
 
-## 2. Keep WSL running
+### 2. Keep WSL running
 
 WSL stops a distro about 15 seconds after its last session closes, even when services are running
 in it. A scheduled task holds one session open.
@@ -88,7 +141,7 @@ powershell -ExecutionPolicy Bypass -Command "& .\setup-windows.ps1 -Distro Ubunt
 script with `&` in your own window would fail. This command has not been run; it follows the
 documented behavior of PowerShell.
 
-## 3. Finish by hand
+### 3. Finish by hand
 
 In WSL:
 
@@ -107,7 +160,7 @@ In WSL:
 
 Then, on each computer, add `<user>@zephyr-wsl` as a machine in Ninebrains and turn on tmux for it.
 
-## Check it
+### Check it
 
 ```bash
 ~/.ninebrains/workspace-server/current/bin/emdash-workspace-server service status
@@ -116,7 +169,7 @@ Then, on each computer, add `<user>@zephyr-wsl` as a machine in Ninebrains and t
 Expect `active: active`, `starts at boot: yes` and `health: ok`. Then restart Windows, do not sign in,
 wait two minutes, and connect from another computer.
 
-## When something is wrong
+### When something is wrong
 
 | Symptom | Try |
 |---|---|
@@ -125,14 +178,14 @@ wait two minutes, and connect from another computer.
 | The service does not start | `journalctl --user -u ninebrains-workspace-server -n 50` |
 | SSH reaches Windows instead of WSL | Use the WSL machine's Tailscale name. With mirrored networking, both servers compete for port 22 |
 
-## Update or remove
+### Update or remove
 
-Update: run `setup-wsl.sh` with the new version. Agents in tmux keep running; a chat session loses
+Update: run `setup-linux.sh` with the new version. Agents in tmux keep running; a chat session loses
 the reply in progress.
 
-### Go back to an earlier server
+#### Go back to an earlier server
 
-Do not use `setup-wsl.sh` for this. It ends with `service install`, which servers from before the
+Do not use `setup-linux.sh` for this. It ends with `service install`, which servers from before the
 service do not have. The service itself starts whatever `current` points to, so switch that and
 restart.
 
@@ -169,7 +222,7 @@ Switching `current` back was run between two local builds of the same code, with
 the earlier version answered, with the same lists. It has not been run with a server from before the
 service, and neither has the download of a published version.
 
-### Back up the shared lists
+#### Back up the shared lists
 
 `~/.ninebrains/workspace-server/state/catalog.db` holds the projects, tasks and terminal names that
 all computers share. **Nothing backs it up for you.** Make a copy before each server update.
@@ -202,7 +255,7 @@ systemctl --user start ninebrains-workspace-server
 Moving `catalog.db-wal` and `catalog.db-shm` away matters: SQLite would apply them to the older file.
 [Work from several computers](guide/several-computers.md) says what a restore does to newer changes.
 
-### Remove
+#### Remove
 
 ```bash
 ~/.ninebrains/workspace-server/current/bin/emdash-workspace-server service uninstall
@@ -214,7 +267,7 @@ powershell -ExecutionPolicy Bypass -File .\setup-windows.ps1 -Distro Ubuntu-24.0
 
 Server data stays in `~/.ninebrains/workspace-server/`.
 
-## What is proven
+### What is proven
 
 Checked on 2026-12-16 on a development PC: Windows 11, WSL2, Ubuntu 24.04, systemd 255, with a
 temporary home and a separate systemd user manager. **Nothing here has run on Zephyr.**
@@ -225,9 +278,9 @@ temporary home and a separate systemd user manager. **Nothing here has run on Ze
 | WSL stays up while only background services run | **False.** It stopped within 18 seconds of the last session closing, with `docker.service` active. The scheduled task is required |
 | An open `wsl.exe` session keeps it up | Held for about 15 minutes; not tested for longer, or from a scheduled task |
 | `tailscaled` in WSL works beside Tailscale on Windows | **Unverified** |
-| `ssh2` socket forwarding works against WSL's `sshd` | **True** for a temporary `sshd` in WSL running without root (OpenSSH 9.6p1 and 10.4p1), from Windows and from Linux, through the app's own connection code to a real server. It fails when `sshd_config` has `AllowTcpForwarding no`, `AllowStreamLocalForwarding no` or `DisableForwarding yes`; `setup-wsl.sh` warns about these. Not tested against the system `sshd` |
+| `ssh2` socket forwarding works against WSL's `sshd` | **True** for a temporary `sshd` in WSL running without root (OpenSSH 9.6p1 and 10.4p1), from Windows and from Linux, through the app's own connection code to a real server. It fails when `sshd_config` has `AllowTcpForwarding no`, `AllowStreamLocalForwarding no` or `DisableForwarding yes`; `setup-linux.sh` warns about these. Not tested against the system `sshd` |
 | `KillMode=process` leaves tmux running | **True.** A terminal's tmux session kept its process id through stop and start, restart, `kill -9` of the server, and uninstall |
 | The server artifact builds and runs | **True** for linux-x64 with `--native`. linux-arm64 and the Docker build are unverified |
-| A server installed with `setup-wsl.sh --tarball` keeps the shared lists | **True.** A project, a task and the host id were the same after a service restart, a stop and start, an update, going back, and restoring a backup. `sudo` and the package step were simulated |
+| A server installed with `setup-linux.sh --tarball` keeps the shared lists | **True.** A project, a task and the host id were the same after a service restart, a stop and start, an update, going back, and restoring a backup. `sudo` and the package step were simulated |
 | Claude and Codex stay signed in under a lingering service | **Unverified** |
 | Lingering starts the service at boot | **Unverified.** The command was only simulated |

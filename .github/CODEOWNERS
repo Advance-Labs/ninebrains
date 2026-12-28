@@ -1,13 +1,12 @@
 # Ninebrains code owners.
 #
-# Today (private repo, free plan) GitHub neither requests these reviews nor enforces them. The
-# section between the BEGIN and END markers below is still load-bearing: `pnpm run merge <pr>`
+# GitHub requests these reviews; it enforces them only if a ruleset on `main` has "Require review
+# from Code Owners". The section between the BEGIN and END markers below is load-bearing either way: `pnpm run merge <pr>`
 # (tooling/scripts/merge-pr.mjs) reads it and refuses to merge a PR that touches any of these paths
 # without the `security-reviewed` label. Keep the marker lines exactly as they are.
 #
-# When the repo goes public or moves to GitHub Team, GitHub starts requesting reviews from these
-# owners. Do not turn on "Require review from Code Owners" while there is a single owner: GitHub
-# does not let you approve your own PR, so every PR you open would be blocked.
+# Turn that rule on only once PRs are opened by an account other than the owner (software-factory
+# U-1): GitHub does not let you approve your own PR, so every PR you open would be blocked.
 
 # BEGIN security-sensitive
 # Brain, the MCP shim lanes run, gate logic and claim checking.
