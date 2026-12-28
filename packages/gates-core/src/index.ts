@@ -73,3 +73,12 @@ export {
   type ReviewerGateOptions,
 } from './gates/reviewer-gate';
 export { factCheckGate, type FactCheckGateOptions } from './gates/fact-check-gate';
+export {
+  classify,
+  detectTamper,
+  landingTiers,
+  type ChangedPath,
+  type LandingTier,
+  type LandingTiers,
+  type TamperChange,
+} from './classify';

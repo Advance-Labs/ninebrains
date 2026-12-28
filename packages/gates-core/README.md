@@ -15,6 +15,8 @@ The package has no framework dependencies: no Electron, no React. Gates depend o
 | `pixelDiff(a, b, { threshold })` | Compares two PNGs using pixelmatch (ISC) and pngjs (MIT). |
 | `testsGate`, `screenshotGate`, `reviewerGate`, `securityReviewGate`, `factCheckGate` | The built-in gates. |
 | `parseReviewerVerdict(text)` | Strict parser for a reviewer's `{ pass, issues[] }` reply. |
+| `classify(changedPaths, landingTiers)` | Landing tier `low`, `standard` or `human_only` from `src/landing-tiers.json`; `low` is an allowlist. `landing-tiers.fixtures.json` is the shared table for any second reader. |
+| `detectTamper(changes)` | Reasons a change weakens its own checks: a removed test file, an added `.skip`/`.only`, or edited gate config. |
 
 ### `runGates` semantics
 

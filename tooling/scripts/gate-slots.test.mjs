@@ -28,16 +28,26 @@ afterEach(() => {
 
 describe('slotCount', () => {
   it('is one per 8 GB of RAM, at least one, unless NINEBRAINS_GATE_SLOTS says otherwise', () => {
-    assert.equal(slotCount({}, 16 * GIB), 2);
-    assert.equal(slotCount({}, 4 * GIB), 1);
-    assert.equal(slotCount({}, 64 * GIB), 8);
-    assert.equal(slotCount({ NINEBRAINS_GATE_SLOTS: '1' }, 64 * GIB), 1);
-    assert.equal(slotCount({ NINEBRAINS_GATE_SLOTS: 'lots' }, 16 * GIB), 2);
+    const count = (env, mem) => slotCount(env, mem, '/nonexistent/gate-slots');
+    assert.equal(count({}, 16 * GIB), 2);
+    assert.equal(count({}, 4 * GIB), 1);
+    assert.equal(count({}, 64 * GIB), 8);
+    assert.equal(count({ NINEBRAINS_GATE_SLOTS: '1' }, 64 * GIB), 1);
+    assert.equal(count({ NINEBRAINS_GATE_SLOTS: 'lots' }, 16 * GIB), 2);
   });
 });
 
 describe('acquireGateSlot', () => {
-  const base = (dir, extra = {}) => ({ dir, slots: 2, isAlive: () => true, log: () => {}, ...extra });
+  // The pids here are made up, so no real process table: on Linux pid 3 is a child of pid 2
+  // (kthreadd), which would read as a gate nested in a held one and skip the wait.
+  const base = (dir, extra = {}) => ({
+    dir,
+    slots: 2,
+    isAlive: () => true,
+    info: () => undefined,
+    log: () => {},
+    ...extra,
+  });
 
   it('hands out up to the limit, and a released slot is free again', () => {
     const dir = freshDir();
@@ -110,7 +120,7 @@ describe('acquireGateSlot', () => {
     );
     assert.match(logs.at(-1), /waited 5 min for a gate slot; running anyway/);
     release(); // a no-op: it never held one
-    assert.equal(readdirSync(dir).length, 1);
+    assert.deepEqual(readdirSync(dir).sort(), ['slot-0', 'waiting']);
   });
 
   it('never spins: a slot it cannot reclaim counts as held, and the maximum wait still applies', () => {
@@ -155,7 +165,7 @@ describe('acquireGateSlot', () => {
     assert.equal(slept, 1);
   });
 
-  it('reclaims a slot held for over two hours, even if its pid looks alive (pid reuse)', () => {
+  it('reclaims a slot held for over the 90-minute cap, even if its pid looks alive (pid reuse)', () => {
     const dir = freshDir();
     const clock = 10 * 60 * 60_000;
     writeFileSync(join(dir, 'slot-0'), JSON.stringify({ pid: 1, cwd: '/w/old', startedAt: 0 }));

@@ -17,7 +17,7 @@ node side is tested and how a future UI would attach again.
 
 | Path | What |
 |---|---|
-| `api/contract.ts` | `brain` wire contract: `project` / `lanePanel` / `overview` / `allJobs` live models, `events`, procedures. `allJobs` (its own model, unkeyed) is every open job across every project — kept separate from `overview` so `overview`'s always-mounted consumers (titlebar, Settings, lane run-mode) don't also subscribe to it |
+| `api/contract.ts` | `brain` wire contract: `project` / `lanePanel` / `overview` / `allJobs` live models, `events`, procedures. `allJobs` (its own model, unkeyed) is every open or failed job, and every done job whose landing is still open, across every project — kept separate from `overview` so `overview`'s always-mounted consumers (titlebar, Settings, lane run-mode) don't also subscribe to it |
 | `api/schemas.ts` | `JOB_STATE_META`/`OPEN_JOB_STATES` — the one place job-state labels and the open/closed split are defined, so every dashboard derives from it instead of hand-maintaining its own (divergent) state list |
 | `node/brain-db.ts` | Opens `<userData>/ninebrains-brain.db` with `defineDurableSqliteStore` + `BRAIN_BUNDLED_MIGRATIONS`; dir 0700, file 0600 |
 | `node/endpoint.ts` | `startBrainHttpServer` on 127.0.0.1 plus a ledger: one token per launch key (`lane:`, `brain:`, `run:`, `user`). `attachHost` binds the host ops late; `publishCliHandshake` mints the operator's token and writes `<userData>/ninebrains/brain-cli.json` 0600 |
@@ -79,6 +79,15 @@ jobs. `allJobs` is its own live model, not a fourth field on `overview` — see
 A user *token* is not per project; an agent's Brain token still is (see Accepted
 risks below). That is a narrower constraint than instance scope, easy to conflate
 with it.
+
+## Factory budgets and Pause (J-02)
+
+`node/budgets.ts` checks `api/factory-budgets.ts` before each dispatch of a factory job (one with a
+`source`). A tripped rule writes the Pause record in the `ninebrains.factoryState` app setting and
+the Brain event log; `pauseFactory` sets it by hand, and `resumeFactory` clears it after the H-10 presence check. The
+gate also holds a job as `ready`, with no Pause, until intake has read its source since the last Pause
+change and its base CI has been read once, both in this run of the app (`FactoryGateDeps.ready`). The
+user's own jobs are never held. Wired only with `FACTORY_ENABLED`. The per-job wall clock is K-01's.
 
 ## Security requirements
 
