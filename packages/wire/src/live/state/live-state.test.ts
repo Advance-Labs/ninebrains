@@ -94,6 +94,19 @@ describe('LiveStateSource and LiveStateClient', () => {
     await expect(wait).resolves.toBeUndefined();
   });
 
+  it('advances the generation when reseeded twice in the same millisecond', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    try {
+      const server = new LiveStateSource<State>(makeState());
+      server.reseed();
+      const first = server.cursor.generation;
+      server.reseed();
+      expect(server.cursor.generation).toBeGreaterThan(first);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it('resolves cursor waiters when a resync jumps to a newer generation', async () => {
     const { server, client } = setup(makeState(), 1000);
     const wait = client.waitForCursor({ generation: 1000, sequence: 3 });

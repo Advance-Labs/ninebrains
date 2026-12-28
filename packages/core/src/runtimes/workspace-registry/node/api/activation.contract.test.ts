@@ -60,15 +60,9 @@ describe('workspace registry activation lifecycle', () => {
   let wire: TestWire<typeof workspaceRegistryContract>;
   let killedPaths: string[];
 
-  // 500ms is tuned for "a hanging teardown is cut off at the time-box" below, which needs the
-  // cutoff to fire fast and deterministically. Every other test's teardown is a real script
-  // spawned over a real PTY, so it races that same 500ms bound for no reason: under load, just
-  // spawning the shell can take longer than that before the trivial command inside it even runs.
-  // Tests whose teardown is expected to actually finish should override to a bound with real
-  // headroom instead of sharing the hanging-test's tight one.
-  function createRegistryRuntime(
-    overrides: { teardownTimeoutMs?: number } = {}
-  ): WorkspaceRegistryRuntime {
+  // Teardown keeps the production time-box unless a test is about the time-box itself: a real
+  // script over a real PTY can take over half a second to run on a loaded CI runner.
+  function createRegistryRuntime(teardownTimeoutMs?: number): WorkspaceRegistryRuntime {
     return new WorkspaceRegistryRuntime({
       handle,
       clock,
@@ -76,7 +70,7 @@ describe('workspace registry activation lifecycle', () => {
         killedPaths.push(workspacePath);
       },
       scripts: scriptsWire.client,
-      activation: { teardownTimeoutMs: overrides.teardownTimeoutMs ?? 500 },
+      activation: { teardownTimeoutMs },
     });
   }
 
@@ -218,14 +212,6 @@ describe('workspace registry activation lifecycle', () => {
     'deactivate kills sessions, runs teardown exactly once, and clears activation',
     { timeout: 15_000 },
     async () => {
-      // Unlike the hanging-teardown test above, this teardown is expected to actually finish —
-      // give it a bound with real headroom instead of racing the tight one tuned for that other
-      // test, and a matching test timeout so this bound is what settles it, not vitest's default.
-      wire.dispose();
-      runtime.dispose();
-      runtime = createRegistryRuntime({ teardownTimeoutMs: 4_000 });
-      wire = createTestWire(workspaceRegistryContract, createWorkspaceRegistryController(runtime));
-
       const workspacePath = await makeWorkspace('lifecycle', {
         teardown: 'echo teardown >> teardown-log',
       });
@@ -264,6 +250,11 @@ describe('workspace registry activation lifecycle', () => {
   );
 
   it('a hanging teardown is cut off at the time-box and deactivation still succeeds', async () => {
+    wire.dispose();
+    runtime.dispose();
+    runtime = createRegistryRuntime(500);
+    wire = createTestWire(workspaceRegistryContract, createWorkspaceRegistryController(runtime));
+
     await makeWorkspace('hanging', { teardown: 'sleep 30' });
     const activated = await wire.client.activateWorkspace({ workspaceId: 'ws-hanging' });
     expect(activated.success).toBe(true);
@@ -528,6 +519,7 @@ describe('workspace registry activation lifecycle', () => {
       'prepare\nteardown\n'
     );
     const records = await listRecords();
+    expect(records['ws-contended']?.runtime?.notices ?? []).toEqual([]);
     expect(records['ws-contended']?.runtime?.activation ?? null).toBeNull();
   });
 

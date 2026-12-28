@@ -49,12 +49,17 @@ export function enrichClaudeUpdate(update: NormalizedEvent, raw: SessionUpdate):
       ? { outputText: rawOutputText(raw)! }
       : {};
 
-  if (claudeToolName(raw) === 'Agent') {
+  const toolName = claudeToolName(raw);
+  // Ninebrains: a phone approval names the tool by this, never by the title (E-03).
+  const namePatch = toolName ? { toolName } : {};
+
+  if (toolName === 'Agent') {
     const asyncLaunch = parseAsyncLaunch(raw);
     return {
       kind: 'subagent',
       operation: normalizedUpdate.kind === 'tool_call' ? 'start' : 'update',
       toolCallId: normalizedUpdate.toolCallId,
+      ...namePatch,
       title: asyncLaunch?.description ?? normalizedUpdate.title ?? 'Agent',
       status: asyncLaunch ? 'in_progress' : (normalizedUpdate.status ?? null),
       parentToolCallId: parentPatch.parentToolCallId ?? normalizedUpdate.parentToolCallId,
@@ -65,9 +70,9 @@ export function enrichClaudeUpdate(update: NormalizedEvent, raw: SessionUpdate):
     };
   }
 
-  if (!parentPatch.parentToolCallId && outputPatch.outputText === undefined)
+  if (!toolName && !parentPatch.parentToolCallId && outputPatch.outputText === undefined)
     return normalizedUpdate;
-  return { ...normalizedUpdate, ...parentPatch, ...outputPatch };
+  return { ...normalizedUpdate, ...namePatch, ...parentPatch, ...outputPatch };
 }
 
 type ClaudeMeta = {

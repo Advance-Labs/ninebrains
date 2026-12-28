@@ -1,5 +1,6 @@
 import type { HostDependencyError } from '@emdash/core/primitives/host-dependencies/api';
 import type { PluginIconAsset } from '@emdash/shared/plugins';
+import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import type { ProviderCustomConfig } from '@core/primitives/app-settings/api';
 
 // ---------------------------------------------------------------------------
@@ -212,6 +213,19 @@ export type AgentCapabilities = {
 
 export function agentSupportsAcp(capabilities: AgentCapabilities | undefined | null): boolean {
   return capabilities?.acp.kind === 'supported';
+}
+
+/**
+ * Ninebrains: H-05. Whether a new session here may use Chat UI. With the factory on it needs its
+ * credential limits, which exist only on this computer and never for an automation. Main refuses
+ * the rest (`acp-agent-limits.ts`).
+ */
+export function offersChatUi(
+  capabilities: AgentCapabilities | undefined | null,
+  { connectionId, automation = false }: { connectionId: string | undefined; automation?: boolean }
+): boolean {
+  if (FACTORY_ENABLED && (connectionId !== undefined || automation)) return false;
+  return agentSupportsAcp(capabilities);
 }
 
 export function agentSupportsInitialPromptDelivery(

@@ -78,6 +78,7 @@ export interface LaneAgentFeedPort {
 export type LaneLaunchOverrides = {
   extraArgs: string[];
   providerVars: Record<string, string>;
+  gitCredentials?: { mode: 'none' };
 };
 
 /** What upstream is about to launch, so the Brain can guard and scope it. */

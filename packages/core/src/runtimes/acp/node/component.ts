@@ -28,6 +28,8 @@ import { userShellEnvContract } from '#services/shell-env/api';
 export const acpComponentConfigSchema = z.object({
   attachmentsDir: z.string().min(1),
   intentsFilePath: z.string().min(1).optional(),
+  /** Ninebrains: H-05, refuse every session that brings no limits. */
+  requireLimits: z.boolean().optional(),
   lifecycle: z
     .object({
       session: idlePolicyConfigSchema.optional(),
@@ -87,6 +89,7 @@ export function createAcpComponent(options: CreateAcpComponentOptions) {
         },
         attachmentStore,
         intents,
+        requireLimits: config.requireLimits,
         conversationReports: createConversationLifecycleReporter({
           client: dependencies.conversations,
           logger: runtimeLogger,

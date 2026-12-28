@@ -131,6 +131,36 @@ describe('SEC-18 reviewer cannot write the worktree', () => {
   });
 });
 
+describe('spawnReviewer spend', () => {
+  it('reports what a job review cost, with the profile it ran on, even when it fails', async () => {
+    const usage = { inputTokens: 7, outputTokens: 3 };
+    const spends: unknown[] = [];
+    let ok = true;
+    const spawnReviewer = createSpawnReviewer({
+      supervisor: {
+        run: async () =>
+          ({ ok, text: VERDICT, reason: 'error', errors: [], usage, costUsd: 1.5 }) as never,
+      },
+      checkoutRoot: checkouts,
+      laneWorktrees: () => lanePaths,
+      route: () => ({
+        provider: 'claude',
+        routing: { auth: { mode: 'profile', profile: { id: 'p1' } as never } },
+      }),
+      onSpend: async (...spend) => void spends.push(spend),
+    });
+
+    await spawnReviewer('p', opts({ jobId: 'job-1' }));
+    ok = false;
+    await expect(spawnReviewer('p', opts({ jobId: 'job-1' }))).rejects.toThrow(/Reviewer run/);
+    ok = true;
+    await spawnReviewer('p', opts());
+
+    expect(spends).toHaveLength(2);
+    expect(spends[0]).toEqual(['job-1', 'p1', expect.objectContaining({ usage, costUsd: 1.5 })]);
+  });
+});
+
 describe('spawnReviewer options', () => {
   it('copies attachments into the checkout and lists them in the prompt', async () => {
     const evidenceDir = join(userData, 'ninebrains', 'evidence', 'job-1', '1');

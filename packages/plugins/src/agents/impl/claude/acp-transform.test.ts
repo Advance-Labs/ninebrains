@@ -71,6 +71,7 @@ describe('enrichClaudeUpdate', () => {
     expect(enrichClaudeUpdate(makeToolCall(), start)).toMatchObject({
       kind: 'subagent',
       operation: 'start',
+      toolName: 'Agent',
     });
     expect(enrichClaudeUpdate(makeToolUpdate(), update)).toMatchObject({
       kind: 'subagent',
@@ -134,10 +135,10 @@ describe('enrichClaudeUpdate', () => {
     expect(enrichClaudeUpdate(update, raw)).toBe(update);
   });
 
-  it('is identity for tool_call when parentToolUseId is absent', () => {
+  it('carries only the tool name when parentToolUseId is absent', () => {
     const update = makeToolCall();
     const raw = makeRaw({ claudeCode: { toolName: 'Bash' } });
-    expect(enrichClaudeUpdate(update, raw)).toBe(update);
+    expect(enrichClaudeUpdate(update, raw)).toEqual({ ...update, toolName: 'Bash' });
   });
 
   it('is identity for tool_call when parentToolUseId is not a string', () => {
@@ -182,7 +183,7 @@ describe('enrichClaudeUpdate', () => {
       rawOutput: 'raw output',
     } as unknown as SessionUpdate;
 
-    expect(enrichClaudeUpdate(update, raw)).toBe(update);
+    expect(enrichClaudeUpdate(update, raw)).toEqual({ ...update, toolName: 'Bash' });
   });
 
   it('removes a description echoed by Claude command metadata', () => {

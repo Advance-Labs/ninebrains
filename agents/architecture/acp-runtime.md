@@ -39,9 +39,10 @@ not mix cross-session routing with per-session state projection.
   ready. It does not own the conversation-lifetime projection or retained rematerialization
   descriptor.
 - The ACP connection source owns provider processes through `createResourceCache`.
-  Cache identity includes provider, cwd, and an opaque fingerprint of the requested environment;
+  Cache identity includes provider, cwd, and opaque fingerprints of the requested environment and
+  the session limits (Ninebrains, H-05: `limits` on the start input, never persisted);
   the process route id stays provider/cwd plus generation and can host multiple ACP sessions with
-  the same environment.
+  the same environment and limits.
 - Models under `packages/core/src/acp/models/` are the shared vocabulary for
   reducer output, live model state, and the public ACP API contract.
 - Runtime implementation code lives under `packages/core/src/runtimes/acp/node/`; the portable

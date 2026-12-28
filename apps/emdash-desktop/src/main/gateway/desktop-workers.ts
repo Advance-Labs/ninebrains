@@ -69,6 +69,7 @@ import { automationRuntimePaths } from '@core/features/automations/node/runtime-
 import { GitHubApiAuthService } from '@core/features/github/api/node/services/github-api-auth-service';
 import { githubApiBaseUrlForHost } from '@core/features/github/api/node/services/github-api-base-url';
 import { mementoSweepPolicies } from '@core/manifests/shared/memento-catalog';
+import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import { mementosWireContract, type MementosWireContract } from '@core/primitives/mementos/api';
 import { mementosComponent } from '@core/services/mementos/node';
 import { pullRequestsContract, type PullRequestsContract } from '@core/services/pull-requests/api';
@@ -258,6 +259,8 @@ function startDesktopWorkersWithHost(
         },
         attachmentsDir: join(app.getPath('userData'), 'acp-attachments'),
         intentsFilePath: sessionIntentFilePaths().acp,
+        // Ninebrains: H-05. An automation, or a session from before the restart, brings none.
+        requireLimits: FACTORY_ENABLED,
       })
     );
     return { client: await worker.ready(), worker };
@@ -468,6 +471,8 @@ function startDesktopWorkersWithHost(
               conversationIndex: conversationsClient,
             },
             dbFile: paths.dbFile,
+            // Ninebrains: H-05. Automations start no session; only a person's sessions get the limits.
+            sessionsOff: FACTORY_ENABLED,
           })
         );
         automationsWorkerRef.current = worker;
