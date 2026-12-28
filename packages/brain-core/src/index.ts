@@ -7,6 +7,7 @@ export {
   assertTransition,
   canTransition,
   isTerminal,
+  type FactoryRequeue,
 } from './state-machine';
 export { ancestors, cycleIfAdded, findCycle, pathBetween, type EdgeLike } from './dag';
 export {
@@ -43,7 +44,7 @@ export {
 } from './store/sqlite/connection';
 export { Brain, type BrainOptions } from './brain/brain';
 export type { GateFloorResolver } from './brain/context';
-export type { CreateJobInput, GateOutcomeInput } from './brain/jobs';
+export type { CreateJobInput, FactoryJobInput, GateOutcomeInput } from './brain/jobs';
 export type { SendMessageInput } from './brain/mailbox';
 export type { CompileResult, PlanInput, PlanNode } from './brain/plan';
 export { pickLane, type RoutableJob, type RoutingHistory } from './dispatch/route';
