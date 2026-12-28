@@ -1,4 +1,4 @@
-import { watch, type FSWatcher } from 'node:fs';
+import { statSync, watch, type FSWatcher } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -120,6 +120,8 @@ export class ConfigModel<T> {
   }
 }
 
+const POLL_MS = 500;
+
 export type ConfigFileWatcher = {
   dispose(): void;
 };
@@ -129,6 +131,10 @@ export type ConfigFileWatcher = {
  * (e.g. a host settings file): watches the containing directory so create/delete of
  * the file itself is seen, debounces bursts, and calls `onChange` once per settle.
  * The directory must exist; the file need not.
+ *
+ * Ninebrains: it also looks at the file twice a second. On macOS `fs.watch` starts in the
+ * background, and again for each watch the process adds or closes; it never reports what happens
+ * meanwhile, so an edit could stay unseen until the next one.
  */
 export function watchConfigFile(
   filePath: string,
@@ -140,6 +146,21 @@ export function watchConfigFile(
   const caseSensitive = options?.caseSensitive ?? process.platform !== 'win32';
   let timer: NodeJS.Timeout | null = null;
   let disposed = false;
+  const settle = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      if (!disposed) onChange();
+    }, debounceMs);
+  };
+  let seen = fileStamp(filePath);
+  const poll = setInterval(() => {
+    const current = fileStamp(filePath);
+    if (current === seen) return;
+    seen = current;
+    settle();
+  }, POLL_MS);
+  poll.unref();
   const watcher: FSWatcher = watch(path.dirname(filePath), (_event, changed) => {
     if (disposed) return;
     if (
@@ -150,19 +171,26 @@ export function watchConfigFile(
     ) {
       return;
     }
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(() => {
-      timer = null;
-      if (!disposed) onChange();
-    }, debounceMs);
+    settle();
   });
   return {
     dispose() {
       disposed = true;
+      clearInterval(poll);
       if (timer) clearTimeout(timer);
       watcher.close();
     },
   };
+}
+
+/** Changes whenever the file is written, replaced, created or deleted. */
+function fileStamp(filePath: string): string {
+  try {
+    const { ino, size, mtimeMs, ctimeMs } = statSync(filePath);
+    return `${ino}:${size}:${mtimeMs}:${ctimeMs}`;
+  } catch {
+    return 'missing';
+  }
 }
 
 function isErrno(error: unknown, code: string): boolean {

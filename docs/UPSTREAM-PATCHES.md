@@ -2459,3 +2459,40 @@ Emdash changes:
 | File | Change | Why |
 |---|---|---|
 | `apps/workspace-server/tsdown.config.ts` | Defines `ws`'s own switches `WS_NO_BUFFER_UTIL` and `WS_NO_UTF_8_VALIDATE` at build time | The gateway bundles `ws`, which asks for two native add-ons that no artifact ships. `package.ts` refused the bundle, so no server could be packaged or put in an image |
+
+## 179. Three races behind tests that failed now and then (`sf/gap-tests`)
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/runtimes/workspace-registry/node/create-worktree.ts`, `delete-worktree.ts` | `git worktree prune` runs only when a listed worktree's directory is gone, and never during a `git worktree add` in that repository | Git makes a new worktree's admin directory before it locks it. The prune of one creation (or deletion) could delete the entry another creation was making, which then failed with `could not open '.git/worktrees/<name>/gitdir'` and left its branch behind |
+| `packages/core/src/runtimes/workspace-registry/node/git-schedule.ts`, `git-context.ts` | `WorktreePruneLocks`, one per git context | Adds still run together; only a prune that is needed waits for them |
+| `packages/core/src/services/config-model/node/config-model.ts` | `watchConfigFile` also compares the file's stat every 500 ms | On macOS `fs.watch` starts in the background and drops what happens before that, so an edit of the host settings could stay unseen until the next one |
+| `packages/core/src/runtimes/host-settings/node/runtime.ts` | Comment only | It said there is no poll |
+| `packages/core/src/runtimes/workspace-registry/node/create-worktree.test.ts`, `packages/core/src/services/config-model/node/config-model.test.ts` | Tests for both | |
+
+The fake agent in `shared-host.db.test.ts` (fork code) handles SIGWINCH before it reads its size.
+tmux starts an agent at 80x24, and Node lost a resize that came between the two.
+
+## 180. The worktree prune check follows git's own rule (`sf/gap-tests`)
+
+Section 179 pruned only when a worktree's directory was gone. Git calls an entry stale when the
+worktree's `.git` is gone, so a deleted worktree whose directory came back (a dev server writing its
+cache during the `rm -rf`) kept its branch, and every later creation on that branch failed.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/runtimes/workspace-registry/node/create-worktree.ts` | `pruneStaleWorktrees` checks `<worktree>/.git` of each linked worktree that is not locked | Clears such an entry again; a locked worktree on an unmounted drive, or an add in flight, causes no prune |
+| `packages/core/src/runtimes/workspace-registry/node/create-worktree.test.ts` | Tests for creation, deletion and a locked worktree | |
+
+## 181. A creation survives a prune started by someone's commit (`sf/gap-tests`)
+
+Since git 2.54, automatic maintenance runs `git worktree prune` after any commit when it sees an
+entry to prune. An entry that `git worktree add` has made and not yet locked looks like one. So an
+agent's commit could delete it: the creation failed with `could not open
+'.git/worktrees/<name>/locked'` and left its branch behind. Section 179 covers only the app's own
+prunes.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/runtimes/workspace-registry/node/git-schedule.ts`, `create-worktree.ts` | That error runs the add again, on the branch the first try made | The prune runs in another process, so no lock in the app can hold it back |
+| `packages/core/src/runtimes/workspace-registry/node/create-worktree.test.ts` | Tests for a new and an existing branch; the test's own git calls run no maintenance | The setup's commit pruned the unfinished entry the test had made (CI, git 2.56.1) |

@@ -3,6 +3,7 @@ import { createBoundExec, type BoundExec, type ExecOptions } from '#services/exe
 import { hardenGitExec } from '#services/exec/api/hardened-git';
 import {
   GitSchedule,
+  WorktreePruneLocks,
   WorktreeWriteLocks,
   type GitScheduleOptions,
   type GitWorkTier,
@@ -28,6 +29,7 @@ export type CreateRegistryGitContextOptions = GitScheduleOptions & {
 export type RegistryGitContext = {
   schedule: GitSchedule;
   locks: WorktreeWriteLocks;
+  pruneLocks: WorktreePruneLocks;
   /** The budgeted git exec factory — {@link createRegistryGitExec} bound to `schedule`. */
   exec(cwd: string, options?: RegistryGitExecOptions): BoundExec;
 };
@@ -41,6 +43,7 @@ export function createRegistryGitContext(
   return {
     schedule,
     locks: new WorktreeWriteLocks(),
+    pruneLocks: new WorktreePruneLocks(),
     exec: (cwd, execOptions) => createRegistryGitExec(schedule, env, cwd, execOptions),
   };
 }

@@ -31,7 +31,7 @@ export type HostSettingsRuntimeOptions = {
 /**
  * Owns the per-host settings file (spec: activation-scripts-via-terminals, host
  * settings): lenient reads through the shared config model, a watcher so
- * out-of-band edits go live without a poll, and a serialized update path that
+ * out-of-band edits go live by themselves, and a serialized update path that
  * preserves unknown keys in the file.
  */
 export class HostSettingsRuntime {

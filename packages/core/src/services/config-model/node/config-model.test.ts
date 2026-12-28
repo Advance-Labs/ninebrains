@@ -1,8 +1,14 @@
+import { watch, type FSWatcher } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfigModel, readConfigFile, watchConfigFile } from './config-model';
+
+vi.mock('node:fs', async (importOriginal) => {
+  const original = await importOriginal<typeof import('node:fs')>();
+  return { ...original, watch: vi.fn(original.watch) };
+});
 
 describe('readConfigFile', () => {
   let dir: string;
@@ -205,6 +211,25 @@ describe('watchConfigFile', () => {
           new Promise<string>((resolve) => setTimeout(() => resolve('timeout'), 2_000)),
         ])
       ).resolves.toBe('changed');
+    } finally {
+      watcher.dispose();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('notices a write that the operating system never reports', async () => {
+    // macOS starts watching in the background, and drops what happens before that.
+    vi.mocked(watch).mockReturnValueOnce({ close: () => undefined } as unknown as FSWatcher);
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'config-watch-'));
+    const file = path.join(dir, 'settings.json');
+    const onChange = vi.fn();
+    const watcher = watchConfigFile(file, onChange, { debounceMs: 0 });
+    try {
+      await writeFile(file, '{}');
+      await vi.waitFor(() => expect(onChange).toHaveBeenCalled(), 2_000);
+      onChange.mockClear();
+      await rm(file);
+      await vi.waitFor(() => expect(onChange).toHaveBeenCalled(), 2_000);
     } finally {
       watcher.dispose();
       await rm(dir, { recursive: true, force: true });
