@@ -108,6 +108,26 @@ describe('executeCreateWorktree resolve-base', () => {
     expect(git(worktreePath, 'branch', '--show-current')).toBe('feature/vanished');
   });
 
+  it('frees the branch of a deleted worktree whose directory came back without .git', async () => {
+    const repoPath = await makeRepo(root, 'repo');
+    const deadPath = path.join(root, 'dead-wt');
+    git(repoPath, 'worktree', 'add', '-b', 'feature/half-gone', deadPath, 'main');
+    // rm -rf while a dev server still writes its cache there.
+    await fs.rm(deadPath, { recursive: true, force: true });
+    await fs.mkdir(path.join(deadPath, 'node_modules'), { recursive: true });
+
+    const result = await executeCreateWorktree({
+      git: gitContext,
+      repositoryPath: repoPath,
+      worktreePath: path.join(root, 'other-wt'),
+      branch: 'feature/half-gone',
+      baseRef: 'main',
+      onStage: () => {},
+    });
+
+    expect(result).toMatchObject({ status: 'succeeded', createdWorktree: true });
+  });
+
   it('fetches only the missing remote-shaped base ref — no tags, no other branches', async () => {
     const seed = await makeRepo(root, 'seed');
     git(seed, 'checkout', '-b', 'feature/base');
@@ -364,6 +384,31 @@ describe('worktree creation next to other worktree work in the repository', () =
     });
     expect(deleted).toEqual({ status: 'succeeded' });
     await expect(fs.access(admin)).resolves.toBeUndefined();
+  });
+
+  it('a locked worktree whose directory is missing causes no prune', async () => {
+    await create('wt-a');
+    git(repoPath, 'worktree', 'lock', path.join(root, 'wt-a'));
+    await fs.rm(path.join(root, 'wt-a'), { recursive: true });
+    const admin = await startAdd('other');
+    expect(await create('wt-b')).toMatchObject({ status: 'succeeded' });
+    await expect(fs.access(admin)).resolves.toBeUndefined();
+  });
+
+  it('a deletion clears a deleted sibling whose directory came back without .git', async () => {
+    await create('wt-a');
+    await create('wt-b');
+    await fs.rm(path.join(root, 'wt-b'), { recursive: true });
+    await fs.mkdir(path.join(root, 'wt-b'));
+    const deleted = await executeDeleteWorktree({
+      git: gitContext,
+      repositoryPath: repoPath,
+      worktreePath: path.join(root, 'wt-a'),
+      deleteBranch: true,
+      branchHint: null,
+    });
+    expect(deleted).toEqual({ status: 'succeeded' });
+    expect(git(repoPath, 'worktree', 'list', '--porcelain')).not.toContain('wt-b');
   });
 
   it('a prune that is needed waits for the adds in flight', async () => {

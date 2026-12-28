@@ -73,7 +73,7 @@ export async function executeCreateWorktree(
     }
     // A worktree deleted with rm -rf (Finder, another agent) leaves an admin entry that
     // would read as `existing` here and still claim its branch for the re-add. Prune drops
-    // only entries whose directories are gone; locked ones are kept.
+    // only entries whose `.git` is gone; locked ones are kept.
     await pruneStaleWorktrees(execution.git, exec, execution.repositoryPath);
     existing = (await listWorktreePaths(exec)).has(
       nativePathIdentityKey(await canonicalOrResolved(execution.worktreePath))
@@ -258,17 +258,21 @@ async function rollback(
 }
 
 /**
- * Drops the entries of worktrees whose directory is gone. Ninebrains: only when there is one, and
- * never during an add, because a prune can delete the entry an add is making (`WorktreePruneLocks`).
+ * Drops the entries of deleted worktrees. Ninebrains: only when there is one, and never during an
+ * add, because a prune can delete the entry an add is making (`WorktreePruneLocks`).
  */
 export async function pruneStaleWorktrees(
   git: RegistryGitContext,
   exec: BoundExec,
   repositoryPath: string
 ): Promise<void> {
+  // Git's own rule: an entry is stale when the worktree's `.git` is gone, even if its directory is
+  // back, and a locked one is kept. Checked here because git before 2.31 prints no `prunable` line.
+  // The first entry is the repository itself, which has no `.git` when it is bare.
+  const linked = (await listWorktrees(exec)).slice(1).filter((worktree) => !worktree.locked);
   const present = await Promise.all(
-    (await listWorktrees(exec)).map((worktree) =>
-      fs.lstat(worktree).then(
+    linked.map((worktree) =>
+      fs.lstat(path.join(worktree.path, '.git')).then(
         () => true,
         () => false
       )
@@ -278,16 +282,24 @@ export async function pruneStaleWorktrees(
   await git.pruneLocks.whilePruning(repositoryPath, () => exec.exec(['worktree', 'prune']));
 }
 
-async function listWorktrees(exec: BoundExec): Promise<string[]> {
+async function listWorktrees(exec: BoundExec): Promise<Array<{ path: string; locked: boolean }>> {
   const result = await exec.exec(['worktree', 'list', '--porcelain']);
-  return result.stdout
-    .split('\n')
-    .filter((line) => line.startsWith('worktree '))
-    .map((line) => line.slice('worktree '.length));
+  const worktrees: Array<{ path: string; locked: boolean }> = [];
+  for (const line of result.stdout.split('\n')) {
+    if (line.startsWith('worktree ')) {
+      worktrees.push({ path: line.slice('worktree '.length), locked: false });
+    } else if (/^locked( |$)/.test(line)) {
+      const current = worktrees.at(-1);
+      if (current) current.locked = true;
+    }
+  }
+  return worktrees;
 }
 
 async function listWorktreePaths(exec: BoundExec): Promise<Set<string>> {
-  const paths = await Promise.all((await listWorktrees(exec)).map(canonicalOrResolved));
+  const paths = await Promise.all(
+    (await listWorktrees(exec)).map((worktree) => canonicalOrResolved(worktree.path))
+  );
   return new Set(paths.map((worktree) => nativePathIdentityKey(worktree)));
 }
 

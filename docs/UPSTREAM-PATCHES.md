@@ -2433,3 +2433,14 @@ by design.
 
 The fake agent in `shared-host.db.test.ts` (fork code) handles SIGWINCH before it reads its size.
 tmux starts an agent at 80x24, and Node lost a resize that came between the two.
+
+## 177. The worktree prune check follows git's own rule (`sf/gap-tests`)
+
+Section 176 pruned only when a worktree's directory was gone. Git calls an entry stale when the
+worktree's `.git` is gone, so a deleted worktree whose directory came back (a dev server writing its
+cache during the `rm -rf`) kept its branch, and every later creation on that branch failed.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/runtimes/workspace-registry/node/create-worktree.ts` | `pruneStaleWorktrees` checks `<worktree>/.git` of each linked worktree that is not locked | Clears such an entry again; a locked worktree on an unmounted drive, or an add in flight, causes no prune |
+| `packages/core/src/runtimes/workspace-registry/node/create-worktree.test.ts` | Tests for creation, deletion and a locked worktree | |
