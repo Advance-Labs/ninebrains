@@ -11,8 +11,9 @@ import {
 export const CLAUDE_SETTINGS_PATH = 'settings.json';
 
 /**
- * Claude's Notification events carry no `notification_type` field.
- * Classify by examining the message text:
+ * Claude's Notification events name their `notification_type`. Ninebrains: it is read first (F10),
+ * because the text of an elicitation dialog looks like an idle prompt. Older versions send none,
+ * and later ones may send a type we do not know. Those are classified by the message text:
  *   /permission|approval/i → permission_prompt
  *   everything else        → idle_prompt (agent waiting / done)
  *
@@ -39,16 +40,13 @@ function parseClaudeHookEvent(
 }
 
 function parseClaudeNotification(body: Record<string, unknown>): CanonicalHookEvent {
-  const message = typeof body.message === 'string' ? body.message : '';
-  const notificationType = /permission|approval/i.test(message)
-    ? ('permission_prompt' as const)
-    : ('idle_prompt' as const);
+  const event = defaultHookEventParser('notification', body);
+  if (event.kind !== 'status' || event.notificationType) return event;
   return {
-    kind: 'status',
-    type: 'notification',
-    notificationType,
-    message: message || undefined,
-    title: typeof body.title === 'string' ? body.title : undefined,
+    ...event,
+    notificationType: /permission|approval/i.test(event.message ?? '')
+      ? 'permission_prompt'
+      : 'idle_prompt',
   };
 }
 

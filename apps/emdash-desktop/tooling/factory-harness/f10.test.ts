@@ -1,10 +1,6 @@
 /**
  * F10, stage A: attended Claude TUI sessions that block, fail, finish, flap, block while focused
  * and sleep. The stage C part (the answerless phone notice) is `f10-phone.test.ts`.
- *
- * F10 has NOT passed. One gap belongs to another lane, written below as `it.fails` with the
- * required assertions. Drop `.fails` with the fix.
- * - An elicitation dialog is read as `idle_prompt` (provider plugin).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startDesktop, type Desktop } from './desktop';
@@ -56,9 +52,7 @@ describe.skipIf(process.platform === 'win32')('F10 attended sessions', () => {
     expect(desktop.delivered.map((n) => n.sound)).toEqual(['needs_attention', 'needs_attention']);
   });
 
-  // Ninebrains: known defect, for the provider owner. `parseClaudeNotification` ignores
-  // `notification_type`.
-  it.fails('KNOWN DEFECT: puts an elicitation dialog in Needs you with one notification', async () => {
+  it('puts an elicitation dialog in Needs you with one notification', async () => {
     desktop = await startDesktop();
     const session = await desktop.startSession('elicitation');
     await session.prompt();

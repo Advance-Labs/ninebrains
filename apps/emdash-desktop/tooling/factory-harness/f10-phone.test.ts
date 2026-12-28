@@ -1,8 +1,6 @@
 /**
  * F10, stage C: what the phone hears of attended Claude TUI sessions. From the hook command through
  * the app's own filter and bridge to a real push and the phone's choices.
- *
- * Not passed for the elicitation dialog: the defect of `f10.test.ts` hides it here too.
  */
 import { openFixture } from '@tooling/utils/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -86,7 +84,7 @@ describe.skipIf(process.platform === 'win32')('F10 on the phone', () => {
     expect(pushes.map(({ payload }) => payload.kind)).toEqual(['needs_you']);
   });
 
-  it.fails('KNOWN DEFECT: is told about an elicitation dialog as well', async () => {
+  it('is told about an elicitation dialog as well', async () => {
     const { open } = await heardByPhone();
     expect(new Set(open.map((e) => e.subject.taskId))).toEqual(new Set(['dialog', 'permission']));
   });
