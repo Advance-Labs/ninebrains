@@ -78,13 +78,17 @@ becomes an escalation. `send()` in `node/drafts/` is the only code that posts, o
 - **Audit before acting.** A send writes its entry first, so a crash loses a reply and never repeats
   one.
 - `api/` must stay browser-safe: the phone imports it.
-- With `FACTORY_ENABLED` on, ACP sessions and automations are refused, because no credential limit
-  reaches them. See SEC-48 to SEC-55 in the [threat model](../../docs/THREAT-MODEL.md).
+- With `FACTORY_ENABLED` on, automations are refused. An ACP session starts only with the limits of an
+  attended terminal session: `resolveAcpAgentLimits` decides them in desktop main, `limits` on the
+  ACP start input carries them, and the ACP runtime applies them last to the agent process and its
+  terminals. With `requireLimits` it starts no process without them. A new limit on terminal
+  sessions (`tui-conversation-provider.ts`) must be added there too. See SEC-48 to SEC-55 in the [threat model](../../docs/THREAT-MODEL.md).
 
 ## Limits
 
-- ACP is the only source of a `permission` escalation, and ACP is refused while the factory is on. So
-  the phone's permission path works in the harness (F9) and cannot occur in the app today.
+- ACP is the only source of a `permission` escalation. ACP stays refused on another host, in the task
+  of an automation or a factory job, for a provider with extra CLI arguments, and for a provider that
+  cannot apply an MCP or plugin limit it needs (`IAcpBehavior.limitSession`; only Claude has it).
 - The image's `factory.env` (`apps/workspace-server/image/provision.sh`) sets no
   `EMDASH_WS_GATEWAY_LISTEN`, `EMDASH_WS_VAPID_SUBJECT` or `EMDASH_WS_SENTINEL_APP_ID`, and nothing
   reads the `desktop-factory.pub` it writes. An admin does both by hand

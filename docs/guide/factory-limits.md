@@ -43,8 +43,11 @@ back, and the host is down while the computer sleeps.
 
 - Every Apple device in the same iCloud Keychain can approve. So can anyone who has the phone and its
   passcode, until you revoke it.
-- Chat UI is refused while the factory is on, so there are **no permission prompts to answer** from
-  the phone yet. Waiting terminals only tell you to go to the Mac.
+- You can answer permission prompts **only for Chat UI**. Waiting terminals only tell you to go to the
+  Mac.
+- While the factory is on, a chat gets the same limits on tokens, git and MCP servers as a terminal
+  agent. Chat UI is refused where that is not possible: on another machine, in the task of an
+  automation or a factory job, and for an agent with extra CLI arguments in its settings.
 - A request that opens in the same instant as an earlier notification may expire without one.
 
 ## Not proven yet

@@ -40,9 +40,9 @@ hours and the daily number in **Settings → Factory**.
 ## What you can do
 
 - **Permission prompt from a Chat UI agent:** Allow once, Deny or Later, within 10 minutes. If the
-  command does not fit the screen, you can only allow it on the Mac. **Today this never appears:**
-  Chat UI is refused while the factory is on.
-- **A Claude Code terminal that waits:** the phone only says "Go to the Mac to answer this".
+  command does not fit the screen, you can only allow it on the Mac. This is for chats you start
+  yourself on this Mac ([which ones](factory-limits.md#on-the-phone)).
+- **A Claude Code terminal that waits** for a permission or a dialog: the phone only says "Go to the Mac to answer this".
 - **Reply drafted by the [monitor](monitor.md):** Send, Discard or Later, within 48 hours.
 - **Pause factory**, even before you unlock. Resume only on the Mac.
 - Read the fleet, the digest and the host's status. Proposals start on the Mac.

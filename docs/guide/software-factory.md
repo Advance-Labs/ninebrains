@@ -58,8 +58,8 @@ job that sleep interrupts goes back in the queue.
 
 ## While the factory is on
 
-It limits **every** project: Chat UI sessions are refused, automations do not run, and `gh` looks
-signed out to agents unless they have a fine-grained token.
+It limits **every** project: Chat UI works only for your own tasks on this Mac, automations do not run,
+and `gh` looks signed out to agents unless they have a fine-grained token.
 
 When something is wrong: [runbook](factory-runbook.md). What it does not protect:
 [known limits](factory-limits.md).

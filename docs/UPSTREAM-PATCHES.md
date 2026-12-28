@@ -2429,3 +2429,23 @@ inherited from Emdash changes:
 | File | Change | Why |
 |---|---|---|
 | `agents/README.md` | Lists `architecture/factory-runtime.md`; the `software-factory/` entry links its status | The docs map must list every topic page |
+
+## 177. Chat UI sessions with the terminal limits, and F10's dialog (`sf/gap-approvals`)
+
+Replaces the ACP refusal of §133. With `FACTORY_ENABLED` off, no session carries `limits` and nothing
+requires them. The decision is in a fork file, `conversations/node/acp-agent-limits.ts`.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/runtimes/acp/api/schemas.ts` | Optional `limits` on the start input | H-05's limits must travel to the process that starts the agent |
+| `packages/core/src/runtimes/acp/node/connection/source.ts` | Applies the limits last to the agent's environment and its terminals; refuses a session without them under `requireLimits`; the cache key holds a hash of them | One place starts every ACP agent process, and a process must not be shared across limits |
+| `packages/core/src/runtimes/acp/node/runtime/session-materializer.ts` | `noMcp` sends no MCP servers; adds the provider's `limitSession` to new and loaded sessions, and refuses a provider without it | The CLI loads its own MCP servers and plugins unless told not to |
+| `packages/core/src/runtimes/acp/node/{component,worker-spec,worker-spec.test}.ts`, `node/runtime/{runtime,types}.ts` | Pass `requireLimits` through | Automations and restored sessions fail closed |
+| `packages/core/src/services/agent-plugins/api/plugins/capabilities/acp.ts` | Optional `IAcpBehavior.limitSession` | Each adapter has its own way to pass such options |
+| `packages/plugins/src/agents/impl/claude/index.ts` | `limitSession`: `strictMcpConfig` and `enabledPlugins` | The same flags as a terminal session |
+| `packages/plugins/src/agents/impl/claude/hooks.ts`, `hooks.test.ts` | Reads `notification_type` before the message text | F10: an elicitation dialog was read as `idle_prompt` |
+| `apps/emdash-desktop/src/core/features/conversations/node/wire-controller.ts`, `wire-controller.test.ts` | `acp.attach` adds the limits or refuses; the target says whether a person started the task; `getProviderEnv` became `getProviderConfig` | Skipped plugins and extra arguments are needed too |
+| `apps/emdash-desktop/src/core/manifests/node/controllers.ts` | Gives the controller the provider config and the git credential resolver | As above |
+| `apps/emdash-desktop/src/main/gateway/desktop-workers.ts` | `requireLimits: FACTORY_ENABLED` for the local ACP worker | As above |
+| `apps/emdash-desktop/src/core/primitives/agents/api/agent-payload.ts` | `agentSupportsAcp` is upstream's again; new `offersChatUi` | Offers Chat UI where main allows it |
+| `apps/emdash-desktop/src/core/features/conversations/browser/create-conversation-modal.tsx`, `tasks/contributions/browser/task-config/initial-conversation-section.tsx`, `automations/browser/useAutomationFormState.ts` | Use `offersChatUi` | Not on another host, and never for an automation |

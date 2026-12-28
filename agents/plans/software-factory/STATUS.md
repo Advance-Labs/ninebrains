@@ -1,7 +1,7 @@
 # Status
 
-**Stage C integrated on `sf/i-c`; no stage is released.** F10 (A and C, the elicitation dialog) and F20's
-"Open PR" confirm (B) have not passed. F16–F18 (R-C) are Lucas's. Update this page as jobs merge.
+**Stage C integrated on `sf/i-c`; no stage is released.** F20's "Open PR" confirm (B) has not
+passed. F16–F18 (R-C) are Lucas's. Update this page as jobs merge.
 Review rounds 1–7 revisions applied (2026-12-24); see [`00-design.md` → Decisions](00-design.md#decisions).
 This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gate rows.
 
@@ -22,7 +22,7 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
 | Highest SEC number                                                                                                                                       | `683fba892` | SEC-47. This plan starts at SEC-48                         |
 | Last `UPSTREAM-PATCHES.md` section                                                                                                                       | `683fba892` | §122                                                       |
 | F15, stage A part (rows re-derived on a host clock turn `no_signal` after 60 s; no stall), local gated run                                               | `0af34ec66` | Passed                                                     |
-| F10, stage A, local gated run: **not passed**                                                                                                            | `0af34ec66` | 1 scenario is an expected failure (see Known limits)       |
+| F10, stage A, local gated run                                                                                                                            | `de4e885e7` | Passed                                                     |
 | F1, stage B, offline rows (harness `f1`, `f1-credentials`, `release-guard`, `presence`); live rows open (Not checked) | `9bd59222b` | Passed |
 | F3, stage B: real git diffs read and tiered as K-03 does | `9bd59222b` | Passed |
 | F5, stage B: intake to one PR marked ready, others only proposals | `9bd59222b` | Passed |
@@ -35,7 +35,9 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
 | F1, stage C host rows, in the container: `dev` reads no factory or triage file, no GitHub login on the host (with a planted one as control) | `9bda7e500` | Passed |
 | F9: a real ACP request answered from the phone, by a software passkey and by the built app in Chromium; changed input, restart, bad signatures, expiry, desktop away | `6173d81f0` | Passed |
 | F11: every push of every stage C scenario is decrypted and must match `pushPayloadSchema` exactly, or the scenario fails; the weekly test push is sent and its missing ack alarms. Quiet hours are in F19 | `9bda7e500` | Passed |
-| F10, stage C: a permission prompt reaches the phone once, with nothing to answer; idle and finished sessions do not. **Not passed** for the elicitation dialog, an expected failure (Known limits) | `9bda7e500` | 1 of 2 scenarios passes |
+| F10, stage C: a permission prompt or an elicitation dialog reaches the phone once, with nothing to answer; idle and finished sessions do not | `9bda7e500`, dialog `de4e885e7` | Passed |
+| F9 in the app: a chat started through the conversations controller, with the terminal limits on its agent process (fake agent), answered from the phone; refused without limits (harness `f9-app`) | `de4e885e7` | Passed |
+| The real Claude ACP adapter passes the MCP and plugin limits to `claude` (a script), in new and loaded sessions | `de4e885e7` | Passed |
 | Host attached, replaced or removed while the app runs: intake (Pause in both directions, fail closed) and Mission Control follow it | `9bda7e500` | Passed |
 | F12: gateway and pairing refusals; in the container, `dev` on loopback, the sockets, port 844 and packet capture; in Chromium, a page of another origin | `6173d81f0`, container `9a62c8afc` | Passed |
 | F13, F14: monitor against fake GitHub, Slack and Linear with a scripted triage CLI; sends only as the bot, only after an approval, once | `6173d81f0` | Passed |
@@ -104,7 +106,8 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
 - H-05 F1, ran offline against fakes (`src/main/f1-credentials.test.ts`): Brain attended (Claude
   and Codex), plain task (Claude and Codex), factory-dispatched, unattended and reviewer
   (`git credential fill`, `gh auth token`, MCP servers, secret paths and `~/.ssh` in the lane
-  settings); ACP (refused). The lane settings were asserted, not run in Claude Code's sandbox.
+  settings); ACP (`gh`, git, MCP servers, refusals). The lane settings were asserted, not run in
+  Claude Code's sandbox.
 - H-05, git over the `dev` key inside the live lane sandbox (with Claude Code's network proxy).
 - H-05, live PAT scopes: a push touching `.github/workflows/` and a tag push are refused (U-1, I-B).
 - H-05, `ssh -o BatchMode=yes` to zephyr and host `admin` from every lane type (Lucas, U-1 step 10).
@@ -161,12 +164,9 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
   `gh`, the app's OAuth grant, release secrets from a pushed branch). Accepted (R6-sec-B1).
 - The Sentinel App's Issues write on its selected repos could edit, label or close issues if the host
   were compromised; a bot edit only demotes a trusted job (SEC-54).
-- F10: an `elicitation_dialog` shows as "your turn" in Ready for review and notifies nobody, on the Mac or
-  the phone.
-  `parseClaudeNotification` ignores `notification_type`. Follow-up job for the provider owner.
-  R-A must not treat I-A as done until it is fixed.
-- With `FACTORY_ENABLED` on, Chat UI (ACP) sessions are refused in every project, existing ones too:
-  no credential, token or MCP limit reaches that runtime.
+- With `FACTORY_ENABLED` on, a Chat UI (ACP) session starts only with the limits of an attended
+  terminal session. It is refused on another host, in the task of an automation or a factory job, for
+  a provider with extra CLI arguments, and when its limits cannot be resolved.
 - With `FACTORY_ENABLED` on, agent sessions see `gh` as logged out unless their env already holds a
   fine-grained PAT. A lane can still read the keychain directly where nothing sandboxes it (U-1).
 - Sandboxed lanes read one SSH key, `~/.ssh/ninebrains_dev` (or `NINEBRAINS_DEV_SSH_KEY`). Without
@@ -181,9 +181,8 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
   does not use. Nothing is missing on screen. Follow-up for M.
 - `doctor` looks for backups in `/mnt/nb-backups` only, whatever `EMDASH_WS_BACKUP_TARGET` says, and
   `docs/host-image.md` still says that O-06 is not merged. Follow-up for O.
-- **The phone's permission answers cannot occur in the app.** Only ACP sessions raise a `permission`
-  escalation, and ACP is refused while `FACTORY_ENABLED` is on. F9 passes because the harness starts
-  the ACP session itself. Found by R-03; needs a decision before R-C.
+- The phone answers permission prompts of Chat UI only. No run has used a real Claude login, the built
+  app and a real phone together (F16, R-C).
 - **The image leaves the gateway, push and the GitHub source off.** `image/provision.sh` writes no
   `EMDASH_WS_GATEWAY_LISTEN`, `EMDASH_WS_VAPID_SUBJECT` or `EMDASH_WS_SENTINEL_APP_ID`, and `host.env`
   has no field for them. Nothing reads the `desktop-factory.pub` it writes, so `DESKTOP_FACTORY_KEY`
