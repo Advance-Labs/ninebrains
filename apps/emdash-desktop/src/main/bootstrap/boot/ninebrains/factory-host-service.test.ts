@@ -103,6 +103,25 @@ async function setup({
 }
 
 describe('the factory host of a machine', () => {
+  it('starts its followers on each client, and stops them before that client goes', async () => {
+    const h = await setup({ stored: null });
+    await h.service.loaded();
+    const seen: string[] = [];
+    const unfollow = h.service.follow(({ client }) => {
+      seen.push(`start ${client.host}`);
+      return () => seen.push(`stop ${client.host} ${h.service.current() ? 'live' : 'gone'}`);
+    });
+    expect(seen).toEqual([]);
+    await h.service.setGateway(GATEWAY);
+    await h.service.setGateway({ ...GATEWAY, gatewayUrl: 'https://nb-2.example.ts.net' });
+    expect(seen).toEqual([`start ${HOST}`, `stop ${HOST} gone`, 'start nb-2.example.ts.net']);
+    unfollow();
+    unfollow();
+    await h.service.detach();
+    await h.service.setGateway(GATEWAY);
+    expect(seen.slice(3)).toEqual(['stop nb-2.example.ts.net live']);
+  });
+
   it('has nothing to show, and dials nowhere, until a gateway is set', async () => {
     const h = await setup({ stored: null });
     expect(await h.overview()).toMatchObject({ attachment: null, desktopKey: null, devices: [] });

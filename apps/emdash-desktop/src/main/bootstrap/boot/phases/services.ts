@@ -986,8 +986,6 @@ export async function bootServices(
         },
       })
     : undefined;
-  // ponytail: intake and Mission Control take the host as it was at start; an address set later in
-  // Machines reaches them at the next start (the bridge follows at once).
   // Ninebrains: J-03 GitHub issue intake and J-05 host Pause and proposals, dark like the above.
   const intake = FACTORY_ENABLED
     ? createIntake({
@@ -999,13 +997,13 @@ export async function bootServices(
           getToken: (host, context) => githubApiAuthService.getToken(host, context),
         },
         resolveProjectRepositoryUrls,
-        factoryClient: factoryHost?.current()?.client,
+        factoryHost,
       })
     : undefined;
   // Ninebrains: V-05, the host in Mission Control and Settings. Without a gateway it is this Mac only.
   const missionControl = FACTORY_ENABLED
     ? createMissionControlHost({
-        host: factoryHost?.current(),
+        factoryHost,
         brain: ninebrains.brain,
         jobs: () => peek(ninebrains.brain.views.allJobs),
         longHeldLeases,

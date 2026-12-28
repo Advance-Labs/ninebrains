@@ -8,8 +8,8 @@ import type { LandingSync } from '@core/features/landing/node/landing-sync';
 export type FactoryInputs = {
   intake: Pick<IntakeService, 'isCurrent' | 'syncAfterResume'>;
   landing: Pick<LandingSync, 'baseRead'>;
-  /** J-05: absent without a factory host. */
-  hostPause?: Pick<HostPause, 'resume'>;
+  /** J-05: of the factory host attached now; undefined without one. */
+  hostPause?(): Pick<HostPause, 'resume'> | undefined;
 };
 
 export function createFactoryReadiness() {
@@ -23,7 +23,7 @@ export function createFactoryReadiness() {
       inputs.landing.baseRead(job),
     /** Undefined without a factory host: Resume is then this desktop's alone. */
     resumeWithHost: (reason: string, resumeHere: () => Promise<void>) =>
-      inputs?.hostPause?.resume(reason, resumeHere),
+      inputs?.hostPause?.()?.resume(reason, resumeHere),
     onResume: async (): Promise<void> => inputs?.intake.syncAfterResume(),
   };
 }

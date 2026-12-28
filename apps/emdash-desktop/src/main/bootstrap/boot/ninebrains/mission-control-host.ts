@@ -10,7 +10,7 @@ import {
   type FactoryError,
 } from '@emdash/core/runtimes/factory/api';
 import { err, ok, type Result } from '@emdash/shared';
-import type { Scope } from '@emdash/shared/concurrency';
+import { createScope, type Scope } from '@emdash/shared/concurrency';
 import { systemClock, type Clock } from '@emdash/shared/scheduling';
 import { WireError } from '@emdash/wire/rpc';
 import { cell, observe, peek, remote } from '@emdash/wire/state';
@@ -22,7 +22,10 @@ import {
   PresenceRefusedError,
   type FactoryApi,
 } from '@core/features/machines/node/factory-identity/client';
-import type { FactoryHost } from '@core/features/machines/node/factory-identity/host-service';
+import type {
+  FactoryHost,
+  FactoryHostService,
+} from '@core/features/machines/node/factory-identity/host-service';
 import type { GateLease, HostError, HostState } from '@core/features/mission-control/api/contract';
 import type { MissionControlWireService } from '@core/features/mission-control/node/wire-controller';
 import { perConnection } from './escalation-publisher';
@@ -88,8 +91,8 @@ export function medianAnswerMs(escalations: readonly Escalation[]): number | nul
 }
 
 export function createMissionControlHost(deps: {
-  /** Undefined without a gateway address. */
-  host: Pick<FactoryHost, 'client' | 'identity'> | undefined;
+  /** Its host comes, changes and goes with the address set in Machines. */
+  factoryHost: Pick<FactoryHostService, 'follow'> | undefined;
   brain: Pick<BrainService, 'pauseFactory' | 'resumeFactory'>;
   jobs(): readonly BrainJobView[];
   /** This Mac's gate slots (H-06) held for more than 30 minutes. */
@@ -98,7 +101,7 @@ export function createMissionControlHost(deps: {
   clock?: Clock;
   onError(error: unknown): void;
 }): MissionControlWireService {
-  const { host, brain, jobs, longHeldLeases, scope, clock = systemClock } = deps;
+  const { factoryHost, brain, jobs, longHeldLeases, scope, clock = systemClock } = deps;
   const state = cell<HostState | null>(null);
   const leases = cell<GateLease[]>([]);
   const leasePoller = startPoller({
@@ -110,17 +113,20 @@ export function createMissionControlHost(deps: {
     onError: deps.onError,
   });
   scope.add(() => leasePoller.dispose());
+  let host: Pick<FactoryHost, 'client' | 'identity'> | undefined;
   /** The list as the host sends it, closed requests included. */
   let listed: Escalation[] = [];
   let wake = () => {};
 
-  const update = (change: Partial<HostState>) => {
-    const current = peek(state);
-    if (current) state.set({ ...current, ...change });
-  };
-
-  if (host) {
-    const { client } = host;
+  const start = (attached: FactoryHost) => {
+    const { client } = attached;
+    const attachment = createScope({ label: 'mission-control-host' });
+    host = attached;
+    /** A call that ends after its host was replaced says nothing about the next one. */
+    const update = (change: Partial<HostState>) => {
+      const current = peek(state);
+      if (current && host === attached) state.set({ ...current, ...change });
+    };
     state.set({ connection: 'connecting', escalations: [], digest: [], status: null });
     let mismatch = false;
     let watched: Promise<void> | undefined;
@@ -157,9 +163,9 @@ export function createMissionControlHost(deps: {
       onError: deps.onError,
     });
     wake = poller.wake;
-    scope.add(() => poller.dispose());
-    scope.add(client.onConnected(() => poller.wake()));
-    scope.add(
+    attachment.add(() => poller.dispose());
+    attachment.add(client.onConnected(() => poller.wake()));
+    attachment.add(
       perConnection(client, 'factory-escalations', (live) => {
         const list = remote(factoryContract.escalations.list, client.api.escalations.list, {
           scope: live,
@@ -177,12 +183,22 @@ export function createMissionControlHost(deps: {
         );
       })
     );
-  }
+    return () => {
+      void attachment.dispose();
+      host = undefined;
+      listed = [];
+      wake = () => {};
+      state.set(null);
+    };
+  };
+  if (factoryHost) scope.add(factoryHost.follow(start));
 
   const call = <T>(
     run: (api: FactoryApi) => Promise<Result<T, { type: FactoryError }>>
-  ): Promise<Result<T, HostError>> =>
-    host ? attempt(() => run(host.client.api)) : Promise.resolve(err(NO_HOST));
+  ): Promise<Result<T, HostError>> => {
+    const { client } = host ?? {};
+    return client ? attempt(() => run(client.api)) : Promise.resolve(err(NO_HOST));
+  };
 
   return {
     state,

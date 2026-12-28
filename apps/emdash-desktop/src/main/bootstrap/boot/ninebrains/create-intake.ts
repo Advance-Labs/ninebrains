@@ -18,6 +18,7 @@ import {
   PresenceRefusedError,
   type FactoryClient,
 } from '@core/features/machines/node/factory-identity/client';
+import type { FactoryHostService } from '@core/features/machines/node/factory-identity/host-service';
 import type { AppDb } from '@core/services/app-db/node/db';
 import { AppDbKeyValueStore } from '@core/services/app-db/node/key-value-store';
 import { projects } from '@core/services/app-db/node/schema';
@@ -46,12 +47,12 @@ export function createIntake(deps: {
     /** J-02's persisted Pause. */
     factoryGate?: Pick<FactoryBudgetGate, 'load' | 'pause'>;
     /** Lets factory jobs start once this intake has read their issues. */
-    startFactory?(intake: IntakeService, hostPause?: HostPause): void;
+    startFactory?(intake: IntakeService, hostPause: () => HostPause | undefined): void;
   };
   github: FactoryIssueReaderDependencies;
   resolveProjectRepositoryUrls(projectId: string): Promise<string[]>;
-  /** The desktop's one factory client; undefined without a factory host. */
-  factoryClient?: FactoryClient;
+  /** Its client comes, changes and goes with the address set in Machines. */
+  factoryHost?: Pick<FactoryHostService, 'follow'>;
 }): IntakeService {
   const store = new AppDbKeyValueStore<{ settings: FactoryIntakeSettings }>(
     deps.db,
@@ -76,7 +77,9 @@ export function createIntake(deps: {
   };
   const { brain } = deps.ninebrains.brain;
   const identity = USER_IDENTITY;
-  const host = deps.factoryClient && hostConnection(deps.factoryClient);
+  const gate = deps.ninebrains.factoryGate;
+  let hostPause: HostPause | undefined;
+  let hostProposals: HostProposals | undefined;
   const service = new IntakeService({
     brain,
     identity,
@@ -91,29 +94,37 @@ export function createIntake(deps: {
     github: createFactoryIssueReader(deps.github),
     projectForRepo,
     confirmPresence,
-    hostProposals:
-      host &&
-      new HostProposals({
+    hostProposals: () => hostProposals,
+    log,
+  });
+  deps.ninebrains.startFactory?.(service, () => hostPause);
+  if (deps.factoryHost) {
+    const unfollow = deps.factoryHost.follow(({ client }) => {
+      const host = hostConnection(client);
+      hostProposals = new HostProposals({
         host,
         brain,
         identity,
         repos: async () => (await settings.get()).repos,
         projectForRepo,
         log,
-      }),
-    log,
-  });
-  const gate = deps.ninebrains.factoryGate;
-  const hostPause =
-    host && gate
-      ? new HostPause({
+      });
+      hostPause =
+        gate &&
+        new HostPause({
           host,
           gate,
           onError: (error) => log.warn('factory host Pause failed', { error: String(error) }),
-        })
-      : undefined;
-  deps.ninebrains.startFactory?.(service, hostPause);
-  if (hostPause) deps.scope.add(hostPause.start());
+        });
+      const stop = hostPause?.start();
+      return () => {
+        stop?.();
+        hostPause = undefined;
+        hostProposals = undefined;
+      };
+    });
+    deps.scope.add(unfollow);
+  }
   deps.scope.add(service.start());
   return service;
 }

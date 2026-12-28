@@ -44,8 +44,8 @@ export type IntakeDependencies = {
   /** `baseRef` as the project stores it, such as `origin/main`. */
   projectForRepo(repo: string): Promise<{ id: string; baseRef: string | null } | null>;
   confirmPresence(reason: string): Promise<boolean>;
-  /** The factory host's proposals (J-05). Absent without a host. */
-  hostProposals?: Pick<HostProposals, 'sync' | 'confirmStart' | 'settleStarted'>;
+  /** The proposals of the factory host attached now (J-05). Undefined without one. */
+  hostProposals?(): Pick<HostProposals, 'sync' | 'confirmStart' | 'settleStarted'> | undefined;
   log: { warn(message: string, context?: Record<string, unknown>): void };
 };
 
@@ -155,7 +155,7 @@ export class IntakeService {
     // Of a host proposal too it is one question, which also covers `proposals.consume`.
     const host =
       job.source.kind === 'linear-issue' || job.source.kind === 'monitor'
-        ? this.deps.hostProposals
+        ? this.deps.hostProposals?.()
         : undefined;
     const present = host
       ? await host.confirmStart(job.source, reason)
@@ -181,7 +181,7 @@ export class IntakeService {
       return;
     }
     // Not awaited: a host that is away must not hold up GitHub, or a Resume.
-    void this.deps.hostProposals?.sync();
+    void this.deps.hostProposals?.()?.sync();
     const { repos, githubMaintainers } = await this.deps.settings.get();
     for (const configured of repos) {
       const repo = configured.toLowerCase();

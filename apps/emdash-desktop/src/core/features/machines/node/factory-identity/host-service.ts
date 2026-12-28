@@ -4,7 +4,7 @@
  * announce another epoch, and the host would drop what the first published.
  */
 import { PHONE_PAIRING_TTL_MS, type Device } from '@emdash/core/runtimes/factory/api';
-import { err, ok, type Result } from '@emdash/shared';
+import { err, ok, type Result, type Unsubscribe } from '@emdash/shared';
 import { systemClock, type Clock } from '@emdash/shared/scheduling';
 import {
   factoryAttachmentSchema,
@@ -52,16 +52,23 @@ export function createFactoryHostService(deps: FactoryHostServiceDeps) {
     closed: AbortController;
   } | null = null;
   let disposed = false;
+  const followers = new Set<{ start: (host: FactoryHost) => () => void; stop?: () => void }>();
 
   const close = () => {
-    current?.closed.abort();
-    current?.host.client.dispose();
+    const closing = current;
     current = null;
+    closing?.closed.abort();
+    for (const follower of followers) {
+      follower.stop?.();
+      follower.stop = undefined;
+    }
+    closing?.host.client.dispose();
   };
   const attach = (attachment: FactoryAttachment) => {
     close();
     if (disposed) return;
     current = { attachment, host: open(attachment.gatewayUrl), closed: new AbortController() };
+    for (const follower of followers) follower.stop = follower.start(current.host);
   };
 
   const loaded = settings.get().then((stored) => {
@@ -114,6 +121,20 @@ export function createFactoryHostService(deps: FactoryHostServiceDeps) {
     loaded: () => loaded,
     /** The live factory host, for main-side users. It changes when the address does. */
     current: () => current?.host,
+
+    /**
+     * Runs `start` on the attached host now and on each one attached later, and its stop function
+     * before that client goes. Whatever uses the host for longer than one call belongs here.
+     */
+    follow(start: (host: FactoryHost) => () => void): Unsubscribe {
+      const follower = { start, stop: current ? start(current.host) : undefined };
+      followers.add(follower);
+      return () => {
+        followers.delete(follower);
+        follower.stop?.();
+        follower.stop = undefined;
+      };
+    },
 
     async overview(): Promise<Result<FactoryHostOverview, FactoryHostError>> {
       await loaded;

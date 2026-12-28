@@ -87,7 +87,9 @@ async function setup() {
   const jobs: BrainJobView[] = [];
   const scope = createScope({ label: 'test' });
   const service = createMissionControlHost({
-    host: { client, identity },
+    factoryHost: {
+      follow: (start) => start({ client, identity } as never),
+    },
     brain,
     jobs: () => jobs,
     longHeldLeases: () => [],
@@ -346,7 +348,7 @@ it('keeps the desktop-only behaviour without a gateway', async () => {
   const clock = new ManualClock(1_000_000_000);
   let leases = [{ id: '0:1', pid: 7, folder: 'fix-login' }];
   const service = createMissionControlHost({
-    host: undefined,
+    factoryHost: undefined,
     brain,
     jobs: () => [],
     longHeldLeases: () => leases,

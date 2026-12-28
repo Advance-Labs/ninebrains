@@ -1,9 +1,11 @@
 /** J-05 through the real wiring and the real factory client, against a factory in memory. */
 import { createInMemoryFactoryRuntime, type Proposal } from '@emdash/core/runtimes/factory/api';
 import { createVerifier } from '@emdash/core/runtimes/factory/node';
+import { ok } from '@emdash/shared';
 import { createScope } from '@emdash/shared/concurrency';
 import { ManualClock } from '@emdash/shared/testing';
 import type { WebSocketLike } from '@emdash/wire/rpc';
+import { peek } from '@emdash/wire/state';
 import { Brain, InMemoryBrainStore } from '@ninebrains/brain-core';
 import { openFixture } from '@tooling/utils/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -14,12 +16,20 @@ import { USER_IDENTITY } from '@core/features/brain/node/brain-service';
 import { FactoryBudgetGate } from '@core/features/brain/node/budgets';
 import { HOST_PAUSED, type HostPause } from '@core/features/intake/node/host-pause';
 import { createFactoryClient } from '@core/features/machines/node/factory-identity/client';
-import { createFactoryIdentity } from '@core/features/machines/node/factory-identity/identity';
+import {
+  createFactoryHostService,
+  type FactoryHostService,
+} from '@core/features/machines/node/factory-identity/host-service';
+import {
+  createFactoryIdentity,
+  createPinnedPhones,
+} from '@core/features/machines/node/factory-identity/identity';
 import { AppDbKeyValueStore } from '@core/services/app-db/node/key-value-store';
 import { projects } from '@core/services/app-db/node/schema';
 import { log } from '@main/lib/logger';
 import { createIntake } from './create-intake';
 import { acceptSocket, memorySink, socketPair } from './factory-host-fixture';
+import { createMissionControlHost } from './mission-control-host';
 
 const HOST = 'nb.example.ts.net';
 const cleanup: Array<() => unknown> = [];
@@ -69,11 +79,9 @@ async function setup({ repos = ['acme/widgets'] } = {}) {
   const net = { up: true, sockets: [] as WebSocketLike[] };
   let state = DEFAULT_FACTORY_STATE;
 
-  /** The app as it starts; everything it does not persist is new. */
-  const boot = () => {
-    const scope = createScope({ label: 'test' });
-    const client = createFactoryClient({
-      gatewayUrl: `https://${HOST}`,
+  const connect = (gatewayUrl = `https://${HOST}`) =>
+    createFactoryClient({
+      gatewayUrl,
       identity,
       confirmPresence,
       clock,
@@ -85,13 +93,22 @@ async function setup({ repos = ['acme/widgets'] } = {}) {
         return near;
       },
     });
+
+  /** The app as it starts, with `client` attached unless it gets another host service. */
+  const boot = (service?: FactoryHostService) => {
+    const scope = createScope({ label: 'test' });
+    const client = connect();
+    const attached = { follow: (start) => start({ client } as never) } as Pick<
+      FactoryHostService,
+      'follow'
+    >;
     const gate = new FactoryBudgetGate({
       brain,
       budgets: async () => factoryBudgetsSchema.parse({}),
       state: { get: async () => state, set: async (next) => void (state = next) },
       freeDiskGb: async () => 100,
     });
-    let hostPause!: HostPause;
+    let hostPause!: () => Pick<HostPause, 'resume'> | undefined;
     const intake = createIntake({
       db: fixture.db,
       scope,
@@ -107,7 +124,7 @@ async function setup({ repos = ['acme/widgets'] } = {}) {
       resolveProjectRepositoryUrls: async (id) => [
         id === 'p1' ? 'https://github.com/acme/widgets' : 'https://github.com/acme/gadgets',
       ],
-      factoryClient: client,
+      factoryHost: service ?? attached,
     });
     const quit = async () => {
       await scope.dispose();
@@ -115,12 +132,14 @@ async function setup({ repos = ['acme/widgets'] } = {}) {
     };
     cleanup.push(quit);
     return {
+      scope,
       client,
       gate,
       intake,
+      hostPause,
       quit,
       resume: (meanwhile = async () => {}) =>
-        hostPause.resume('resume factory dispatch', async () => {
+        hostPause()!.resume('resume factory dispatch', async () => {
           await gate.resume();
           await meanwhile();
         }),
@@ -142,6 +161,8 @@ async function setup({ repos = ['acme/widgets'] } = {}) {
     runtime,
     brain,
     boot,
+    connect,
+    identity,
     net,
     reconnect,
     confirmPresence,
@@ -258,6 +279,67 @@ describe('host Pause', () => {
     await vi.waitFor(() =>
       expect(h.pause()).toMatchObject({ source: 'host', reason: `disk is low\n${HOST_PAUSED}` })
     );
+  });
+});
+
+describe('a host attached while the app runs', () => {
+  it('pauses both ways at once, again after a new address, and not after a detach', async () => {
+    const h = await setup();
+    let saved: unknown = null;
+    const service = createFactoryHostService({
+      settings: { get: async () => saved, set: async (next) => void (saved = next) },
+      confirmPresence: h.confirmPresence,
+      clock: h.clock,
+      open: (gatewayUrl) => ({
+        client: h.connect(gatewayUrl),
+        identity: h.identity,
+        pinnedPhones: createPinnedPhones(memorySink().sink),
+      }),
+    });
+    await service.loaded();
+    const app = h.boot(service);
+    cleanup.push(() => service.dispose());
+    const missionControl = createMissionControlHost({
+      factoryHost: service,
+      brain: { pauseFactory: async () => ok(), resumeFactory: async () => ok() },
+      jobs: () => [],
+      longHeldLeases: () => [],
+      scope: app.scope,
+      clock: h.clock,
+      onError: () => {},
+    });
+    expect(app.hostPause()).toBeUndefined();
+    expect(peek(missionControl.state)).toBeNull();
+    expect(await missionControl.settings({})).toMatchObject({ error: { type: 'unavailable' } });
+
+    // The second round replaces a live client.
+    for (const gatewayUrl of [`https://${HOST}`, 'https://nb-2.example.ts.net']) {
+      expect(await service.setGateway({ machineId: 'm1', gatewayUrl })).toMatchObject({
+        success: true,
+      });
+      await vi.waitFor(() =>
+        expect(peek(missionControl.state)).toMatchObject({ connection: 'connected' })
+      );
+      expect(await missionControl.settings({})).toMatchObject({ success: true });
+
+      h.runtime.heartbeat.pause('phone', 'away');
+      await vi.waitFor(() => expect(h.pause()).toMatchObject({ paused: true, source: 'host' }));
+      expect(await app.gate.paused()).toBe(true);
+      expect(await app.resume()).toBe('resumed');
+
+      expect(await missionControl.pause({ reason: 'lunch' })).toMatchObject({ success: true });
+      expect(h.runtime.heartbeat.current().paused).toBe(true);
+      await vi.waitFor(() => expect(h.pause().paused).toBe(true));
+      expect(await app.resume()).toBe('resumed');
+    }
+
+    await service.detach();
+    expect(app.hostPause()).toBeUndefined();
+    expect(peek(missionControl.state)).toBeNull();
+    h.runtime.heartbeat.pause('phone', 'away');
+    await settled();
+    expect(h.pause().paused).toBe(false);
+    expect(await missionControl.pause({ reason: 'alone' })).toMatchObject({ success: true });
   });
 });
 

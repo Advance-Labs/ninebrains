@@ -46,7 +46,7 @@ it('does not sync while the stored factory Pause is on, also right after a resta
     resolveProjectRepositoryUrls,
   });
 
-  expect(startFactory).toHaveBeenCalledWith(intake, undefined);
+  expect(startFactory).toHaveBeenCalledWith(intake, expect.any(Function));
   await intake.sync();
   expect(resolveProjectRepositoryUrls).not.toHaveBeenCalled();
 
