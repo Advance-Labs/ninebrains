@@ -4,7 +4,7 @@
  * makes and PR sync, over a local bare repository) and the `claude -p` worker.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -338,7 +338,9 @@ export async function startFactoryWorld(options: WorldOptions = {}) {
       return ok({ path });
     },
     async deleteTask(_projectId, taskId) {
-      git(project, 'worktree', 'remove', '--force', join(root, 'jobs', taskId));
+      const path = join(root, 'jobs', taskId);
+      // Like the app's: a Task that never was, or is gone, is a no-op.
+      if (existsSync(path)) git(project, 'worktree', 'remove', '--force', path);
     },
   };
 
@@ -593,7 +595,14 @@ export async function startFactoryWorld(options: WorldOptions = {}) {
     async until(check: () => boolean): Promise<void> {
       await vi.waitFor(
         () => {
-          if (!check()) throw new Error(`not yet. errors: ${errors.join(' | ')}`);
+          if (check()) return;
+          const states = jobs().map((j) => [
+            j.state,
+            j.reason,
+            j.landing?.state,
+            j.landing?.reason,
+          ]);
+          throw new Error(`not yet. ${JSON.stringify(states)} errors: ${errors.join(' | ')}`);
         },
         { timeout: 20_000, interval: 20 }
       );

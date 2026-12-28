@@ -67,7 +67,7 @@ describe.skipIf(process.platform === 'win32')('F24 secrets and history', () => {
       writeFileSync(join(cwd, 'uncommitted.txt'), 'not committed\n');
     });
 
-    expect(job.landing?.state).toBe('pr_open');
+    expect(job.landing).toMatchObject({ state: 'pr_open', reason: null });
     const branch = `factory/${job.id}`;
     expect(git(world.remote, 'rev-list', '--count', `main..${branch}`)).toBe('1');
     expect(git(world.remote, 'rev-parse', `${branch}^`)).toBe(

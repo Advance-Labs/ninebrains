@@ -222,6 +222,7 @@ export async function startDesktop(options: { missionControl?: boolean } = {}) {
 
   return {
     db,
+    signals,
     jobs,
     delivered,
     conversations,

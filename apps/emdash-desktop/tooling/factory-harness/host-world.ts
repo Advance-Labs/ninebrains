@@ -13,11 +13,13 @@ import { DatabaseSync } from 'node:sqlite';
 import tls from 'node:tls';
 import {
   FACTORY_API_VERSION,
+  pushPayloadSchema,
   type EscalationInput,
   type FleetPublish,
   type FleetRow,
   type HostConfig,
   type MonitorConfig,
+  type PushPayload,
   type SecretName,
   type VerdictBinding,
   type VerdictProof,
@@ -137,7 +139,7 @@ function decryptPush(body: Buffer, keys: ECDH, auth: Buffer): unknown {
 export interface SentPush {
   at: number;
   /** Decrypted with the phone's keys. */
-  payload: { v: number; kind: string; count: number; ref: string | null };
+  payload: PushPayload;
 }
 
 export interface HostWorldOptions {
@@ -168,6 +170,8 @@ export async function startHostWorld(options: HostWorldOptions = {}) {
 
   const pushes: SentPush[] = [];
   const pushFailures: number[] = [];
+  /** F11, in every scenario: a push with anything else in it fails the scenario when it stops. */
+  const badPushes: unknown[] = [];
   const subscriptions = new Map<string, (body: Buffer) => unknown>();
   const deadMan: { at: number; url: string }[] = [];
   const refused: string[] = [];
@@ -185,7 +189,9 @@ export async function startHostWorld(options: HostWorldOptions = {}) {
       const status = pushFailures.shift();
       if (status) return new Response(null, { status });
       const body = Buffer.from(await new Response(init.body).arrayBuffer());
-      pushes.push({ at: clock.now(), payload: open(body) as SentPush['payload'] });
+      const payload = open(body);
+      if (!pushPayloadSchema.safeParse(payload).success) badPushes.push(payload);
+      pushes.push({ at: clock.now(), payload: payload as PushPayload });
       return new Response(null, { status: 201 });
     }
     const service = options.services?.[url.hostname];
@@ -442,6 +448,7 @@ export async function startHostWorld(options: HostWorldOptions = {}) {
       vi.unstubAllGlobals();
       // The host may still be writing its first VAPID key.
       await rm(dir, { recursive: true, force: true, maxRetries: 5 });
+      if (badPushes.length > 0) throw new Error(`not a push payload: ${JSON.stringify(badPushes)}`);
     },
   };
 }

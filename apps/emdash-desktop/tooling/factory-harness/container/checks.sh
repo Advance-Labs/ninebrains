@@ -7,14 +7,14 @@ server=$versions/current/bin/emdash-workspace-server
 state=/var/lib/ninebrains-factory/state
 secrets=/var/lib/ninebrains-factory/secrets
 rc=0
-check() { # check <description> <command...>
+check() { # check <description> <command...>; the log is not in /tmp, which F25 fills
   local what=$1
   shift
-  if "$@" >/tmp/check.log 2>&1; then
+  if "$@" >/root/check.log 2>&1; then
     echo "ok   $what"
   else
     echo "FAIL $what"
-    tail -n 5 /tmp/check.log | sed 's/^/       /'
+    tail -n 5 /root/check.log | sed 's/^/       /'
     rc=1
   fi
 }
@@ -43,8 +43,11 @@ for path in "$secrets/slack-bot-token" "$state/factory.db" \
 done
 check 'the factory cannot read the triage token' \
   not as nbfactory head -c 1 /var/lib/ninebrains-triage/secrets/claude-triage-token
-check 'no GitHub login on the host' not sh -c \
-  'ls /home/*/.config/gh /root/.config/gh /home/*/.git-credentials /root/.git-credentials'
+github_login() { find /home /root \( -path '*/.config/gh' -o -name .git-credentials \) | grep .; }
+as_dev touch /home/dev/.git-credentials
+check 'a GitHub login would be seen (control)' github_login
+rm -f /home/dev/.git-credentials
+check 'no GitHub login on the host' not github_login
 
 echo '== F12: what a program of dev reaches'
 connect='const s=require("net").connect(...JSON.parse(process.argv[1]));s.on("error",e=>{console.error(e.code);process.exit(1)}).on("connect",()=>process.exit(0))'
@@ -141,11 +144,13 @@ check 'a rollback returns to the old one' "$server" rollback
 check 'which is current' as_current 1.0.0
 sql "$state/factory.db" "insert into meta values ('harness','kept')"
 check 'a version that never gets healthy is refused' not upgrade 1.2.0 --sha256 "$broken"
-cp /tmp/check.log /tmp/upgrade.log
-check 'after it had been switched to' grep -q 'failed and was rolled back' /tmp/upgrade.log
+cp /root/check.log /root/upgrade.log
+check 'after it had been switched to' grep -q 'failed and was rolled back' /root/upgrade.log
 check 'and rolled back by itself' as_current 1.0.0
 check 'with its database migration undone' sql_is "$state/factory.db" \
   "select value from meta where key='schema_version'" 1
+check 'the lost window is reported' grep -q 'restored factory\.db.* is lost' /root/upgrade.log
+check 'and that open requests were expired' grep -q 'open escalations were expired' /root/upgrade.log
 check 'and the data kept' sql_is "$state/factory.db" "select value from meta where key='harness'" kept
 check 'the factory is healthy again' wait_for healthy
 systemctl stop ninebrains-factory
@@ -182,6 +187,12 @@ rm -f /tmp/more
 systemctl restart ninebrains-factory
 check 'the factory starts and writes with it full' wait_for healthy
 check 'its state disk has room' as nbfactory sh -c "head -c 1000000 /dev/zero >$state/probe && rm $state/probe"
+audit=/var/log/ninebrains-audit/audit.log
+key=$(node -e 'console.log(require("node:crypto").generateKeyPairSync("ed25519").publicKey.export({format:"jwk"}).x)')
+check 'a desktop is authorized with it full' "$server" authorize-desktop "$key" harness
+check 'which is in the audit log' grep -q -e "$key" "$audit"
+check 'and in factory.db' sql_is "$state/factory.db" \
+  "select count(*) from devices where id='$key'" 1
 rm -f /tmp/fill
 systemctl stop ninebrains-factory ninebrains-triage
 systemctl stop var-lib-ninebrains\\x2dfactory.mount var-lib-ninebrains\\x2dtriage.mount \

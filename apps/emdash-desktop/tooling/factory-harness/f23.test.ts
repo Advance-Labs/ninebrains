@@ -1,4 +1,4 @@
-/** F23, the process half: what the triage unit hands the CLI. The uid half is `host-container.sh`. */
+/** F23, the process half: what the triage unit hands the CLI. The uid half is `container/run.sh`. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cliReply } from '../../../../packages/core/src/runtimes/factory/node/triage/fake-claude';
 import { MINUTE, startHostWorld, type HostWorld } from './host-world';

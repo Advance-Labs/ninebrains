@@ -176,6 +176,8 @@
         ],
         "inputs": [
           "default",
+          "{workspaceRoot}/apps/mobile/**/*",
+          "{workspaceRoot}/apps/workspace-server/src/**/*",
           {
             "dependentTasksOutputFiles": "**/*"
           },

@@ -186,7 +186,8 @@ it(
     const listed = await wire.digest.list({ since: 0 });
     if (!listed.success) throw new Error(listed.error.type);
     const lines = groupDigest(listed.data);
-    // The day has 16 subjects. The app folds them to 15 lines; the phone does not yet (STATUS.md).
+    // 16 subjects. Both clients render `foldDigest` of them: `mission-control.browser.test.tsx`
+    // and mobile's `fleet.browser.test.tsx` count the lines on screen.
     expect(lines).toHaveLength(16);
     const { shown, more } = foldDigest(lines);
     expect(shown.length + 1).toBeLessThanOrEqual(DIGEST_LINES);

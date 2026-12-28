@@ -47,7 +47,7 @@ const publication = (rows: FleetRow[], pause: FleetPublish['pause'] = unpaused):
 });
 
 function host(stateDir = tempDir(), clock = new ManualClock(1_000_000)) {
-  let capped: Array<'github' | 'linear' | 'slack' | 'triage'> = [];
+  let capped: Array<'github' | 'linear' | 'slack' | 'triage'> | Error = [];
   const runtime: FactoryRuntime = createInMemoryFactoryRuntime({
     clock,
     config: { stateDir },
@@ -56,6 +56,7 @@ function host(stateDir = tempDir(), clock = new ManualClock(1_000_000)) {
         createFleet({
           ...deps,
           monitorStatus: () => {
+            if (capped instanceof Error) throw capped;
             const status = structuredClone(runtime.monitor.status()) as MonitorStatus;
             for (const source of capped) status[source].capped = true;
             return status;
@@ -185,6 +186,18 @@ describe('host fleet', () => {
     h.runtime.tick();
     h.runtime.tick();
     expect(h.lines()).toEqual(['cap cap:slack']);
+  });
+
+  it('survives a monitor status that throws, and forgets no cap over it', () => {
+    const h = host();
+    h.cap(['slack']);
+    h.runtime.tick();
+    h.cap(new Error('the disk probe failed'));
+    expect(() => h.runtime.tick()).not.toThrow();
+    // Still the same episode, so no second line for it, and the next tick works.
+    h.cap(['slack', 'github']);
+    h.runtime.tick();
+    expect(h.lines()).toEqual(['cap cap:slack', 'cap cap:github']);
   });
 
   it('keeps the publication and what it already wrote across a restart', async () => {

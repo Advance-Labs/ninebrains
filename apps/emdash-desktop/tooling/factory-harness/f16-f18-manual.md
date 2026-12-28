@@ -50,7 +50,12 @@ poll, the dead-man check is green, and a task on `nb-host` has an owner. Note th
 
 **What `dev` reaches**
 
-10. On the Mac run `nc -l 8099`. On the host as `dev`, with the Mac's tailnet address:
+10. First the control, or the refusals below prove nothing. On the Mac turn on Remote Login (System
+    Settings → General → Sharing) and run `nc -l 8099`. From a device the tailnet policy lets reach the
+    Mac, not from `nb-host`, run `nc -vz -w 5 <mac tailnet ip> 8099` and the same for port 22: both must
+    connect. The first one ends the Mac's `nc`, so start `nc -l 8099` again.
+
+    Then on the host as `dev`, with the Mac's tailnet address:
 
     ```sh
     curl -m 5 http://<mac tailnet ip>:8099/; echo "curl $?"
@@ -58,7 +63,8 @@ poll, the dead-man check is green, and a task on `nb-host` has an owner. Note th
     nc -vz -w 5 <mac tailnet ip> 22; echo "nc $?"
     ```
 
-- [ ] All three fail, and the Mac's `nc` printed nothing
+- [ ] Both controls connected
+- [ ] All three fail, and the Mac's `nc` printed nothing. Turn Remote Login off again if it was off
 
 **Break-glass**
 

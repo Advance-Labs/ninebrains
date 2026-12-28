@@ -1,6 +1,6 @@
 /**
  * F10, stage A: attended Claude TUI sessions that block, fail, finish, flap, block while focused
- * and sleep. The stage C part (the answerless phone notice) belongs to I-C.
+ * and sleep. The stage C part (the answerless phone notice) is `f10-phone.test.ts`.
  *
  * F10 has NOT passed. One gap belongs to another lane, written below as `it.fails` with the
  * required assertions. Drop `.fails` with the fix.
