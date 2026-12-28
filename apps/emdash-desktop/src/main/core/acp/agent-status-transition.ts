@@ -75,7 +75,10 @@ export function deriveAcpAgentStatusActions(
   const permissionAppeared =
     previousPendingPermissionCount === 0 && next.pendingPermissionCount > 0;
 
-  if (!wasBusy && nowBusy && !permissionAppeared) {
+  // Ninebrains: an answered permission leaves the turn busy, so say it is working again (E-05).
+  const permissionCleared = previousPendingPermissionCount > 0 && next.pendingPermissionCount === 0;
+
+  if (nowBusy && !permissionAppeared && (!wasBusy || permissionCleared)) {
     actions.push(eventAction(next, 'start'));
   }
 

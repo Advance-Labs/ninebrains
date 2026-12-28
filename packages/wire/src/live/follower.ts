@@ -197,6 +197,10 @@ export class LiveFollower<T> {
     this.invalidate();
   }
 
+  private isBehindCursor(snapshot: LiveSnapshot<T>): boolean {
+    return snapshot.generation === this.generation && snapshot.sequence < this.sequence;
+  }
+
   private kick(): void {
     if (this.loop) return;
     this.loop = this.runResyncLoop().finally(() => {
@@ -210,7 +214,9 @@ export class LiveFollower<T> {
       try {
         const snapshot = await this.refetchSnapshot();
         if (this.disposed) return;
-        this.seed(snapshot);
+        // Ninebrains: an update can overtake the snapshot reply. Seeding the older snapshot would
+        // drop what that update added until the next one.
+        if (!this.isBehindCursor(snapshot)) this.seed(snapshot);
         this.resyncAttempt = 0;
       } catch (error) {
         if (this.disposed) return;
