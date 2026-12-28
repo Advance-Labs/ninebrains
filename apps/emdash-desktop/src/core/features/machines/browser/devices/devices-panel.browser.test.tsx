@@ -180,11 +180,18 @@ describe('Machines → Devices', () => {
 
   it('says what to run on the host when it is off or does not know this desktop', async () => {
     await render({ overview: { ...CONNECTED, connection: 'unreachable', host: null } });
+    // As `admin`: Tailscale has no operator on the host, so only root may publish.
+    expect(SERVE_COMMAND).toBe('sudo tailscale serve --bg --https=443 http://127.0.0.1:844');
     expect(host.textContent).toContain(SERVE_COMMAND);
+    // For `host.env`, which is filled in before there is a host to refuse this desktop.
+    expect(host.textContent).toContain('DESKTOPKEY');
     expect(button('Pair a phone').disabled).toBe(true);
     overview = { ...CONNECTED, connection: 'refused', host: null };
     await click('Detach host'); // any change reads the state again
-    await shows('sudo emdash-workspace-server authorize-desktop DESKTOPKEY');
+    // Not on sudo's `secure_path`, so the whole path.
+    await shows(
+      'sudo /opt/ninebrains/versions/current/bin/emdash-workspace-server authorize-desktop DESKTOPKEY'
+    );
   });
 
   it('keeps the factory off on a version mismatch, until Try again', async () => {

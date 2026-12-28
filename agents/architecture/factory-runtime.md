@@ -89,10 +89,9 @@ becomes an escalation. `send()` in `node/drafts/` is the only code that posts, o
 - ACP is the only source of a `permission` escalation. ACP stays refused on another host, in the task
   of an automation or a factory job, for a provider with extra CLI arguments, and for a provider that
   cannot apply an MCP or plugin limit it needs (`IAcpBehavior.limitSession`; only Claude has it).
-- The image's `factory.env` (`apps/workspace-server/image/provision.sh`) sets no
-  `EMDASH_WS_GATEWAY_LISTEN`, `EMDASH_WS_VAPID_SUBJECT` or `EMDASH_WS_SENTINEL_APP_ID`, and nothing
-  reads the `desktop-factory.pub` it writes. An admin does both by hand
-  ([Host](../../docs/guide/factory-host.md#set-it-up)).
+- `tailscale serve` is an admin's step: the gateway prints the line and nothing runs it. The rest of
+  the gateway's config comes from `host.env` through `apps/workspace-server/image/provision.sh`.
+- Only the image installs a factory. `host-setup/` (Linux and WSL) installs `dev`'s server alone.
 - The rest is in [known limits](../../docs/guide/factory-limits.md) and `STATUS.md`.
 
 ## Test

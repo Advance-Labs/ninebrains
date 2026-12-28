@@ -7,10 +7,11 @@ not encrypted or signed: they are `dev`-level data in a `dev`-level folder.
 |---|---|
 | `emdash-workspace-server backup [--keep 14]` | Online SQLite backup into `EMDASH_WS_BACKUP_TARGET`, keeping the newest copies. The folder must exist |
 | `emdash-workspace-server restore <file>` | Puts a copy back. Refuses while the server answers on its socket. The old file is kept as `catalog.db.pre-restore-<time>` |
-| `emdash-workspace-server doctor` | Age of the newest copy |
 
-On `nb-host` the folder is `/mnt/nb-backups` (set `EMDASH_WS_BACKUP_TARGET` to it when you run
-`doctor` by hand), and `image/units/ninebrains-backup.timer` runs the backup daily. Before a restore, stop
+On `nb-host` the folder is `/mnt/nb-backups`, and `image/units/ninebrains-backup.timer` runs the backup
+daily. `admin` sees the age of the newest copy in `sudo <full path> doctor`, which looks in that folder
+unless `EMDASH_WS_BACKUP_TARGET` names another. sudo drops variables that are set before it, so put it
+after: `sudo EMDASH_WS_BACKUP_TARGET=<folder> <full path> doctor`. Before a restore, stop
 the server (`emdash-workspace-server stop`) and start it again afterwards.
 
 A restore rolls the host's catalog back to the copy: projects and tasks created since are gone, and

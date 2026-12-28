@@ -2450,3 +2450,12 @@ requires them. The decision is in a fork file, `conversations/node/acp-agent-lim
 | `apps/emdash-desktop/src/core/primitives/agents/api/agent-payload.ts` | `agentSupportsAcp` is upstream's again; new `offersChatUi` | Offers Chat UI where main allows it |
 | `apps/emdash-desktop/src/core/features/conversations/browser/create-conversation-modal.tsx`, `apps/emdash-desktop/src/core/features/tasks/contributions/browser/task-config/initial-conversation-section.tsx`, `apps/emdash-desktop/src/core/features/automations/browser/useAutomationFormState.ts` | Use `offersChatUi` | Not on another host, and never for an automation |
 | `agents/architecture/acp-runtime.md` | The process cache identity includes the session limits | Matches `connection/source.ts` |
+
+## 178. A factory host works from `host.env` alone (`sf/gap-host`)
+
+The image, `doctor`, the Devices screen and the factory docs are fork files. One file inherited from
+Emdash changes:
+
+| File | Change | Why |
+|---|---|---|
+| `apps/workspace-server/tsdown.config.ts` | Defines `ws`'s own switches `WS_NO_BUFFER_UTIL` and `WS_NO_UTF_8_VALIDATE` at build time | The gateway bundles `ws`, which asks for two native add-ons that no artifact ships. `package.ts` refused the bundle, so no server could be packaged or put in an image |

@@ -20,32 +20,41 @@ that says what the image cannot do.
 | Where | Support |
 |---|---|
 | A VirtualBox VM on Windows | The one it is built for |
-| WSL | Best effort: the factory would run as the same user as the agents |
+| Another x86-64 VM | The same image, with `HYPERVISOR=none` in `host.env` |
+| WSL, or `setup-linux.sh` on your own Linux | Runs your sessions only. The setup scripts install no factory, gateway or notifications |
 | macOS | Not built |
 
 ## Set it up
 
 Follow `docs/zephyr-host.md` in the repository, then `apps/workspace-server/docs/host-image.md` for
-every detail. Four things the image does **not** do for you, as `admin` after the first boot:
+every detail. What the host runs comes from `host.env`, and the build refuses a value it does not
+expect:
 
-1. Add these lines to `/etc/ninebrains/factory.env` (`sudoedit`), then
-   `sudo systemctl restart ninebrains-factory`:
+| Field | What it does |
+|---|---|
+| `GATEWAY_HOST` | The host's full Tailscale name, in lower case |
+| `GATEWAY_LISTEN` | Where the gateway listens: `127.0.0.1:844` (default) or `/run/ninebrains-factory/gateway.sock`. Never a network address |
+| `VAPID_SUBJECT` | `mailto:<you@example.com>`. Empty: no notifications |
+| `SENTINEL_APP_ID` | Your GitHub App's number. Empty: no GitHub source |
+| `DESKTOP_FACTORY_KEY` | This Mac's key. The first boot authorizes it. Empty: authorize it by hand |
 
-   ```sh
-   EMDASH_WS_GATEWAY_LISTEN=/run/ninebrains-factory/gateway.sock
-   EMDASH_WS_VAPID_SUBJECT=mailto:<you@example.com>
-   EMDASH_WS_SENTINEL_APP_ID=<your GitHub App's id>
-   ```
+For the key, add the host under **Machines** on the Mac before you build. Open its **Devices** tab and
+enter `https://<GATEWAY_HOST>`. While no host answers, the page shows this Mac's key.
 
-   Without the first there is no gateway; without the second, no notifications; without the third, no
-   GitHub source.
-2. `sudo tailscale serve --bg --https=443 unix:/run/ninebrains-factory/gateway.sock`. If Tailscale
-   refuses a socket, use `127.0.0.1:844` in the file and `http://127.0.0.1:844` here.
-3. On the Mac, under **Machines → your host → Devices**, enter `https://<GATEWAY_HOST>`. It shows this
-   Mac's key. On the host, run
-   `sudo /opt/ninebrains/versions/current/bin/emdash-workspace-server authorize-desktop <key>`. The
-   key in `host.env` is stored but not used yet.
-4. Enter the secrets (the [monitor](monitor.md) page lists them).
+The image does **not** do two things. Do them as `admin` after the first boot:
+
+1. Publish the gateway inside your tailnet:
+   `sudo tailscale serve --bg --https=443 http://127.0.0.1:844`. For the socket, end the line with
+   `unix:/run/ninebrains-factory/gateway.sock`.
+2. Enter the secrets (the [monitor](monitor.md) page lists them).
+
+**To change a field later**, edit its line in `/etc/ninebrains/factory.env` (`sudoedit`), then
+`sudo systemctl restart ninebrains-factory`. The lines are `EMDASH_WS_GATEWAY_LISTEN`,
+`EMDASH_WS_VAPID_SUBJECT` and `EMDASH_WS_SENTINEL_APP_ID`.
+
+**To let in another desktop**, open its Devices page and run the command it shows. The key in
+`host.env` counts once: changing a file on the host later authorizes nobody, and a desktop that you
+revoked stays revoked.
 
 ## Upgrade and roll back
 

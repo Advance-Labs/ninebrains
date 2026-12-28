@@ -179,6 +179,33 @@ check 'still owned by dev' is "stat -c %U $catalog" dev
 dev_unit start ninebrains-workspace-server
 check 'the workspace server runs on it' wait_for dev_unit is-active ninebrains-workspace-server
 
+echo '== The first desktop, as provision.sh lets it in'
+new_key() { node -e 'console.log(require("node:crypto").generateKeyPairSync("ed25519").publicKey.export({format:"jwk"}).x)'; }
+first=/usr/local/lib/ninebrains/authorize-first-desktop.sh
+mine=$(new_key)
+known() { sql_is "$state/factory.db" "select count(*) from devices where id='$1'" "$2"; }
+# On a host that has never run the factory: provision.sh does this before the first start.
+systemctl stop ninebrains-factory
+mkdir /root/kept
+mv "$state"/factory.db* /root/kept/
+check 'the key from host.env is authorized' "$first" "$mine"
+check 'factory.db belongs to the factory' is "stat -c %U $state/factory.db" nbfactory
+systemctl start ninebrains-factory
+check 'the factory starts on that database' wait_for healthy
+check 'which knows the desktop' known "$mine" 1
+check 'it is in the audit log' grep -q -e "$mine" /var/log/ninebrains-audit/audit.log
+check 'the same key again changes nothing' "$first" "$mine"
+other=$(new_key)
+check 'another key is refused' not "$first" "$other"
+check 'and not authorized' known "$other" 0
+sql "$state/factory.db" "update devices set data=json_set(data,'\$.device.revokedAt',1) where id='$mine'"
+check 'a revoked desktop does not come back' not "$first" "$mine"
+systemctl stop ninebrains-factory
+rm -f "$state"/factory.db*
+mv /root/kept/* "$state/"
+systemctl start ninebrains-factory
+check 'the old database is back' wait_for healthy
+
 echo '== F25: a full disk, and a state disk that is gone'
 # /tmp is a small filesystem here: filling the container's own root would fill the computer.
 as_dev sh -c 'cat /dev/zero >/tmp/fill' 2>/dev/null
