@@ -14,6 +14,7 @@ import {
 import { SettingsSearchProvider } from '@core/features/settings/browser/search/settings-search-context';
 import type { SettingsPageTab } from '@core/features/settings/contributions/views';
 import { settingsPageContributions } from '@core/manifests/browser/settings-page-contributions';
+import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import { openExternal } from '@core/primitives/desktop-host/browser/host-client';
 import { chord, detectPlatformContext } from '@core/primitives/keybindings/api';
 import {
@@ -45,6 +46,7 @@ const SIDEBAR_ITEMS: PageSidebarMenuItem[] = [
   // nothing in the sidebar opened them.
   navItemFor('packs'),
   navItemFor('gates'),
+  ...(FACTORY_ENABLED ? [navItemFor('factory')] : []),
   REMOTE_SECTION,
   navItemFor('connections'),
 ];

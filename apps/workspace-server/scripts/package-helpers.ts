@@ -1,4 +1,6 @@
 export const artifactRootName = 'emdash-workspace-server';
+// Ninebrains: the trailing `...` also selects core's workspace dependencies, built first.
+export const coreBuildFilter = '@emdash/core...';
 export const RIPGREP_VERSION = '15.2.0';
 
 const targetDefinitions = {

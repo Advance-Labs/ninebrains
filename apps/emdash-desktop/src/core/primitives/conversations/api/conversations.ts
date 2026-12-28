@@ -1,6 +1,6 @@
 import type { SessionViewer } from '@emdash/core/primitives/session-control/api';
 import type { AgentProviderId } from '@emdash/plugins/agents/types';
-import type { AgentStatus } from '@core/primitives/agents/api';
+import type { AgentStatus, NotificationType } from '@core/primitives/agents/api';
 
 export const MAX_CONVERSATION_TITLE_LENGTH = 100;
 
@@ -74,6 +74,8 @@ export type ConversationEvent =
       projectId: string;
       status: AgentStatus;
       seen: boolean;
+      // Ninebrains: which attention prompt set `awaiting-input`, so an idle prompt is not a blocker.
+      notificationType?: NotificationType;
     };
 
 export type RenameConversationParams = {
