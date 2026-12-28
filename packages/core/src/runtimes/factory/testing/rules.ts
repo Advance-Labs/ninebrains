@@ -72,6 +72,13 @@ export function describeFactoryRules(options: FactoryRulesOptions = {}): void {
     let phoneToken: string;
 
     const minutes = (n: number) => clock.advanceBy(n * 60_000);
+    // One tick at the end instead of one per 30 s: a real store reads and writes on every tick, and
+    // two days of them take seconds on a busy machine. Stops the runtime's timers for good.
+    const jumpMinutes = async (n: number) => {
+      clock.clear();
+      await minutes(n);
+      runtime.tick();
+    };
     const registration = async (code: string) => ({
       codeHash: await sha256Hex(code),
       attestation: { attestationObject: 'credential', clientDataJSON: 'c' },
@@ -333,7 +340,7 @@ export function describeFactoryRules(options: FactoryRulesOptions = {}): void {
     it('retracts an answered request never settled, 24 h after expiry', async () => {
       const { id } = await publish();
       await answer(bind(id));
-      await minutes(10 + 24 * 60 - 1);
+      await jumpMinutes(10 + 24 * 60 - 1);
       expect(get(id).state).toBe('answered');
       await minutes(1);
       expect(get(id)).toMatchObject({ state: 'retracted', retractReason: 'producer_gone' });
@@ -358,7 +365,7 @@ export function describeFactoryRules(options: FactoryRulesOptions = {}): void {
       );
       if (!result.success) throw new Error(result.error.type);
       expect(mayPush(get(result.data.id))).toBe(false);
-      await minutes(48 * 60);
+      await jumpMinutes(48 * 60);
       expect(get(result.data.id).state).toBe('expired');
       expect(runtime.fleet.digest(0)).toEqual([
         expect.objectContaining({
