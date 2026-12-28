@@ -115,11 +115,36 @@ The hook skips the Playwright `browser` test projects: in a full local run they 
 and would block pushes for no real failure. CI's `test-browser` job still runs them on every PR.
 Push with `EMDASH_TEST_BROWSER=1 git push` to include them.
 
-The checks take a gate slot first, shared by every worktree on the machine: one slot per 8 GB of RAM
-(two on a 16 GB Mac). With many agents pushing at once, the extra pushes wait, and say whose checks
-they are waiting on, instead of running side by side. Each run costs about 1 GB of swap, and a dozen
-at once can hang the machine (#158). A slot whose owner died is reclaimed, and nothing waits more
-than 30 minutes. `NINEBRAINS_GATE_SLOTS=<n> git push` sets the limit.
+The checks take a gate slot first, shared by everything heavy this user runs on the host: the
+pre-push hook, `gated.mjs` and the app's tests gate. The default is one slot per 8 GB of RAM (two on
+a 16 GB Mac). With many agents pushing at once, the extra pushes wait, and say whose checks they are
+waiting on, instead of running side by side. Each run costs about 1 GB of swap, and a dozen at once
+can hang the machine (#158). A slot whose owner died is reclaimed, a CLI gate waits at most 30
+minutes, and a gate that holds a slot for 90 minutes stops its command. To set the limit, write a
+number to `~/.ninebrains/gate-slots`; `NINEBRAINS_GATE_SLOTS=<n>` can only lower it. The 90 minutes
+cover all the pre-push checks together.
+
+A sandboxed process (a factory worker's Bash) may read the slots but not write them, so that it
+cannot delete or fake a lease. It asks the running app for a slot through
+`/tmp/ninebrains-gate-<uid>-requests`, and the app holds the slot, and the waiting entry, for it.
+With no app running it waits while every slot is held, then runs without a lease and says so.
+
+### Gated commands
+
+Run any heavy command through the same slots, with the program as the first argument and no `--`:
+
+```bash
+node tooling/scripts/gated.mjs pnpm run typecheck
+node tooling/scripts/gated.mjs sh -c 'pnpm install && pnpm run build'
+```
+
+If you have a `~/.claude` hook that sends agents to `~/.claude/gate/gated.mjs`, replace that file
+with a link to the copy in your main checkout (not a worktree, which may be removed), so the hook
+uses the same slots:
+
+```bash
+ln -sf /path/to/ninebrains/tooling/scripts/gated.mjs ~/.claude/gate/gated.mjs
+```
 
 CI runs the Playwright-backed `browser` projects too, but run them locally for UI changes. The first
 run on a machine needs:
@@ -177,9 +202,8 @@ on demand:
 PRs and pushes test only the projects Nx reports as affected. The weekly and manual runs test
 everything.
 
-**Merging.** This private repository is on GitHub's free plan, which has no branch protection, so the
-merge rules live in `pnpm run merge <pr>` (`tooling/scripts/merge-pr.mjs`). Maintainers merge only
-through it. It refuses:
+**Merging.** The merge rules live in `pnpm run merge <pr>` (`tooling/scripts/merge-pr.mjs`).
+Maintainers merge only through it. It refuses:
 - a draft, or a PR whose title is not a Conventional Commit;
 - a head commit without a green `ci-ok`;
 - a branch that is behind its base. Update it with `gh pr update-branch <pr> --rebase` and wait for
@@ -190,8 +214,10 @@ through it. It refuses:
 Then it prints the file list, squash-merges pinned to the head commit it checked, deletes the branch
 and watches CI on the base. `pnpm run merge <pr> --dry-run` runs the checks without merging.
 
-Once the repository is public or on GitHub Team, add a ruleset for `main` and `release/**`:
-- require the `ci-ok` status check, with GitHub Actions as its source;
+The repository is public, so GitHub can also enforce rules itself. A ruleset for `main` and
+`release/**` should:
+- require the `ci-ok` status check, with GitHub Actions as its source (`ci.yml` also runs on
+  `merge_group`, so a merge queue can require it);
 - require branches to be up to date before merging;
 - block force pushes and deletions;
 - allow squash merges only.
