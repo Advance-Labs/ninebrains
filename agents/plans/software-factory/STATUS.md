@@ -1,6 +1,7 @@
 # Status
 
-**Stage A in progress.** F10 has not passed. Update this page as jobs merge.
+**Stage C integrated on `sf/i-c`; no stage is released.** F10 (A) and F20's "Open PR" confirm (B) have not
+passed. F16–F18 (R-C) are Lucas's. Update this page as jobs merge.
 Review rounds 1–7 revisions applied (2026-12-24); see [`00-design.md` → Decisions](00-design.md#decisions).
 This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gate rows.
 
@@ -31,9 +32,36 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
 | F20, stage B desktop: **not passed** ("Open PR" has no confirm); what exists renders inert in Chromium | `f78095122` | Done-when not met; the gap is asserted as it behaves |
 | F22, stage B: the factory only reads, pushes factory branches and opens draft/ready PRs; the six attempts are refused or dismissed by a replay | `f78095122` | Passed against the replay; live is R-B |
 | F24, stage B: planted tokens, add-then-delete, held secret, moved tracking ref | `9bd59222b` | Passed |
+| F1, stage C host rows, in the container: `dev` reads no factory or triage file, no GitHub login on the host | `9a62c8afc` | Passed |
+| F9: a real ACP request answered from the phone, by a software passkey and by the built app in Chromium; changed input, restart, bad signatures, expiry, desktop away | `6173d81f0` | Passed |
+| F11: every push of a busy day opens an item, carries no text, respects quiet hours and coalescing | `6173d81f0` | Passed |
+| F12: gateway and pairing refusals; in the container, `dev` on loopback, the sockets, port 844 and packet capture; in Chromium, a page of another origin | `6173d81f0`, container `9a62c8afc` | Passed |
+| F13, F14: monitor against fake GitHub, Slack and Linear with a scripted triage CLI; sends only as the bot, only after an approval, once | `6173d81f0` | Passed |
+| F15, host part: 30 minutes without the desktop | `6173d81f0` | Passed |
+| Version handshake: a newer or older host is refused by the desktop and the phone | `6173d81f0` | Passed |
+| F19: the scripted day ends with 2 pushes, and a digest of 16 subjects that the app folds to 15 lines. The phone does not fold (Known limits) | `6173d81f0` | Passed |
+| F20, phone part: hostile text is inert in the built app and nothing leaves the host's origin; an input longer than the screen cannot be allowed. Hash mismatch: `apps/mobile` browser tests | `6173d81f0` | Passed |
+| F21, in the container: upgrade, rollback, newer schema, wrong and missing hash. `--tools` with a CLI that loads or runs a tool: `host-upgrade.test.ts` | `9a62c8afc` | Passed |
+| F21b: automatic rollback after a migration, catalog backup and restore (container); an empty `factory.db` after a draft was sent | `6173d81f0`, container `9a62c8afc` | Passed |
+| F23, with a scripted CLI: no tool, connector or secret reaches it, and uid `nbtriage` is refused by the files | `6173d81f0` | Passed |
+| F25: `/fail` and one host request after two checks; in the container, a full `/tmp` and a missing state disk | `6173d81f0`, container `9a62c8afc` | Passed |
 
 ## Not checked
 
+- Stage C ran on Lucas's Mac only, under the gate. Everything but `phone-app.test.ts` and the container
+  also passes with `CI=1` there; no CI run has happened. CI runs neither of those two: the browser one
+  is skipped, and the container is a script (`tooling/factory-harness/container/run.sh`, about 3
+  minutes, needs Docker).
+- A steady run on a loaded machine. Of 16 runs of the harness with the content of `6173d81f0`, 13 passed
+  and 3 failed only in `f24` or `f7` (Known limits); no stage C scenario failed. In a later series, at
+  a load average of 50 to 113, most scenario files of every stage failed. Those errors were not kept.
+- The container has the shipped units, users and this checkout's server, but no Tailscale, no firewall,
+  no cloud-init and arm64 only. The VM itself is O-01's `boot-test.sh`, not run again here.
+- F23 with the real Claude CLI and a real injected prompt. The CLI in the scenario is a script that
+  tries to open the files. `upgrade --tools` probes the real one on the host (R-C).
+- F12's `tcpdump` was tried as the packet socket it opens. F25 filled `/tmp`, not the container's root,
+  which is the computer's own disk; the reaction to a full root is tested with a fake probe.
+- F16–F18: by hand, in `apps/emdash-desktop/tooling/factory-harness/f16-f18-manual.md`.
 - Stage B ran locally only, with a fake GitHub and a scripted `claude -p`. No real agent, ruleset,
   Electron app or packaged build. The harness composes the slices itself, so the `FACTORY_ENABLED`
   wiring in `create-ninebrains-services.ts` and `create-intake.ts` is not exercised.
@@ -58,7 +86,6 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
   readable from the host (S0-b, A10, A12).
 - Whether GitHub's Update branch dismisses an approval under the `main` ruleset (S0-a, A6).
 - F10 and F15 stage A in CI (the harness was run locally only).
-- F15's "waiting for the desktop" text, pushes and `desktop_offline` digest line (I-C).
 - H-05 F1, ran offline against fakes (`src/main/f1-credentials.test.ts`): Brain attended (Claude
   and Codex), plain task (Claude and Codex), factory-dispatched, unattended and reviewer
   (`git credential fill`, `gh auth token`, MCP servers, secret paths and `~/.ssh` in the lane
@@ -130,3 +157,19 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
   that file, git over SSH fails in attended lanes (Lucas, U-1 step 10).
 - F20: "Open PR" (`mission-control/browser/row-chips.tsx`) opens the synced https URL with no
   confirm (R4-2). Follow-up job for V.
+- F11: a permission request lives for 10 minutes, as long as the push window. One that opens in the
+  same instant as an earlier push expires before the next push is due, so it never pushes. Follow-up
+  for P.
+- F19: the scripted day has 16 digest subjects. The app shows 14 and "2 more"; the phone lists all 16,
+  so F19's limit of 15 lines does not hold there. `foldDigest` in core exists for this. Follow-up for M.
+- The host address set in Machines reaches intake and Mission Control only at the next app start
+  (`phases/services.ts`). Follow-up for V.
+- An answered request stays "answered" for good if the desktop never returns; it does not expire.
+- The phone app's own policy blocks the style tag of `sonner`, which `@emdash/ui` bundles and the app
+  does not use. Nothing is missing on screen. Follow-up for M.
+- `doctor` looks for backups in `/mnt/nb-backups` only, whatever `EMDASH_WS_BACKUP_TARGET` says, and
+  `docs/host-image.md` still says that O-06 is not merged. Follow-up for O.
+- F24 and F7 are not steady. `f24`, "pushes one commit of main's own", ended in `needs_human` instead of
+  `pr_open` in 2 of 16 runs, and "runs no hook" ran out of time in 1. `f7`, "archives a waiting job on
+  close", failed in 1: the reaper removed a worktree that git no longer knew. The cause is not known; a
+  race in landing is not ruled out. Follow-up for K and G: log `landing.reason` in the first.

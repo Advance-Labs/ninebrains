@@ -2385,3 +2385,17 @@ One file inherited from Emdash changed:
 `src/daemon/{host-system,host-upgrade,host-databases,host-doctor,claude-probe}.ts`,
 `src/factory/probe.ts` and the edits to `src/factory/main.ts` and `image/` (all under
 `apps/workspace-server/`) are fork code.
+
+## 174. Software factory I-C: stage C merge and scenarios (`sf/i-c`)
+
+The scenarios (`apps/emdash-desktop/tooling/factory-harness/`) are fork code. No file inherited from
+Emdash changed beyond what sections 123 to 173 list. The merge joined lanes in these fork files:
+
+| File | Change |
+|---|---|
+| `packages/core/src/runtimes/factory/api/{runtime,services}.ts`, `api/fakes/services.ts` | One composition of heartbeat, monitor, delivery and fleet |
+| `packages/core/src/runtimes/factory/node/fleet/index.ts` | A monitor status that throws no longer stops the heartbeat |
+| `apps/mobile/src/{app,fleet/home}.tsx`, `app.css`, `lib/host.ts` | One home with M-02's and M-03's tabs; `needs-you/home.tsx` is gone |
+| `apps/emdash-desktop/src/core/features/machines/node/factory-identity/client.ts` | One client for V-02's service and E-03's bridge |
+| `apps/emdash-desktop/src/main/bootstrap/boot/ninebrains/create-factory-host.ts`, `mission-control-host.ts`, `phases/services.ts` | One host attachment; the host starts before intake; one resume path |
+| `apps/workspace-server/scripts/package.ts` | Keeps both `coreBuildFilter` and `--mobile` |
