@@ -1,5 +1,7 @@
 import { app, dialog } from 'electron';
+import { IS_PROFILING } from '@core/primitives/app-identity/api/app-identity';
 import { configureChromiumCommandLine } from '@main/host/chromium-command-line';
+import { hasRemoteDebuggingSwitch } from '@main/host/release-guard';
 
 // Packaged Electron does not set NODE_ENV, so environment-keyed defaults (such
 // as the wire validation policy) would otherwise resolve to their development
@@ -33,4 +35,15 @@ async function start(): Promise<void> {
   }
 }
 
-void start();
+// Ninebrains: software factory H-10 (C11). Decided at module scope, so a refused launch exits
+// before `ready`: no window, no profile, no secrets.
+if (
+  app.isPackaged &&
+  !IS_PROFILING &&
+  hasRemoteDebuggingSwitch(process.argv, process.env, app.commandLine)
+) {
+  console.error('Ninebrains does not start with a remote-debugging switch.');
+  app.exit(1);
+} else {
+  void start();
+}

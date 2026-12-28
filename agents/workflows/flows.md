@@ -124,6 +124,8 @@ running (doctor reports it). See
 | Flow | Command | Where |
 | --- | --- | --- |
 | Local packaging | `pnpm run package` / `package:mac` / `package:linux` / `package:win` | `apps/emdash-desktop/` |
+| Profile a packaged main process | `pnpm run package:profiling` | `apps/emdash-desktop/` |
+| Fuse smoke on a packaged app (macOS) | `node --experimental-strip-types scripts/release/fuse-smoke.ts <app executable>` | `apps/emdash-desktop/` |
 | Rebuild native deps | `pnpm run rebuild` | `apps/emdash-desktop/` |
 | Lint-infra allowlists | `pnpm run prune:boundary-allowlists` | root |
 | Task graph | `pnpm run graph` | root |
@@ -140,6 +142,10 @@ running (doctor reports it). See
   adds new ones.
 - Releases are maintainer-only and run only when explicitly asked
   (see AGENTS.md guardrails).
+- Release builds have the Node inspector fused off: `kill -USR1` and `--inspect` do nothing, and
+  `--remote-debugging-port`/`-pipe` stop the app from starting. To profile main, use
+  `package:profiling` (output in `release/profiling/`), then `kill -USR1 <main pid>` opens the
+  inspector. It has its own profile and Keychain item, so it holds none of your release secrets.
 
 ## Escape hatches
 
