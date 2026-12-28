@@ -166,6 +166,28 @@ export const MIGRATIONS: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    // Factory job fields (contracts §2). All nullable: existing rows stay valid, and an older
+    // binary's explicit column list leaves them alone.
+    version: 4,
+    name: 'factory_jobs',
+    when: 1_789_315_200_000,
+    sql: `
+      ALTER TABLE jobs ADD COLUMN priority INTEGER;
+      ALTER TABLE jobs ADD COLUMN source_kind TEXT;
+      ALTER TABLE jobs ADD COLUMN source_external_id TEXT;
+      ALTER TABLE jobs ADD COLUMN source_url TEXT;
+      ALTER TABLE jobs ADD COLUMN source_trusted INTEGER;
+      ALTER TABLE jobs ADD COLUMN source_trusted_label_at INTEGER;
+      ALTER TABLE jobs ADD COLUMN source_trusted_content_hash TEXT;
+      ALTER TABLE jobs ADD COLUMN repo TEXT;
+      ALTER TABLE jobs ADD COLUMN base_branch TEXT;
+      ALTER TABLE jobs ADD COLUMN requeue_reason TEXT;
+      ALTER TABLE jobs ADD COLUMN landing_json TEXT;
+      CREATE UNIQUE INDEX jobs_source ON jobs (project_id, source_kind, source_external_id)
+        WHERE archived_at IS NULL;
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

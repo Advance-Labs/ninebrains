@@ -18,7 +18,12 @@ const HEADER_BYTES = 5;
 const BODY_LENGTH_BYTES = 4;
 const MAX_FRAME_BYTES = 16 * 1024 * 1024;
 
-export function streamTransport(input: ReadableLike, output: WritableLike): WireTransport {
+export function streamTransport(
+  input: ReadableLike,
+  output: WritableLike,
+  // Ninebrains: a caller facing the network lowers the cap on an incoming frame.
+  { maxFrameBytes = MAX_FRAME_BYTES }: { maxFrameBytes?: number } = {}
+): WireTransport {
   const messageListeners = new Set<(message: WireMessage) => void>();
   const disconnectListeners = new Set<() => void>();
   let buffer: Bytes = new Uint8Array(0);
@@ -34,7 +39,7 @@ export function streamTransport(input: ReadableLike, output: WritableLike): Wire
     if (disconnected) return;
     buffer = concat(buffer, normalizeChunk(chunk));
     try {
-      buffer = emitParsedFrames(buffer, messageListeners, notifyDisconnect);
+      buffer = emitParsedFrames(buffer, messageListeners, notifyDisconnect, maxFrameBytes);
     } catch {
       notifyDisconnect();
     }
@@ -95,13 +100,14 @@ function encodeFrame(message: WireMessage): Uint8Array {
 function emitParsedFrames(
   input: Bytes,
   listeners: Set<(message: WireMessage) => void>,
-  disconnect: () => void
+  disconnect: () => void,
+  maxFrameBytes: number
 ): Bytes {
   let offset = 0;
   while (input.byteLength - offset >= HEADER_BYTES) {
     const kind = input[offset];
     const headerLength = readU32(input, offset + 1);
-    if (headerLength > MAX_FRAME_BYTES) {
+    if (headerLength > maxFrameBytes) {
       disconnect();
       return new Uint8Array(0);
     }
@@ -122,7 +128,7 @@ function emitParsedFrames(
 
     if (input.byteLength - headerEnd < BODY_LENGTH_BYTES) break;
     const bodyLength = readU32(input, headerEnd);
-    if (bodyLength > MAX_FRAME_BYTES) {
+    if (bodyLength > maxFrameBytes) {
       disconnect();
       return new Uint8Array(0);
     }

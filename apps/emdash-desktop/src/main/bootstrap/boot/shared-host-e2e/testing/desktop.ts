@@ -307,6 +307,7 @@ export async function openDesktop(options: {
         getTaskSettings: () => appSettings.get('tasks'),
         getTerminalColorEnv: async () => ({}),
         resolveSessionGitCredentials: async () => undefined,
+        getProjectRemoteUrls: async () => [],
       }),
     workspaceIdentity,
     creations: new WorkspaceCreations(),

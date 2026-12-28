@@ -21,6 +21,7 @@ import {
   Folder,
   MessageSquare,
   PencilIcon,
+  Smartphone,
   Trash2Icon,
   User,
 } from 'lucide-react';
@@ -39,6 +40,7 @@ import { AgentsPanel } from '@core/features/settings/contributions/browser/agent
 import { SkillsPanel } from '@core/features/skills/contributions/browser/SkillsPanel';
 import { WorkspaceDetailPage } from '@core/features/workspaces/contributions/browser/workspace-detail-page';
 import { useOpenModal } from '@core/manifests/browser/modal-api';
+import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import type { SettingsPageDetailProps } from '@core/primitives/settings/api/page-contribution';
 import { cn } from '@core/primitives/styling/browser/cn';
 import { isServerUsable } from '@core/services/hosts/api';
@@ -52,6 +54,7 @@ import { MachineSystemDependenciesCard } from '../components/machine-system-depe
 import { TmuxSuggestion } from '../components/tmux-suggestion';
 import { WorkspaceRuntimeRow } from '../components/workspace-server-card';
 import { WorkspacesListView } from '../components/workspaces-list-view';
+import { DevicesPanel } from '../devices/devices-panel';
 import { serverActionWarning, type DisruptiveServerAction } from '../server-action-warning';
 import { useHostServerState } from '../use-host-server-state';
 import { useHostSettings } from '../use-host-settings';
@@ -65,7 +68,8 @@ type MachineDetailsSection =
   | 'conversations'
   | 'agents'
   | 'mcp'
-  | 'skills';
+  | 'skills'
+  | 'devices';
 
 const MACHINE_DETAILS_PANEL_ID = 'machine-details-panel';
 
@@ -81,6 +85,13 @@ const machineDetailsTabs: readonly PillTab<MachineDetailsSection>[] = [
   { value: 'mcp', label: 'MCP', icon: <McpIcon size={14} /> },
   { value: 'skills', label: 'Skills', icon: <Brain className="size-3.5" /> },
 ];
+
+// Ninebrains: Machines → Devices (software factory, V-02).
+const devicesTab: PillTab<MachineDetailsSection> = {
+  value: 'devices',
+  label: 'Devices',
+  icon: <Smartphone className="size-3.5" />,
+};
 
 /**
  * Machines tab child detail: path is `[connectionId, projectId]`. Lives here
@@ -310,7 +321,7 @@ export const MachineDetailsPage = observer(function MachineDetailsPage({
       />
 
       <PillTabs
-        items={machineDetailsTabs}
+        items={FACTORY_ENABLED ? [...machineDetailsTabs, devicesTab] : machineDetailsTabs}
         value={section}
         onValueChange={setSection}
         ariaLabel="Machine details sections"
@@ -417,6 +428,8 @@ export const MachineDetailsPage = observer(function MachineDetailsPage({
               </div>
             </SettingsCard>
           ))}
+
+        {section === 'devices' && <DevicesPanel />}
 
         {section === 'skills' &&
           (serverUsable ? (
