@@ -347,6 +347,28 @@ describe('digest', () => {
     await expect.element(group('Activity')).toHaveTextContent('Just in');
   });
 
+  it('F19: folds a long digest to 15 lines, drafts included, and opens the rest', async () => {
+    const phone = await pairedPhone();
+    const { fleet } = phone.runtime;
+    await publish(phone.runtime, draft('Thanks'));
+    fleet.addDigest({ ...line, subjectKey: 'review', title: 'Review asked', pinned: true });
+    fleet.addDigest({ ...line, subjectKey: 'job', kind: 'proposal', title: 'Fix the flaky test' });
+    for (let n = 0; n < 13; n++)
+      fleet.addDigest({ ...line, subjectKey: `n${n}`, title: `Event ${n}` });
+    await unlocked(phone);
+    await tab('Digest');
+    const lines = () => element.querySelectorAll('[role="tabpanel"] ul.rows > li').length;
+    await expect.element(button('2 more')).toBeVisible();
+    expect(lines() + 1).toBe(15);
+    // What waits for an answer, or was asked for by name, is never what is folded away.
+    await expect.element(group('Drafts')).toHaveTextContent('Reply to a comment');
+    await expect.element(group('Proposals')).toHaveTextContent('Fix the flaky test');
+    await expect.element(group('Activity')).toHaveTextContent('Review asked');
+    await expect.element(group('Activity')).toHaveTextContent('Activity (14)');
+    await userEvent.click(button('2 more'));
+    expect(lines()).toBe(16);
+  });
+
   it('F20: shows hostile text as text', async () => {
     const hostile = [
       '<script>window.__xss = 1</script>',

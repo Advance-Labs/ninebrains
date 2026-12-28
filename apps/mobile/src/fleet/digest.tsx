@@ -1,5 +1,10 @@
 /** Drafts to send or discard, proposals, and what happened overnight (§3.2). */
-import type { DigestItem, Escalation, EscalationChoice } from '@emdash/core/runtimes/factory/api';
+import {
+  foldDigest,
+  type DigestItem,
+  type Escalation,
+  type EscalationChoice,
+} from '@emdash/core/runtimes/factory/api';
 import { Badge, Button, Heading, Spinner, Text } from '@emdash/ui/react/primitives';
 import { useEffect, useState } from 'react';
 import type { PhoneWire } from '../lib/host';
@@ -22,6 +27,7 @@ export function Digest({
   device: StoredDevice;
   hostNow: number | undefined;
 }) {
+  const [showAll, setShowAll] = useState(false);
   const { data: items, failed } = useAsked(
     (now) => wire.digest.list({ since: now - WINDOW_MS }),
     hostNow
@@ -39,10 +45,16 @@ export function Digest({
           (e.answer?.deviceId === device.deviceId && (e.settledAt ?? 0) > hostNow - WINDOW_MS))
     )
     .sort((a, b) => a.createdAt - b.createdAt);
-  const shown = new Set(drafts.map((e) => e.id));
-  const lines = (items ?? [])
-    .filter((item) => !item.escalationId || !shown.has(item.escalationId))
-    .sort((a, b) => b.at - a.at);
+  const draftIds = new Set(drafts.map((e) => e.id));
+  // In the host's order: pinned, then what waits for an answer, then the rest.
+  const lines = (items ?? []).filter(
+    (item) => !item.escalationId || !draftIds.has(item.escalationId)
+  );
+  const { shown, more } = foldDigest(
+    [...drafts, ...lines].map(({ id }) => id),
+    showAll ? Infinity : undefined
+  );
+  const isShown = ({ id }: { id: string }) => shown.includes(id);
   const proposals = lines.filter((item) => item.kind === 'proposal');
   const activity = lines.filter((item) => item.kind !== 'proposal');
 
@@ -56,7 +68,7 @@ export function Digest({
       <section aria-label="Drafts">
         <Heading level={2}>Drafts ({drafts.length})</Heading>
         <ul className="rows">
-          {drafts.map((e) => (
+          {drafts.filter(isShown).map((e) => (
             <Draft key={e.id} live={e} wire={wire} device={device} hostNow={hostNow} />
           ))}
         </ul>
@@ -64,12 +76,17 @@ export function Digest({
       <section aria-label="Proposals">
         <Heading level={2}>Proposals ({proposals.length})</Heading>
         {proposals.length > 0 && <Text tone="muted">Start these on the Mac.</Text>}
-        <Lines items={proposals} hostNow={hostNow} />
+        <Lines items={proposals.filter(isShown)} hostNow={hostNow} />
       </section>
       <section aria-label="Activity">
         <Heading level={2}>Activity ({activity.length})</Heading>
-        <Lines items={activity} hostNow={hostNow} />
+        <Lines items={activity.filter(isShown)} hostNow={hostNow} />
       </section>
+      {more > 0 && (
+        <Button variant="secondary" onClick={() => setShowAll(true)}>
+          {more} more
+        </Button>
+      )}
     </>
   );
 }

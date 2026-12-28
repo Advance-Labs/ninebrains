@@ -30,10 +30,10 @@ export function groupDigest(items: readonly DigestItem[]): DigestItem[] {
 }
 
 /** What a client shows before "N more" is opened. */
-export function foldDigest(
-  lines: readonly DigestItem[],
+export function foldDigest<T>(
+  lines: readonly T[],
   max = DIGEST_LINES
-): { shown: DigestItem[]; more: number } {
+): { shown: T[]; more: number } {
   const shown = lines.length > max ? lines.slice(0, max - 1) : [...lines];
   return { shown, more: lines.length - shown.length };
 }

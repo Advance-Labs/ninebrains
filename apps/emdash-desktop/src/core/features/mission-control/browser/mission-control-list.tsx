@@ -1,4 +1,4 @@
-import { DIGEST_LINES } from '@emdash/core/runtimes/factory/api';
+import { foldDigest } from '@emdash/core/runtimes/factory/api';
 import { Badge, Button, RelativeTime } from '@emdash/ui/react/primitives';
 import { useState, type ReactNode } from 'react';
 import { EscalationActions } from './escalation-actions';
@@ -90,7 +90,7 @@ function Heading({ children }: { children: ReactNode }) {
 export function MissionControlList({ rows, digest, onOpen, renderChips }: MissionControlListProps) {
   const [showDone, setShowDone] = useState(false);
   const [showAll, setShowAll] = useState(false);
-  const folded = !showAll && digest.length > DIGEST_LINES;
+  const { shown, more } = foldDigest(digest, showAll ? Infinity : undefined);
   const groups = groupRows(rows);
   const list = (items: MissionRow[]) => (
     <ul className="flex flex-col gap-1.5">
@@ -137,14 +137,14 @@ export function MissionControlList({ rows, digest, onOpen, renderChips }: Missio
         <section className="flex flex-col gap-2" data-testid="mission-digest">
           <Heading>Digest</Heading>
           <ul className="flex flex-col gap-2">
-            {(folded ? digest.slice(0, DIGEST_LINES - 1) : digest).map((line) => (
+            {shown.map((line) => (
               <DigestEntry key={line.id} line={line} onOpen={onOpen} />
             ))}
           </ul>
-          {folded && (
+          {more > 0 && (
             <div>
               <Button size="sm" variant="ghost" onClick={() => setShowAll(true)}>
-                {digest.length - DIGEST_LINES + 1} more
+                {more} more
               </Button>
             </div>
           )}
