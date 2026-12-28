@@ -148,14 +148,31 @@ export async function createGateFixture(options: GateFixtureOptions = {}) {
   const runner = makeRunner();
 
   /** Creates a job and drives it to `verifying` through the lane. */
-  function createJob(gateSpec: GateSpec | null = null, title = 'Build the landing page'): Job {
+  function createJob(
+    gateSpec: GateSpec | null = null,
+    title = 'Build the landing page',
+    factory: Pick<Job, 'repo' | 'source'> = {}
+  ): Job {
     const job = brain.createJob(BRAIN, {
       projectId: PROJECT,
       title,
       body: 'Make it responsive.',
       gateSpec,
+      ...factory,
     });
-    brain.claimJob(LANE, job.id, { start: true });
+    if (job.source) {
+      // A factory job is never claimed: the app assigns it (J-02).
+      brain.upsertLane(BRAIN, {
+        id: LANE_ID,
+        projectId: PROJECT,
+        provider: 'claude',
+        status: 'idle',
+      });
+      brain.assignJob(BRAIN, job.id, LANE_ID);
+      brain.startRun(BRAIN, { jobId: job.id, laneId: LANE_ID, mode: 'unattended' });
+    } else {
+      brain.claimJob(LANE, job.id, { start: true });
+    }
     brain.completeJob(LANE, job.id, { summary: 'done', artifacts: ['proof.png'] });
     return brain.getJob(BRAIN, job.id);
   }

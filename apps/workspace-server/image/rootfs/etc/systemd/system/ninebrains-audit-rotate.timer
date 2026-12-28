@@ -1,0 +1,9 @@
+[Unit]
+Description=Monthly audit log rotation
+
+[Timer]
+OnCalendar=monthly
+Persistent=true
+
+[Install]
+WantedBy=timers.target
