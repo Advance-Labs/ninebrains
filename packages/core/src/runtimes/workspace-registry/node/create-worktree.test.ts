@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ExecError } from '#services/exec/api';
 import { executeCreateWorktree } from './create-worktree';
 import { executeDeleteWorktree } from './delete-worktree';
 import { createRegistryGitContext, type RegistryGitContext } from './git-context';
@@ -14,7 +15,9 @@ import { createRegistryGitContext, type RegistryGitContext } from './git-context
 const gitContext = createRegistryGitContext();
 
 function git(cwd: string, ...args: string[]): string {
-  return execFileSync('git', args, {
+  // Since git 2.54 a commit leaves a detached `git worktree prune` behind, which could delete the
+  // unfinished entries these tests make.
+  return execFileSync('git', ['-c', 'maintenance.auto=false', ...args], {
     cwd,
     encoding: 'utf8',
     env: {
@@ -410,6 +413,43 @@ describe('worktree creation next to other worktree work in the repository', () =
     expect(deleted).toEqual({ status: 'succeeded' });
     expect(git(repoPath, 'worktree', 'list', '--porcelain')).not.toContain('wt-b');
   });
+
+  it.each(['wt-new', 'wt-existing'])(
+    'an add of %s whose admin directory an outside prune deleted runs again',
+    async (name) => {
+      const isNew = name === 'wt-new';
+      if (!isNew) git(repoPath, 'branch', name, 'main');
+      let adds = 0;
+      const context = createRegistryGitContext();
+      const pruned: RegistryGitContext = {
+        ...context,
+        exec: (cwd, options) => {
+          const inner = context.exec(cwd, options);
+          return {
+            ...inner,
+            exec: async (args, execOptions) => {
+              if (args[0] !== 'worktree' || args[1] !== 'add' || ++adds > 1) {
+                return inner.exec(args, execOptions);
+              }
+              // What git 2.56 leaves when an agent's commit prunes between its mkdir and its lock:
+              // the new branch, and this error.
+              if (isNew) git(repoPath, 'branch', name, 'main');
+              const stderr =
+                `fatal: could not open '.git/worktrees/${name}/locked' for writing: ` +
+                'No such file or directory\n';
+              throw new ExecError('git', args, 128, '', stderr);
+            },
+          };
+        },
+      };
+      expect(await create(name, pruned)).toMatchObject({
+        status: 'succeeded',
+        createdWorktree: true,
+        createdBranch: isNew,
+      });
+      expect(adds).toBe(2);
+    }
+  );
 
   it('a prune that is needed waits for the adds in flight', async () => {
     await create('stale');

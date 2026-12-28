@@ -4,7 +4,7 @@ import { nativePathIdentityKey } from '#primitives/path/api';
 import type { BoundExec } from '#services/exec/api';
 import type { WorkspaceGitSetup } from '../api/schemas';
 import type { RegistryGitContext } from './git-context';
-import { retryTransientLock } from './git-schedule';
+import { isPrunedAddError, retryTransientLock } from './git-schedule';
 import { validateWorktreePath } from './worktree-path-safety';
 
 export type CreateWorktreeExecution = {
@@ -156,7 +156,18 @@ export async function executeCreateWorktree(
     execution.onStage('add-worktree');
     const addWorktree = (args: string[]) =>
       execution.git.pruneLocks.whileAdding(execution.repositoryPath, () =>
-        retryTransientLock(() => exec.exec(['worktree', 'add', ...args]))
+        retryTransientLock(async () => {
+          try {
+            await exec.exec(['worktree', 'add', ...args]);
+          } catch (error) {
+            // Ninebrains: git made the new branch before its entry was pruned, so the retry uses it.
+            if (args.includes('-b') && isPrunedAddError(error)) {
+              createdBranch = true;
+              args = [execution.worktreePath, execution.branch];
+            }
+            throw error;
+          }
+        })
       );
     try {
       // Concurrent adds against one repository are safe (conflict matrix); a transient

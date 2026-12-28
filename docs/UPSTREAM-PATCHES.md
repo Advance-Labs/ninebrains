@@ -2444,3 +2444,16 @@ cache during the `rm -rf`) kept its branch, and every later creation on that bra
 |---|---|---|
 | `packages/core/src/runtimes/workspace-registry/node/create-worktree.ts` | `pruneStaleWorktrees` checks `<worktree>/.git` of each linked worktree that is not locked | Clears such an entry again; a locked worktree on an unmounted drive, or an add in flight, causes no prune |
 | `packages/core/src/runtimes/workspace-registry/node/create-worktree.test.ts` | Tests for creation, deletion and a locked worktree | |
+
+## 178. A creation survives a prune started by someone's commit (`sf/gap-tests`)
+
+Since git 2.54, automatic maintenance runs `git worktree prune` after any commit when it sees an
+entry to prune. An entry that `git worktree add` has made and not yet locked looks like one. So an
+agent's commit could delete it: the creation failed with `could not open
+'.git/worktrees/<name>/locked'` and left its branch behind. Section 176 covers only the app's own
+prunes.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/runtimes/workspace-registry/node/git-schedule.ts`, `create-worktree.ts` | That error runs the add again, on the branch the first try made | The prune runs in another process, so no lock in the app can hold it back |
+| `packages/core/src/runtimes/workspace-registry/node/create-worktree.test.ts` | Tests for a new and an existing branch; the test's own git calls run no maintenance | The setup's commit pruned the unfinished entry the test had made (CI, git 2.56.1) |

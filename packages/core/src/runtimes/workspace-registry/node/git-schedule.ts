@@ -1,5 +1,6 @@
 import os from 'node:os';
 import { nativePathIdentityKey } from '#primitives/path/api';
+import { ExecError } from '#services/exec/api';
 
 /**
  * Priority classes for registry-spawned subprocesses (spec: workspace-lifecycle-v2,
@@ -240,6 +241,18 @@ function pathIdentityKey(path: string): string {
   }
 }
 
+/**
+ * Ninebrains: true when something outside the app deleted the entry a `git worktree add` was
+ * making. Since git 2.54 any commit, such as an agent's, can start a `git worktree prune`, and git
+ * locks the entry only after it made it. `WorktreePruneLocks` covers just the app's own prunes.
+ */
+export function isPrunedAddError(error: unknown): boolean {
+  return (
+    error instanceof ExecError &&
+    /could not open '.*worktrees\/[^/]+\/[^/]+' for writing: No such file/i.test(error.stderr)
+  );
+}
+
 const TRANSIENT_LOCK_PATTERNS = [
   /unable to create .*\.lock.*file exists/i,
   /could not lock (ref|config)/i,
@@ -248,6 +261,7 @@ const TRANSIENT_LOCK_PATTERNS = [
 
 /** True for git's "another process holds the lock" failures — retryable by design. */
 export function isTransientLockError(error: unknown): boolean {
+  if (isPrunedAddError(error)) return true;
   const message = error instanceof Error ? error.message : String(error);
   return TRANSIENT_LOCK_PATTERNS.some((pattern) => pattern.test(message));
 }
