@@ -145,9 +145,11 @@ async function pipeObjects(
   to.stdout.resume();
   from.stdin.on('error', () => {});
   from.stdin.end(revs.map((rev) => `${rev}\n`).join(''));
-  const piped = await pipeline(from.stdout, to.stdin).catch((error: unknown) => error);
+  // The exit codes decide. index-pack exits at the pack's checksum, and node then closes its stdin:
+  // when pack-objects is slower to exit, a complete copy ends in "premature close" here.
+  await pipeline(from.stdout, to.stdin).catch(() => {});
   const codes = (await Promise.all(exits)).map(([code]) => code);
-  if (piped !== undefined || codes.some((code) => code !== 0)) {
+  if (codes.some((code) => code !== 0)) {
     throw new Error('git could not copy the objects.');
   }
 }

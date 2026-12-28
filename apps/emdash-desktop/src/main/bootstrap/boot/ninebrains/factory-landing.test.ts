@@ -110,6 +110,8 @@ interface Options {
   held?: string[];
   title?: string;
   faults?: { pulls?: number; repo?: number };
+  /** `pack-objects` stays a moment after its last byte, as it does on a busy machine. */
+  slowPackExit?: boolean;
 }
 
 async function setup(options: Options = {}) {
@@ -140,7 +142,13 @@ async function setup(options: Options = {}) {
   const github = await fakeGitHub(options.login ?? 'nb-bot', options.faults);
   const gitLog = join(root, 'git-argv.log');
   const gitBinary = join(root, 'git-spy.sh');
-  await writeFile(gitBinary, `#!/bin/sh\nprintf '%s\\n' "$*" >> '${gitLog}'\nexec git "$@"\n`);
+  const linger = options.slowPackExit
+    ? 'case "$*" in *pack-objects*) git "$@" && exec sleep 0.3 ;; esac\n'
+    : '';
+  await writeFile(
+    gitBinary,
+    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${gitLog}'\n${linger}exec git "$@"\n`
+  );
   await chmod(gitBinary, 0o755);
   const landingDir = join(root, 'landing');
   const gateRoot = join(root, 'gate-checkouts');
@@ -313,6 +321,15 @@ describe('K-02 factory landing', () => {
     expect(argv).not.toContain(PAT);
     await expect(readFile(marker)).rejects.toThrow();
     await expect(readFile(join(f.landingDir, 'askpass.sh'), 'utf8')).resolves.not.toContain(PAT);
+  });
+
+  it('lands when index-pack is done before pack-objects has exited', async () => {
+    const f = await setup({ slowPackExit: true });
+    const job = f.createJob();
+    await f.commit({ 'app.txt': 'x\n' });
+    await f.runner.verifyJob(job.id);
+    expect(f.errors).toEqual([]);
+    expect(f.fixture.job(job.id).landing).toMatchObject({ state: 'pr_open', reason: null });
   });
 
   it('pushes an unverified verdict but leaves it to a human', async () => {
