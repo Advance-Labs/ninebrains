@@ -2409,3 +2409,13 @@ The merge and its follow-up changed these fork files:
 | `apps/mobile/src/{app,fleet/home}.tsx`, `app.css`, `lib/host.ts` | One home with M-02's and M-03's tabs; `needs-you/home.tsx` is gone |
 | `apps/emdash-desktop/src/core/features/machines/node/factory-identity/client.ts` | One client for V-02's service and E-03's bridge |
 | `apps/emdash-desktop/src/main/bootstrap/boot/ninebrains/create-factory-host.ts`, `mission-control-host.ts` | One host attachment, followed while the app runs; one resume path |
+
+## 175. The activation tests stop cutting real teardowns off at 500 ms (`sf/fix-teardown-race`)
+
+"concurrent activate and deactivate" failed on CI with `order-log` holding only `prepare`: its
+teardown ran past the suite's 500 ms default time-box, was killed, and deactivation succeeds anyway
+by design.
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/runtimes/workspace-registry/node/api/activation.contract.test.ts` | The suite default is the production teardown time-box; only the hanging-teardown test sets 500 ms. The concurrent test also asserts no notices | The patch above gave one test its own bound and left every other test on the 500 ms one; a future failure now shows the notice that says why |
