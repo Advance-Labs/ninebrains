@@ -10,6 +10,7 @@ import { installChatUiRuntime } from '@core/features/conversations/api/browser/c
 import { configureDevPerfClient } from '@core/features/dev-perf/api/browser/client';
 import { installMonacoFacetBinder } from '@core/features/editor/browser/monaco/install-monaco-facet-binder';
 import { monacoBootstrap } from '@core/features/editor/browser/monaco/monaco-bootstrap';
+import { landOnFirstLaunch } from '@core/features/mission-control/contributions/navigation';
 import { getProjectManagerStore } from '@core/features/projects/api/browser/stores/project-selectors';
 import { prefetchAppSettingsKey } from '@core/features/settings/api/browser/use-app-settings-key';
 import { initSoundPlayer, soundPlayer } from '@core/features/settings/browser/sound-player';
@@ -19,6 +20,7 @@ import { appStoreContributions } from '@core/manifests/browser/app-scoped-stores
 import { featureViewRuntimes } from '@core/manifests/browser/browser-contributions';
 import { viewCatalog } from '@core/manifests/browser/view-catalog';
 import { mementoCatalog } from '@core/manifests/shared/memento-catalog';
+import { MISSION_CONTROL_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import { log } from '@core/primitives/logging/browser/logger';
 import { getMementosWireClient } from '@core/primitives/mementos/api/client';
 import { configureMementos, initMementos } from '@core/primitives/mementos/browser';
@@ -145,6 +147,8 @@ async function bootstrap() {
   const navigationRestored = appSpace.ready.then(() => {
     bootMark('memento-handles-ready');
     getNavigation().attachMemento(historyHandle, legacyNavigationHandle);
+    // Ninebrains: the first launch with Mission Control lands on it.
+    if (MISSION_CONTROL_ENABLED) landOnFirstLaunch(getNavigation());
     getSidebarStore().attachMemento(sidebarHandle);
     wireNavigationTelemetry(getNavigation());
   });

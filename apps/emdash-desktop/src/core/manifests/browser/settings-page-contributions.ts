@@ -12,6 +12,7 @@ import { modelsSettingsPage } from '@core/features/routing/contributions/setting
 import {
   agentsSettingsPage,
   browserSettingsPage,
+  factorySettingsPage,
   generalSettingsPage,
   integrationsSettingsPage,
   interfaceSettingsPage,
@@ -19,6 +20,7 @@ import {
 } from '@core/features/settings/contributions/settings-pages';
 import type { SettingsPageTab } from '@core/features/settings/contributions/views';
 import { skillsSettingsPage } from '@core/features/skills/contributions/settings-page';
+import { FACTORY_ENABLED } from '@core/primitives/app-identity/api/fork-flags';
 import type { SettingsPageContribution } from '@core/primitives/settings/api/page-contribution';
 
 export const settingsPageContributions = [
@@ -37,5 +39,7 @@ export const settingsPageContributions = [
   packsSettingsPage,
   gatesSettingsPage,
   modelsSettingsPage,
+  // Ninebrains: Settings → Factory (software factory, stage B).
+  ...(FACTORY_ENABLED ? [factorySettingsPage] : []),
   machinesConnectionsPage,
 ] as const satisfies readonly SettingsPageContribution<Exclude<SettingsPageTab, 'docs'>>[];
