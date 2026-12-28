@@ -14,7 +14,7 @@ import { getProjectSshConnectionId } from '@core/features/projects/api/browser/s
 import { useTaskSettings } from '@core/features/tasks/api/browser/hooks/useTaskSettings';
 import { useModalController } from '@core/manifests/browser/modal-api';
 import { projectAvailabilityUi } from '@core/manifests/browser/project-availability-ui';
-import { agentSupportsAcp, agentSupportsAutoApprove } from '@core/primitives/agents/api';
+import { agentSupportsAutoApprove, offersChatUi } from '@core/primitives/agents/api';
 import type { ConversationType } from '@core/primitives/conversations/api';
 import { ConfirmButton } from '@core/primitives/keybindings/browser/confirm-button';
 import { getMementoClient } from '@core/primitives/mementos/browser';
@@ -59,7 +59,7 @@ export const CreateConversationModal = observer(function CreateConversationModal
     modelsCapability?.kind === 'selectable' ? modelsCapability.modelOptions : null;
 
   const showAutoApproveToggle = agentSupportsAutoApprove(selectedAgent?.capabilities);
-  const showAcpToggle = agentSupportsAcp(selectedAgent?.capabilities);
+  const showAcpToggle = offersChatUi(selectedAgent?.capabilities, { connectionId });
   const useAcp = showAcpToggle && useChatUiPreference;
   const transport = useAcp ? 'acp' : 'pty';
   const host = formatHostRef(hostRefFromConnectionId(connectionId));

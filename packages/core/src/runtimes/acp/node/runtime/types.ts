@@ -35,6 +35,8 @@ export interface AcpRuntimeDeps {
   resolveAttachment: ResolvePromptAttachment;
   attachmentStore?: AttachmentStore;
   intents: SessionIntentStore;
+  /** Ninebrains: H-05, start no agent process for a session that brings no limits. */
+  requireLimits?: boolean;
   /** Lifecycle reports into the conversation index (spec §3.3); defaults to a no-op. */
   conversationReports?: ConversationLifecycleReporter;
   clock?: Clock;

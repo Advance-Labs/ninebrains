@@ -4,8 +4,9 @@ import { isErr, toSerializedError } from '@emdash/shared';
 import { createResourceCache, type ResourceCache, type Scope } from '@emdash/shared/concurrency';
 import type { Logger } from '@emdash/shared/logger';
 import type { Clock } from '@emdash/shared/scheduling';
+import { applyGitCredentialsToEnv } from '#primitives/git-credentials/api';
 import { nativePathIdentityKey } from '#primitives/path/api';
-import { acpErr } from '#runtimes/acp/api';
+import { acpErr, type AcpSessionLimits } from '#runtimes/acp/api';
 import type { AcpProcessHost } from '#runtimes/acp/api/transport';
 import type {
   AcpAgentApi,
@@ -40,6 +41,7 @@ export type PooledAcpProcess = AcpConnectionEntry;
 export interface CreateAcpConnectionSourceDeps {
   host: AcpConnectionProcessHost;
   agentHost: AgentPluginHost;
+  requireLimits?: boolean;
   logger: Logger;
   clock?: Clock;
   idleTtlMs?: number;
@@ -51,6 +53,7 @@ export interface AcpConnectionKey {
   providerId: string;
   cwd: string;
   env?: Record<string, string>;
+  limits?: AcpSessionLimits;
 }
 
 export type AcpConnectionSource = ResourceCache<AcpConnectionKey, PooledAcpProcess>;
@@ -100,7 +103,11 @@ export function acpConnectionCacheKey(key: AcpConnectionKey): string {
       )
     )
     .digest('hex');
-  return `${makeAcpConnectionKey(key.providerId, key.cwd)}:env:${envFingerprint}`;
+  const cacheKey = `${makeAcpConnectionKey(key.providerId, key.cwd)}:env:${envFingerprint}`;
+  if (!key.limits) return cacheKey;
+  // Ninebrains: a process is only shared between sessions with the same limits.
+  const limits = createHash('sha256').update(JSON.stringify(key.limits)).digest('hex');
+  return `${cacheKey}:limits:${limits}`;
 }
 
 export function isAcpConnectionError(error: unknown): error is AcpConnectionError {
@@ -123,16 +130,24 @@ async function provisionAcpConnection(
     ).error;
   }
 
+  // Ninebrains: H-05. Every agent process starts here, whoever asked for the session.
+  if (deps.requireLimits && !key.limits) {
+    throw acpErr.spawnFailed(
+      toSerializedError(new Error('Chat UI needs its credential limits, and this session has none'))
+    ).error;
+  }
+
   const routeKey = makeAcpConnectionKey(key.providerId, key.cwd);
   const spawn = await deps.agentHost.buildAcpSpawn(key.providerId, {
     cwd: key.cwd,
-    env: key.env,
+    env: { ...key.env, ...key.limits?.env },
   });
   if (!spawn.success) {
     throw acpErr.spawnFailed(toSerializedError(new Error(agentHostErrorMessage(spawn.error))))
       .error;
   }
 
+  const env = applyGitCredentialsToEnv(spawn.data.env, key.limits?.gitCredentials);
   const connection = await createAcpAgentConnection(
     {
       host: deps.host,
@@ -141,7 +156,7 @@ async function provisionAcpConnection(
     },
     {
       providerId: key.providerId,
-      spawn: spawn.data,
+      spawn: { ...spawn.data, env },
       scope,
       buildClient: (agent, normalize) =>
         deps.buildClient(agent, {
@@ -149,7 +164,7 @@ async function provisionAcpConnection(
           generation,
           providerId: key.providerId,
           cwd: key.cwd,
-          env: spawn.data.env,
+          env,
           normalize,
         }),
       onClosed: (exitCode) => onClosed(routeKey, generation, exitCode),
@@ -162,7 +177,7 @@ async function provisionAcpConnection(
     generation,
     providerId: key.providerId,
     cwd: key.cwd,
-    env: spawn.data.env,
+    env,
     agent: connection.data.agent,
     normalize: connection.data.normalize,
     supportsLoadSession: connection.data.supportsLoadSession,

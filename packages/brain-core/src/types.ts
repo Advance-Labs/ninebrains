@@ -1,7 +1,9 @@
 /**
  * Domain types for the Brain. Everything here is plain data (JSON-safe) so it
  * can cross IPC, the forwarding protocol and the SQLite boundary unchanged.
+ * Browser-safe: `@ninebrains/brain-core/types` imports only zod.
  */
+import { z } from 'zod';
 
 export type JobId = string;
 export type LaneId = string;
@@ -92,6 +94,10 @@ export interface JobVerification {
   /** Absolute path of this attempt's evidence manifest, if the runner stored evidence. */
   evidencePath: string | null;
   at: number;
+  /** Commit the verdict was computed on (gates ran on a checkout of it). */
+  headSha?: string;
+  /** Merge-base the reviewer diffed against. */
+  baseSha?: string;
 }
 
 export interface JobResult {
@@ -100,7 +106,97 @@ export interface JobResult {
   verification?: JobVerification;
 }
 
-export interface Job {
+export const JOB_PRIORITIES = [0, 1, 2, 3, 4] as const; // 0 = urgent, 4 = none (Linear's scale)
+export type JobPriority = (typeof JOB_PRIORITIES)[number];
+
+export const jobSourceSchema = z.object({
+  kind: z.enum(['github-issue', 'linear-issue', 'roadmap', 'monitor', 'manual']),
+  /** 'owner/repo#123', 'ADV-42', planNodeId, proposal id */
+  externalId: z.string(),
+  url: z.string().nullable(),
+  /** True only per the trust rule in J-03 (maintainer label, no non-maintainer edit since). */
+  trusted: z.boolean(),
+  /** Time of the maintainer `labeled` event the trust rests on. Null when untrusted. */
+  trustedLabelAt: z.number().nullable(),
+  /** sha256(canonicalJson({title, body})) recorded when trust was established. Null when untrusted. */
+  trustedContentHash: z.string().nullable(),
+});
+export type JobSource = z.infer<typeof jobSourceSchema>;
+export type JobSourceKind = JobSource['kind'];
+
+export const landingStates = [
+  'branch',
+  'pr_open',
+  'ci_pending',
+  'ready',
+  'needs_human',
+  'landed',
+  'closed',
+] as const;
+export type LandingState = (typeof landingStates)[number];
+export const riskTiers = ['low', 'standard', 'human_only'] as const;
+export type RiskTier = (typeof riskTiers)[number];
+
+export const jobLandingSchema = z.object({
+  state: z.enum(landingStates),
+  /** From classify(); display only in v1. */
+  tier: z.enum(riskTiers),
+  repo: z.string(),
+  /** 'factory/<jobId>' */
+  branch: z.string(),
+  baseBranch: z.string(),
+  prNumber: z.number().int().nullable(),
+  /** Current PR head from sync. */
+  prHeadSha: z.string().nullable(),
+  ci: z.enum(['none', 'pending', 'green', 'red']),
+  /** From GitHub's synced mergeable/mergeStateStatus. */
+  mergeable: z.boolean().nullable(),
+  /** Main's own squash commit (tree = verified tree, parent = verification.baseSha; R5-3). */
+  lastFactoryPushSha: z.string().nullable(),
+  /** Base-branch SHA main fetched itself for this PR's base ref at its last sync (R5-13). */
+  baseSyncSha: z.string().nullable(),
+  mergedSha: z.string().nullable(),
+  /** PR head at merge time. */
+  mergedHeadSha: z.string().nullable(),
+  /**
+   * tree(mergedSha) === tree of `git merge-tree --write-tree mergedSha^1 lastFactoryPushSha`.
+   * mergedSha^1 is the base for merge-commit, squash and (one-commit) rebase merges. K-03.
+   */
+  mergedTreeMatches: z.boolean().nullable(),
+  /** Login; detects merges done in the GitHub UI. */
+  mergedBy: z.string().nullable(),
+  mergedAt: z.number().nullable(),
+  reason: z.string().nullable(),
+  updatedAt: z.number(),
+});
+export type JobLanding = z.infer<typeof jobLandingSchema>;
+
+/** The K-05 metric. Tree equality, so an exact "Update branch" merge does not count (R4-7). */
+export function mergedUnchanged(l: JobLanding): boolean {
+  return l.state === 'landed' && l.mergedTreeMatches === true;
+}
+
+export const requeueReasons = ['interrupted', 'ci_red', 'regate'] as const;
+export type RequeueReason = (typeof requeueReasons)[number];
+
+/** The factory's additive `Job` fields. All optional, so a row written before them parses. */
+export const jobFactoryFieldsSchema = z.object({
+  /** Set by K-01/K-03 on a factory requeue; J-02 never counts `interrupted` as a block (R5-12). */
+  requeueReason: z.enum(requeueReasons).nullable().optional(),
+  /** Default 3 when absent. */
+  priority: z.literal(JOB_PRIORITIES).optional(),
+  /** Unique per project on (kind, externalId) among non-archived jobs. */
+  source: jobSourceSchema.optional(),
+  /** 'owner/name' */
+  repo: z.string().optional(),
+  /** Default: project default branch. */
+  baseBranch: z.string().optional(),
+  /** Factory jobs only. */
+  landing: jobLandingSchema.optional(),
+});
+export type JobFactoryFields = z.infer<typeof jobFactoryFieldsSchema>;
+
+export interface Job extends JobFactoryFields {
   id: JobId;
   projectId: ProjectId;
   title: string;

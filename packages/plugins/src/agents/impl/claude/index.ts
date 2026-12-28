@@ -154,6 +154,21 @@ export const provider = registerPluginBehavior(plugin, {
       return connectStdioAcp(io, toClient);
     },
     enrich: enrichClaudeUpdate,
+    // Ninebrains: H-05. The adapter passes these options on to every `claude` it starts.
+    limitSession: ({ noMcp, skipPlugins }) => ({
+      _meta: {
+        claudeCode: {
+          options: {
+            ...(noMcp && { strictMcpConfig: true }),
+            ...(skipPlugins.length > 0 && {
+              settings: {
+                enabledPlugins: Object.fromEntries(skipPlugins.map((id) => [id, false])),
+              },
+            }),
+          },
+        },
+      },
+    }),
   },
   auth: {
     checkStatus: claudeAuthStatus,

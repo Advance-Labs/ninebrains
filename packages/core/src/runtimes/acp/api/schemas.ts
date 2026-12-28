@@ -1,8 +1,24 @@
 import { z } from 'zod';
+import { gitCredentialsSessionSpecSchema } from '#primitives/git-credentials/api';
 import { attachmentRefSchema } from '#runtimes/acp/api/models/attachments';
 import { permissionDecisionSchema } from '#runtimes/acp/api/models/permissions';
 import { promptInputSchema, queuedPromptSchema } from '#runtimes/acp/api/models/prompt';
 import { transcriptTurnSchema } from '#runtimes/acp/api/models/turns';
+
+/**
+ * Ninebrains: H-05, what a session's agent process may hold. The client that starts the session
+ * decides it; the runtime applies it to the process and never writes it to disk.
+ */
+export const acpSessionLimitsSchema = z.object({
+  /** Applied over the allowlisted, plugin and project variables. */
+  env: z.record(z.string(), z.string()),
+  gitCredentials: gitCredentialsSessionSpecSchema,
+  /** No MCP server at all: neither the user's, nor a plugin's, nor the repository's. */
+  noMcp: z.boolean(),
+  /** Provider plugins to leave off. */
+  skipPlugins: z.array(z.string()),
+});
+export type AcpSessionLimits = z.infer<typeof acpSessionLimitsSchema>;
 
 export const acpStartInputSchema = z.object({
   conversationId: z.string(),
@@ -15,6 +31,7 @@ export const acpStartInputSchema = z.object({
   collaborationMode: z.string().nullable().optional(),
   initialQueue: z.array(promptInputSchema).optional(),
   env: z.record(z.string(), z.string()).optional(),
+  limits: acpSessionLimitsSchema.optional(),
 });
 export type AcpStartInputWire = z.infer<typeof acpStartInputSchema>;
 

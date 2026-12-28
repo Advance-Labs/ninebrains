@@ -1,0 +1,14 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 66ffad63c..4dbec8ecd 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -242,6 +242,9 @@ jobs:
+           - key: chat-ui
+             project: '@emdash/chat-ui'
+             dir: packages/chat-ui
++          - key: mobile
++            project: '@emdash/mobile'
++            dir: apps/mobile
+     env:
+       # Forces the browser project on under CI (vitest.config.ts, vite.config.ts).
+       EMDASH_TEST_BROWSER: '1'

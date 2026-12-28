@@ -28,6 +28,16 @@ describe('acpWorkerSpec', () => {
         connectionIdleTtlMs: ACP_CONNECTION_IDLE_TTL_MS,
       },
     });
+    const [, limited] = acpWorkerSpec({
+      pluginRegistry: createPluginRegistry<CLIAgentPluginProvider>(),
+      executable: '/w/acp.mjs',
+      env,
+      dependencies: {} as AcpWorkerSpecInput['dependencies'],
+      attachmentsDir: '/data/attachments',
+      intentsFilePath: '/data/acp-intents.json',
+      requireLimits: true,
+    });
+    expect(component.configSchema.parse(limited.config).requireLimits).toBe(true);
     expect(SESSION_IDLE_MS).toBe(60 * 60_000);
     expect(ACP_CONNECTION_IDLE_TTL_MS).toBe(120_000);
   });

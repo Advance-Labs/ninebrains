@@ -17,6 +17,10 @@ export function hasOwnSettingsArg(args: readonly string[]): boolean {
   return args.some((arg) => arg === '--settings' || arg.startsWith('--settings='));
 }
 
+/** The ids of a stored skip list that are safe to pass on. */
+export const validSkipPlugins = (skipPlugins: readonly string[] | undefined): string[] =>
+  (skipPlugins ?? []).filter((id) => PLUGIN_ID.test(id)).slice(0, MAX_SKIP_PLUGINS);
+
 /**
  * ponytail: on Windows, cmd and PowerShell quoting may mangle the JSON, so the skip list may not
  * apply there (Brain lanes' --settings shares this). A settings file path would avoid it.
@@ -27,7 +31,7 @@ export function pluginSkipArgs(
   userArgs: readonly string[] = []
 ): string[] {
   if (providerId !== 'claude' || hasOwnSettingsArg(userArgs)) return [];
-  const ids = (skipPlugins ?? []).filter((id) => PLUGIN_ID.test(id)).slice(0, MAX_SKIP_PLUGINS);
+  const ids = validSkipPlugins(skipPlugins);
   if (ids.length === 0) return [];
   return [
     '--settings',

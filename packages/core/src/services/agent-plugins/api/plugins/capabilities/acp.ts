@@ -66,6 +66,8 @@ export interface AcpAgentApi {
 /** The manager supplies this factory; the plugin forwards it into ClientSideConnection. */
 export type AcpClientFactory = (agent: AcpAgentApi) => Client;
 
+export type AcpSessionRequestLimits = { noMcp: boolean; skipPlugins: string[] };
+
 export interface IAcpBehavior {
   /**
    * Pure description of how to spawn the agent adapter process.
@@ -78,6 +80,13 @@ export interface IAcpBehavior {
    * The plugin owns adapter/SDK wiring; the app owns the process lifecycle.
    */
   connect(io: AcpProcessIo, toClient: AcpClientFactory): AcpAgentApi;
+
+  /**
+   * Ninebrains: H-05. What to add to every new or loaded session request so the agent loads no MCP
+   * server (`noMcp`) and none of `skipPlugins`. A provider without it cannot be limited this way,
+   * and the runtime then refuses such a session.
+   */
+  limitSession?(limits: AcpSessionRequestLimits): { _meta: Record<string, unknown> };
 
   /**
    * Optional enrichment hook run in the main process after baseline ACP

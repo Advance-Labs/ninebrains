@@ -61,6 +61,21 @@ describe('claude hooks', () => {
     });
   });
 
+  it.each([
+    ['elicitation_dialog', 'Claude Code needs your input', 'elicitation_dialog'],
+    ['permission_prompt', 'Claude needs you', 'permission_prompt'],
+    ['idle_prompt', 'Waiting for approval of nothing', 'idle_prompt'],
+    ['auth_success', 'Signed in', 'auth_success'],
+    ['a_later_type', 'Claude needs your permission', 'permission_prompt'],
+    [undefined, 'Claude needs your permission', 'permission_prompt'],
+    [undefined, 'Claude is waiting for your input', 'idle_prompt'],
+  ])('reads notification_type %s before the message text', (type, message, notificationType) => {
+    expect(parse('notification', { notification_type: type, message })).toMatchObject({
+      type: 'notification',
+      notificationType,
+    });
+  });
+
   it('omits the session id when the payload has none', () => {
     const event = parse('stop', { hook_event_name: 'Stop' });
     expect(event).toEqual({ kind: 'status', type: 'stop' });

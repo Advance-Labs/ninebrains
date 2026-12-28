@@ -60,3 +60,20 @@ describe('redactAll', () => {
     expect(result).toContain('[REDACTED_EMAIL]');
   });
 });
+
+// Ninebrains: tokens the software factory holds. Built by concatenation so no scanner reads them.
+describe('redactSecrets: factory tokens', () => {
+  it.each([
+    ['Slack app', ['xapp', '1-A0123-456-abcdefabcdefabcdef'].join('-')],
+    ['Linear OAuth', ['lin', 'oauth', 'a'.repeat(40)].join('_')],
+    ['Linear API', ['lin', 'api', 'a'.repeat(40)].join('_')],
+    ['Slack bot', ['xoxb', '1'.repeat(24)].join('-')],
+    ['GitHub installation', ['ghs', 'a'.repeat(36)].join('_')],
+    [
+      'stateless GitHub installation',
+      ['ghs', '123456', ['eyJ', 'eyJ', ''].map((p) => p + 'a-_'.repeat(40)).join('.')].join('_'),
+    ],
+  ])('redacts a %s token', (_label, token) => {
+    expect(redactSecrets(`sent ${token} upstream`)).toMatch(/^sent \[REDACTED_\w+\] upstream$/);
+  });
+});

@@ -4,6 +4,7 @@ import {
   buildClaudeSandboxSettings,
   SECRET_HOME_PATHS,
   secretDenyPaths,
+  gateRequestDir,
 } from './sandbox-settings';
 
 const base = {
@@ -48,7 +49,7 @@ describe('SEC-11 lane sandbox settings', () => {
     );
     expect(denyRead).not.toContain('/wt/proj/lane-a');
     expect(allowRead).toEqual(['/wt/proj/lane-a']);
-    expect(allowWrite).toEqual(['/wt/proj/lane-a']);
+    expect(allowWrite).toEqual(['/wt/proj/lane-a', gateRequestDir()]);
   });
 
   it('M4 denies every listed home secret and all of <userData>, not just ninebrains/', () => {
@@ -109,7 +110,7 @@ describe('SEC-11 lane sandbox settings', () => {
       '/repo/.git/info/attributes',
       '/repo/.git/hooks',
     ]);
-    expect(s.sandbox.filesystem.allowWrite).toEqual(['/wt/proj/lane-a']);
+    expect(s.sandbox.filesystem.allowWrite).toEqual(['/wt/proj/lane-a', gateRequestDir()]);
     expect(s.permissions.deny).toEqual(
       expect.arrayContaining([
         'Edit(//repo/.git/config)',

@@ -53,9 +53,8 @@ type TestRuntimeTarget = typeof target;
 describe('createConversationsWireController', () => {
   it('adds project environment variables to trusted ACP spawn input', async () => {
     const attach = vi.fn(async () => ok(undefined));
-    const getProviderEnv = vi.fn(async () => ({
-      CLAUDE_CONFIG_DIR: '/provider/config',
-      PROVIDER_ONLY: 'provider',
+    const getProviderConfig = vi.fn(async () => ({
+      env: { CLAUDE_CONFIG_DIR: '/provider/config', PROVIDER_ONLY: 'provider' },
     }));
     const resolveLaunchContext = vi.fn(async () =>
       ok({
@@ -101,7 +100,7 @@ describe('createConversationsWireController', () => {
       workspaceIdentity: {
         resolve: vi.fn(async () => ({ host: LOCAL_HOST_REF, path: target.workspacePath })),
       },
-      getProviderEnv,
+      getProviderConfig,
       sessionLaunchContexts: { resolve: resolveLaunchContext },
       telemetry: { capture: vi.fn() } as never,
       projects: { requireAttached: vi.fn(() => ok({} as never)) },

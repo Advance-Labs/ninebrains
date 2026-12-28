@@ -24,9 +24,9 @@ import { buildIssueContextText } from '@core/features/tasks/browser/context-bar/
 import { appendInitialConversationText } from '@core/features/tasks/browser/create-task-modal/initial-conversation-text';
 import { usePromptFileDrop } from '@core/features/tasks/browser/create-task-modal/use-prompt-file-drop';
 import {
-  agentSupportsAcp,
   agentSupportsInitialPromptDelivery,
   agentSupportsAutoApprove,
+  offersChatUi,
 } from '@core/primitives/agents/api';
 import {
   extractIssueMentionTargets,
@@ -65,6 +65,8 @@ export type InitialConversationState = {
 
 interface InitialConversationStateOptions {
   resetPromptOnProjectChange?: boolean;
+  /** Ninebrains: this conversation belongs to an automation. */
+  automation?: boolean;
 }
 
 export function useInitialConversationState(
@@ -73,7 +75,7 @@ export function useInitialConversationState(
   autoApproveByDefault = false,
   options: InitialConversationStateOptions = {}
 ): InitialConversationState {
-  const { resetPromptOnProjectChange = true } = options;
+  const { resetPromptOnProjectChange = true, automation } = options;
   const connectionId = projectId ? getProjectSshConnectionId(projectId) : undefined;
   const { providerId, setProviderOverride } = useEffectiveProvider(connectionId, initialProvider);
   const { data: agents } = useAgents(hostRefFromConnectionId(connectionId));
@@ -114,7 +116,7 @@ export function useInitialConversationState(
   const capabilities = agents?.find((agent) => agent.id === providerId)?.capabilities;
   const autoApproveSupported = agentSupportsAutoApprove(capabilities);
   const autoApprove = autoApproveSupported && autoApprovePreference;
-  const acpSupported = agentSupportsAcp(capabilities);
+  const acpSupported = offersChatUi(capabilities, { connectionId, automation });
   const useChatUi = acpSupported && useChatUiPreference;
   const initialPromptSupported = useChatUi || agentSupportsInitialPromptDelivery(capabilities);
 
@@ -225,16 +227,21 @@ export function InitialConversationField({
     : null;
   const capabilities = selectedAgent?.capabilities ?? null;
   const canToggleAutoApprove = agentSupportsAutoApprove(capabilities);
-  const canToggleChatUi = agentSupportsAcp(capabilities);
+  // Only automations need prompt delivery.
+  const chatUiScope = { connectionId: state.connectionId, automation: requirePromptDelivery };
+  const canToggleChatUi = offersChatUi(capabilities, chatUiScope);
   const canDeliverInitialPrompt = state.initialPromptSupported;
   const getDisabledReason = useCallback<AgentDisableReason>(
     (agent) =>
       requirePromptDelivery &&
       !agentSupportsInitialPromptDelivery(agent.capabilities) &&
-      !agentSupportsAcp(agent.capabilities)
+      !offersChatUi(agent.capabilities, {
+        connectionId: state.connectionId,
+        automation: requirePromptDelivery,
+      })
         ? "Doesn't support automation prompts"
         : null,
-    [requirePromptDelivery]
+    [requirePromptDelivery, state.connectionId]
   );
   const initialPromptInfo = !canDeliverInitialPrompt
     ? canToggleChatUi
