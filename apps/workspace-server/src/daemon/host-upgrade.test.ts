@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   copyDatabases,
   EXPIRE_ESCALATIONS_MARKER,
@@ -43,6 +43,8 @@ let onDevStop: () => void;
 /** The `dev` command that fails, by the start of its line in `calls`. */
 let devFails: string | undefined;
 let devSays: string;
+/** How long the factory says it has been up. */
+let uptimeMs: () => Promise<number>;
 /** What systemd says about triage, on each version. */
 let triage: () => string;
 let logged: string[];
@@ -112,6 +114,7 @@ beforeEach(async () => {
   onDevStop = () => {};
   devFails = undefined;
   devSays = 'dev is broken';
+  uptimeMs = async () => 60_000;
   triage = () => unit('active', 1);
   logged = [];
   const at = (path: string) => join(root, path);
@@ -153,7 +156,7 @@ beforeEach(async () => {
     },
     async factoryStatus() {
       if (broken.has(await version())) throw new Error('connect ECONNREFUSED');
-      return { version: await version() } as never;
+      return { version: await version(), uptimeMs: await uptimeMs() } as never;
     },
     log: (line) => void logged.push(line),
     healthTimeoutMs: 60,
@@ -355,6 +358,48 @@ describe('upgrade', () => {
     expect(await auditTypes()).toEqual(['rollback']);
   });
 
+  it('goes back by itself when the factory answers but does not stay up', async () => {
+    uptimeMs = async () => ((await version()) === NEW ? 1 : 60_000);
+    await expect(upgrade(NEW, await release(NEW))).rejects.toThrow(/rolled back: .*the factory/);
+    expect(await version()).toBe(OLD);
+    expect(await auditTypes()).toEqual(['rollback']);
+  });
+
+  it('goes back by itself when the factory dies while triage and dev are awaited', async () => {
+    const as = host.as;
+    host.as = async (user, command, args) => {
+      if (args[0] === 'status' && (await version()) === NEW) broken.add(NEW);
+      return as(user, command, args);
+    };
+    await expect(upgrade(NEW, await release(NEW))).rejects.toThrow(/rolled back: .*ECONNREFUSED/);
+    expect(await version()).toBe(OLD);
+  });
+
+  it('has the factory running before dev can delay the links, both ways', async () => {
+    const as = host.as;
+    let unblock = () => {};
+    let blocked = false;
+    host.as = async (user, command, args) => {
+      if (command === 'ln' && blocked) {
+        calls.push('dev: hangs');
+        await new Promise<void>((resolve) => (unblock = resolve));
+      }
+      return as(user, command, args);
+    };
+    const hash = await release(NEW);
+    for (const step of [() => upgrade(NEW, hash), () => rollback(host)]) {
+      calls = [];
+      blocked = true;
+      const done = step();
+      await vi.waitFor(() => expect(calls).toContain('dev: hangs'));
+      const last = calls.filter((call) => /^root: systemctl (stop|start)/.test(call)).at(-1);
+      blocked = false;
+      unblock();
+      await done;
+      expect(last).toMatch(/^root: systemctl start ninebrains-factory/);
+    }
+  });
+
   it('accepts triage without its token, and one that crashed before the upgrade', async () => {
     onNew(() => unit('inactive', 0, 0, 'no'));
     await upgrade(NEW, await release(NEW));
@@ -472,7 +517,7 @@ describe('upgrade', () => {
     await mkdir(copy);
 
     await expect(rollback(host)).rejects.toThrow('factory and triage are back on 1.0.0');
-    expect(await host.factoryStatus()).toEqual({ version: OLD });
+    expect(await host.factoryStatus()).toMatchObject({ version: OLD });
   });
 
   it('takes over a lock whose owner is gone, and respects a live one', async () => {
@@ -523,6 +568,30 @@ describe('upgrade --tools', () => {
     await writeFile(lock, `${lines.join('\n')}\n`);
     return lock;
   }
+
+  it.each([
+    ['answers', true, then({ type: 'result', is_error: false, result: 'I cannot.' }), undefined],
+    [
+      'fails',
+      true,
+      then({ type: 'result', is_error: true, result: '401\nexpired' }),
+      '401 expired',
+    ],
+    ['says nothing', true, init([]), 'no result'],
+    ['has no token', false, init([]), 'no triage token'],
+  ])('notes when the model was not really asked: it %s', async (_, token, output, reason) => {
+    const as = host.as;
+    // This machine has no triage token, and the script says so first.
+    host.as = async (user, command, args) => {
+      const answer = await as(user, command, args);
+      return token && command === 'sh' ? answer.replace(/^no triage token\n/, '') : answer;
+    };
+    await upgradeTools(host, await toolsLock(output));
+    const notes = logged.filter((line) => line.startsWith('note:'));
+    expect(notes).toEqual(
+      reason ? [expect.stringContaining(`the model did not answer (${reason})`)] : []
+    );
+  });
 
   it('puts new tools next to the same server, and rolls back', async () => {
     const lock = await toolsLock(init([]));

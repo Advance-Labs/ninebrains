@@ -4,8 +4,9 @@ import { readdir, readFile, stat, statfs } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { parseEnv } from 'node:util';
+import { runWithTimeout } from '@emdash/shared/scheduling';
 import type { FactoryStatus } from '../factory/probe';
-import { DEV_UNIT, oneLine, ROOT_UNITS, show, type Host } from './host-system';
+import { DEV_UNIT, oneLine, printable, ROOT_UNITS, show, type Host } from './host-system';
 import { installed, readUpgradeRecord, rollbackCommand } from './host-upgrade';
 
 export type Level = 'ok' | 'info' | 'warn' | 'FAIL';
@@ -14,14 +15,20 @@ export type Finding = { level: Level; check: string; detail: string };
 const GIB = 1024 ** 3;
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+/** For a whole check. */
+const DEADLINE_MS = 30_000;
 const TIMERS = ['ninebrains-tailnet-status.timer', 'ninebrains-audit-rotate.timer'];
 /** O-04's file names. */
 const BACKUP = /^catalog-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z\.db$/;
 
 type Check = (host: Host) => Promise<Finding[]>;
+const DEV_SERVER = "dev's workspace server answers";
+/** What asks `dev` is a check of its own: `dev` can stall it, and must not take others with it. */
 const checks: Record<string, Check> = {
   units: checkUnits,
+  [`${DEV_UNIT} (dev)`]: checkDevUnit,
   versions: checkVersions,
+  [DEV_SERVER]: checkDevServer,
   disk: checkDisk,
   memory: checkMemory,
   'catalog backup': checkBackup,
@@ -39,11 +46,11 @@ export async function runDoctor(host: Host): Promise<boolean> {
   return findings.every((f) => f.level !== 'FAIL');
 }
 
-/** A check that cannot run is a failure of its own; the others still report. */
-export async function diagnose(host: Host): Promise<Finding[]> {
+/** A check that cannot run, or does not end, is a failure of its own; the others still report. */
+export async function diagnose(host: Host, deadlineMs = DEADLINE_MS): Promise<Finding[]> {
   const results = await Promise.all(
     Object.entries(checks).map(([name, check]) =>
-      check(host).catch((error: unknown) => [
+      runWithTimeout(() => check(host), { timeoutMs: deadlineMs }).catch((error: unknown) => [
         finding('FAIL', name, error instanceof Error ? error.message : String(error)),
       ])
     )
@@ -51,13 +58,28 @@ export async function diagnose(host: Host): Promise<Finding[]> {
   return results.flat();
 }
 
-export async function printAuditLog(host: Host): Promise<void> {
+/**
+ * As it is, unless it goes to a terminal: `nbfactory` can append any bytes, and an escape sequence
+ * could hide the entries before it.
+ */
+export async function printAuditLog(
+  host: Host,
+  out: NodeJS.WritableStream & { isTTY?: boolean } = process.stdout
+): Promise<void> {
   const dir = dirname(host.paths.auditLog);
   // Rotated logs are `audit.log.<UTC time>`, so by name is by age; the live one is last.
   const old = (await readdir(dir)).filter((name) => name.startsWith('audit.log.')).sort();
   for (const path of [...old.map((name) => join(dir, name)), host.paths.auditLog]) {
-    await pipeline(createReadStream(path), process.stdout, { end: false });
+    if (out.isTTY) {
+      await pipeline(createReadStream(path, 'utf8'), harmless, out, { end: false });
+    } else {
+      await pipeline(createReadStream(path), out, { end: false });
+    }
   }
+}
+
+async function* harmless(chunks: AsyncIterable<string>) {
+  for await (const chunk of chunks) yield printable(chunk);
 }
 
 const finding = (level: Level, check: string, detail: string): Finding => ({
@@ -81,10 +103,21 @@ async function checkUnits(host: Host): Promise<Finding[]> {
       found.push(must(state['ActiveState'] === 'active', unit, detail));
     }
   }
-  const dev = await host
-    .as('dev', 'systemctl', ['--user', 'show', '--property=ActiveState', '--value', DEV_UNIT])
-    .then((text) => text.trim());
-  return [...found, must(dev === 'active', `${DEV_UNIT} (dev)`, dev)];
+  return found;
+}
+
+async function checkDevUnit(host: Host): Promise<Finding[]> {
+  const query = ['--user', 'show', '--property=ActiveState', '--value', DEV_UNIT];
+  const state = (await host.as('dev', 'systemctl', query)).trim();
+  return [must(state === 'active', `${DEV_UNIT} (dev)`, state)];
+}
+
+async function checkDevServer(host: Host): Promise<Finding[]> {
+  const { version } = await installed(host);
+  const launcher = join(host.paths.versions, 'current/bin/emdash-workspace-server');
+  const text = await host.as('dev', launcher, ['status', '--socket', host.paths.devSocket]);
+  const server = /\(version (.+), uptime/.exec(text)?.[1] ?? text.trim();
+  return [must(server === version, DEV_SERVER, server)];
 }
 
 async function checkVersions(host: Host): Promise<Finding[]> {
@@ -92,16 +125,8 @@ async function checkVersions(host: Host): Promise<Finding[]> {
   const { dir, version, sha256 } = await installed(host);
   const found = [finding('info', 'version', `${dir}, server sha256 ${sha256}`)];
 
-  const launcher = join(versions, 'current/bin/emdash-workspace-server');
-  const [factory, server] = await Promise.all([
-    host.factoryStatus().then((s) => s.version, String),
-    host.as('dev', launcher, ['status', '--socket', host.paths.devSocket]).then(
-      (text) => /\(version (.+), uptime/.exec(text)?.[1] ?? text.trim(),
-      (error: Error) => error.message
-    ),
-  ]);
+  const factory = await host.factoryStatus().then((s) => s.version, String);
   found.push(must(factory === version, 'factory answers', factory));
-  found.push(must(server === version, "dev's workspace server answers", server));
 
   const lock = join(versions, 'current/versions.lock');
   const written = await stat(lock).catch(() => undefined);

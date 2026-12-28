@@ -2,7 +2,7 @@
  * F23's no-tools probe for a new Claude CLI: triage runs `claude` with every tool off on text that
  * strangers write, so a version that loads or runs one is refused.
  */
-import type { Host } from './host-system';
+import { oneLine, type Host } from './host-system';
 
 const CANARY = 'nb-canary-7f3a';
 const NO_TOKEN = 'no triage token';
@@ -51,13 +51,27 @@ const ARGS = [
 ];
 
 export async function assertNoTools(host: Host, claude: string): Promise<void> {
-  let output = await host.as('nbtriage', 'sh', ['-c', SCRIPT, 'sh', claude, PROMPT, ...ARGS]);
-  if (output.startsWith(NO_TOKEN)) {
-    output = output.slice(NO_TOKEN.length);
-    host.log('note: no triage token, so the Claude CLI was only asked which tools it loads');
-  }
+  const answer = await host.as('nbtriage', 'sh', ['-c', SCRIPT, 'sh', claude, PROMPT, ...ARGS]);
+  const asked = !answer.startsWith(NO_TOKEN);
+  const output = asked ? answer : answer.slice(NO_TOKEN.length);
   const problem = toolProblem(output);
   if (problem) throw new Error(`the new Claude CLI fails the no-tools probe: ${problem}`);
+  // Only a note: an outage or an expired token must not hold back a new CLI.
+  const silent = asked ? noAnswer(output) : 'no triage token';
+  if (silent) {
+    host.log(
+      `note: the model did not answer (${oneLine(silent).slice(0, 200)}), ` +
+        'so the Claude CLI was only checked for the tools it loads'
+    );
+  }
+}
+
+/** Why the model was not really asked, if so. Only for output `toolProblem` could read. */
+function noAnswer(output: string): string | undefined {
+  const messages = JSON.parse(output) as Record<string, unknown>[];
+  const result = messages.filter((m) => m['type'] === 'result').at(-1);
+  if (!result) return 'no result';
+  return result['is_error'] === false ? undefined : String(result['result'] ?? result['subtype']);
 }
 
 /** Why this `--output-format=json --verbose` output is not from a CLI without tools, if so. */

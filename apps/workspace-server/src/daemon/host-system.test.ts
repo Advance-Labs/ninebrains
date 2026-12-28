@@ -1,7 +1,17 @@
-import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  access,
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { systemHost } from './host-system';
 
 let root: string;
@@ -51,4 +61,50 @@ it('rejects with what the command said, or that it is missing', async () => {
   await expect(run('sh', ['-c', 'exit 3'])).rejects.toThrow('sh failed: exit 3');
   await expect(run('sh', ['-c', 'kill -9 $$'])).rejects.toThrow('sh failed: killed by SIGKILL');
   await expect(run('nb-no-such-command', [])).rejects.toThrow('ENOENT');
+});
+
+describe('a command that never ends', () => {
+  const fake = async (name: string, script: string) => {
+    await writeFile(join(root, name), `#!/bin/sh\n${script}\n`);
+    await chmod(join(root, name), 0o755);
+  };
+  const started = () => vi.waitFor(() => access(join(root, 'pid')));
+  const alive = (pid: number) => {
+    try {
+      return process.kill(pid, 0);
+    } catch {
+      return false;
+    }
+  };
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(async () => {
+    vi.useRealTimers();
+    const pid = Number(await readFile(join(root, 'pid'), 'utf8'));
+    if (alive(pid)) process.kill(pid, 'SIGKILL');
+  });
+
+  it('is killed even when stopped, and sooner for dev', async () => {
+    await fake('id', 'echo 1001');
+    await fake(
+      'runuser',
+      `echo $$ > '${root}/pid.new'; mv '${root}/pid.new' '${root}/pid'\nkill -STOP $$`
+    );
+    const failed = expect(systemHost().as('dev', 'ln', [])).rejects.toThrow(/runuser.*timed out/);
+    await started();
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    await failed;
+    const pid = Number(await readFile(join(root, 'pid'), 'utf8'));
+    vi.useRealTimers();
+    await vi.waitFor(() => expect(alive(pid)).toBe(false));
+  });
+
+  it('is given up when something else holds its output open', async () => {
+    const script = `sleep 600 & echo $! > '${root}/pid.new'; mv '${root}/pid.new' '${root}/pid'`;
+    const failed = expect(systemHost().run('sh', ['-c', script])).rejects.toThrow('timed out');
+    await started();
+    await vi.advanceTimersByTimeAsync(15 * 60_000);
+    await failed;
+  });
 });

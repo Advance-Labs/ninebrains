@@ -7,7 +7,8 @@ export const run: FactoryCommand = async ({ args = [] }) => {
   const audit = args[0] === '--audit';
   if (args.length > (audit ? 1 : 0)) throw new Error('usage: doctor [--audit]');
   requireRoot('doctor');
-  const host = systemHost();
+  // Shorter than a check's deadline, so nothing is left running after the report.
+  const host = systemHost({ command: 20_000, dev: 20_000 });
   if (audit) return printAuditLog(host);
   if (!(await runDoctor(host))) process.exitCode = 1;
 };
