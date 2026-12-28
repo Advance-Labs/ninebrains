@@ -47,6 +47,8 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
 | F21b: automatic rollback after a migration, its report of the lost window, catalog backup and restore (container); in the harness, a restored old `factory.db` whose open drafts are expired by the real factory start and never sent again, and an empty `factory.db` after a draft was sent | `9bda7e500`, container included | Passed |
 | F23, with a scripted CLI: no tool, connector or secret reaches it, and uid `nbtriage` is refused by the files | `6173d81f0` | Passed |
 | F25: `/fail` and one host request after two checks of a full root (fake probe); in the container, with `/tmp` full the factory starts and `authorize-desktop` writes `factory.db` and the audit log; without the state disk neither unit starts and nothing is written on the root filesystem | `9bda7e500`, container included | Passed |
+| After merging the later heads of every `sf/*` lane, S0-a and PR #245, on Lucas's Mac at a load average of about 5 to 10: the whole harness twice (99 scenarios pass, 2 are the expected failures above) and its two F20 browser files; all tests of `packages/core` (2557), `apps/workspace-server` (275, 11 skipped) and `apps/mobile` (124); the desktop tests that depend on a changed file (`vitest --changed`: 285, 4 skipped, 7 todo); typecheck, lint and format of those four projects | `4af7eb185`, mobile `2ffd6cde1` | Passed |
+| F1, F12, F21, F21b, F23, F25 in the container again, with O-06's new upgrade order (the factory and triage must stay up before `dev`'s server starts) | `4af7eb185` | Passed, all 61 checks |
 
 ## Not checked
 
@@ -87,13 +89,16 @@ This page is owned by lane I; R edits the F16–F18 rows and Lucas ticks the gat
 - Whether any lane type can read the operator's GitHub token today (H-05 tests it).
 - `gated.mjs` lives only in `~/.claude/gate/` and open PR #179; H-06 brings it into the repo.
 - PR #210 (`origin/docs/cloud-host`, cloud-init seed) is not merged. O-01 builds on it.
-- Whether the builder PAT can read a collaborator's live permission (S0-a, A13).
-- Whether delegated push-protection bypass is available on the Free plan (S0-a, A14).
-- Which `release.yml` jobs read secrets and need `environment: release` (S0-a, for U-1 step 9b).
+- Whether the builder PAT can read a collaborator's live permission. The docs say yes (S0-a, A13); not
+  tried with a real PAT.
+- That the builder PAT can bypass push protection through the REST API, as the docs say (S0-a, A14:
+  delegated bypass is not available on the Free plan). Not tried live; U-1 step 9 and C21 need the
+  change that A14 lists.
 - Share of attended prompts from ACP vs Claude TUI (S0-b, R5-9).
 - Whether `tailscale serve` proxies to a Unix socket, and whether the node's ephemeral flag is
   readable from the host (S0-b, A10, A12).
-- Whether GitHub's Update branch dismisses an approval under the `main` ruleset (S0-a, A6).
+- GitHub's Update branch dismisses an approval, by the docs (S0-a, A6). Not tried under the `main`
+  ruleset.
 - F10 and F15 stage A in CI (the harness was run locally only).
 - H-05 F1, ran offline against fakes (`src/main/f1-credentials.test.ts`): Brain attended (Claude
   and Codex), plain task (Claude and Codex), factory-dispatched, unattended and reviewer
