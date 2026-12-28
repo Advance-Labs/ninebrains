@@ -2419,4 +2419,4 @@ by design.
 
 | File | Change | Why |
 |---|---|---|
-| `packages/core/src/runtimes/workspace-registry/node/api/activation.contract.test.ts` | The suite default is the production teardown time-box; only the hanging-teardown test sets 500 ms. The concurrent test also asserts no notices | The patch above gave one test its own bound and left every other test on the 500 ms one; a future failure now shows the notice that says why |
+| `packages/core/src/runtimes/workspace-registry/node/api/activation.contract.test.ts` | The suite default is the production teardown time-box; only the hanging-teardown test sets 500 ms. The concurrent test also asserts no notices | §18 gave one test its own bound and left every other test on the 500 ms one; a future failure now shows the notice that says why |

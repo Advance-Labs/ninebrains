@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { parseEnv } from 'node:util';
 import { runWithTimeout } from '@emdash/shared/scheduling';
 import type { FactoryStatus } from '../factory/probe';
+import { newestCatalogBackup } from './catalog-backup';
 import { DEV_UNIT, oneLine, printable, ROOT_UNITS, show, type Host } from './host-system';
 import { installed, readUpgradeRecord, rollbackCommand } from './host-upgrade';
 
@@ -18,8 +19,6 @@ const DAY = 24 * HOUR;
 /** For a whole check. */
 const DEADLINE_MS = 30_000;
 const TIMERS = ['ninebrains-tailnet-status.timer', 'ninebrains-audit-rotate.timer'];
-/** O-04's file names. */
-const BACKUP = /^catalog-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z\.db$/;
 
 type Check = (host: Host) => Promise<Finding[]>;
 const DEV_SERVER = "dev's workspace server answers";
@@ -214,14 +213,10 @@ async function checkMemory(host: Host): Promise<Finding[]> {
 async function checkBackup(host: Host): Promise<Finding[]> {
   const check = 'catalog.db backup';
   const { backups } = host.paths;
-  const names = await readdir(backups).catch(() => undefined);
-  if (!names) return [finding('warn', check, `${backups} is not there`)];
-  const taken = names.flatMap((name) => {
-    const [, day, h, m, s, ms] = BACKUP.exec(name) ?? [];
-    return day === undefined ? [] : [Date.parse(`${day}T${h}:${m}:${s}.${ms}Z`)];
-  });
-  if (taken.length === 0) return [finding('warn', check, `none in ${backups}`)];
-  const hours = Math.floor((Date.now() - Math.max(...taken)) / HOUR);
+  const newest = await newestCatalogBackup(backups).catch(() => null);
+  if (newest === null) return [finding('warn', check, `${backups} is not there`)];
+  if (!newest) return [finding('warn', check, `none in ${backups}`)];
+  const hours = Math.floor((Date.now() - newest.takenAt.getTime()) / HOUR);
   return [finding(hours > 48 ? 'warn' : 'ok', check, `the newest copy is ${hours} h old`)];
 }
 

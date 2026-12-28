@@ -116,6 +116,20 @@ describe('doctor', () => {
     expect(text).toMatch(/info {2}tailscale ephemeral: not shown to the node/);
   });
 
+  it('warns when no catalog backup is there, or the folder is not', async () => {
+    const backup = async () => (await diagnose(host)).find((f) => f.check === 'catalog.db backup');
+    await rm(host.paths.backups, { recursive: true });
+    expect(await backup()).toMatchObject({
+      level: 'warn',
+      detail: expect.stringMatching(/not there$/),
+    });
+    await mkdir(host.paths.backups);
+    expect(await backup()).toMatchObject({
+      level: 'warn',
+      detail: expect.stringMatching(/^none in/),
+    });
+  });
+
   it('checks that the factory, triage and the system fit outside the dev slice', async () => {
     await writeFile(join(host.paths.systemSlice, 'memory.stat'), `anon ${600 * MIB}\n`);
     expect(await failures()).toEqual(['memory reserve']);
