@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import { pruneStaleWorktrees } from './create-worktree';
 import type { RegistryGitContext } from './git-context';
 import { validateWorktreePath } from './worktree-path-safety';
 
@@ -66,7 +67,9 @@ export async function executeDeleteWorktree(
         }
       }
       // Clears leftover admin data for worktrees whose directory vanished out-of-band.
-      await exec.exec(['worktree', 'prune']).catch(() => undefined);
+      await pruneStaleWorktrees(execution.git, exec, execution.repositoryPath).catch(
+        () => undefined
+      );
       return null;
     }
   );

@@ -74,7 +74,7 @@ export async function executeCreateWorktree(
     // A worktree deleted with rm -rf (Finder, another agent) leaves an admin entry that
     // would read as `existing` here and still claim its branch for the re-add. Prune drops
     // only entries whose directories are gone; locked ones are kept.
-    await exec.exec(['worktree', 'prune']);
+    await pruneStaleWorktrees(execution.git, exec, execution.repositoryPath);
     existing = (await listWorktreePaths(exec)).has(
       nativePathIdentityKey(await canonicalOrResolved(execution.worktreePath))
     );
@@ -154,26 +154,23 @@ export async function executeCreateWorktree(
     }
 
     execution.onStage('add-worktree');
+    const addWorktree = (args: string[]) =>
+      execution.git.pruneLocks.whileAdding(execution.repositoryPath, () =>
+        retryTransientLock(() => exec.exec(['worktree', 'add', ...args]))
+      );
     try {
       // Concurrent adds against one repository are safe (conflict matrix); a transient
       // ref/index lock collision retries with short backoff instead of serializing.
       if (await branchExists(exec, execution.branch)) {
-        await retryTransientLock(() =>
-          exec.exec(['worktree', 'add', execution.worktreePath, execution.branch])
-        );
+        await addWorktree([execution.worktreePath, execution.branch]);
       } else if (execution.baseRef !== null) {
-        const baseRef = execution.baseRef;
-        await retryTransientLock(() =>
-          exec.exec([
-            'worktree',
-            'add',
-            '--no-track',
-            '-b',
-            execution.branch,
-            execution.worktreePath,
-            baseRef,
-          ])
-        );
+        await addWorktree([
+          '--no-track',
+          '-b',
+          execution.branch,
+          execution.worktreePath,
+          execution.baseRef,
+        ]);
         createdBranch = true;
       } else {
         // Structurally unreachable: input validation requires baseRef or fetchBranch,
@@ -260,14 +257,38 @@ async function rollback(
   }
 }
 
-async function listWorktreePaths(exec: BoundExec): Promise<Set<string>> {
+/**
+ * Drops the entries of worktrees whose directory is gone. Ninebrains: only when there is one, and
+ * never during an add, because a prune can delete the entry an add is making (`WorktreePruneLocks`).
+ */
+export async function pruneStaleWorktrees(
+  git: RegistryGitContext,
+  exec: BoundExec,
+  repositoryPath: string
+): Promise<void> {
+  const present = await Promise.all(
+    (await listWorktrees(exec)).map((worktree) =>
+      fs.lstat(worktree).then(
+        () => true,
+        () => false
+      )
+    )
+  );
+  if (present.every(Boolean)) return;
+  await git.pruneLocks.whilePruning(repositoryPath, () => exec.exec(['worktree', 'prune']));
+}
+
+async function listWorktrees(exec: BoundExec): Promise<string[]> {
   const result = await exec.exec(['worktree', 'list', '--porcelain']);
-  const paths = new Set<string>();
-  for (const line of result.stdout.split('\n')) {
-    if (!line.startsWith('worktree ')) continue;
-    paths.add(nativePathIdentityKey(await canonicalOrResolved(line.slice('worktree '.length))));
-  }
-  return paths;
+  return result.stdout
+    .split('\n')
+    .filter((line) => line.startsWith('worktree '))
+    .map((line) => line.slice('worktree '.length));
+}
+
+async function listWorktreePaths(exec: BoundExec): Promise<Set<string>> {
+  const paths = await Promise.all((await listWorktrees(exec)).map(canonicalOrResolved));
+  return new Set(paths.map((worktree) => nativePathIdentityKey(worktree)));
 }
 
 async function branchExists(exec: BoundExec, branch: string): Promise<boolean> {

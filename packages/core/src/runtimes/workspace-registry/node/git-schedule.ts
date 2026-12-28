@@ -192,6 +192,46 @@ export class WorktreeWriteLocks {
   }
 }
 
+/**
+ * Ninebrains: keeps `git worktree prune` out of the adds running in the same repository. Git makes
+ * a new worktree's admin directory before it locks it, so a prune at that moment deletes it and the
+ * add fails. Adds still run together.
+ */
+export class WorktreePruneLocks {
+  private readonly adds = new Map<string, Set<Promise<unknown>>>();
+  private readonly prunes = new Map<string, Promise<unknown>>();
+
+  async whileAdding<T>(repository: string, task: () => Promise<T>): Promise<T> {
+    const key = pathIdentityKey(repository);
+    while (this.prunes.has(key)) await this.prunes.get(key);
+    const running = this.adds.get(key) ?? new Set();
+    this.adds.set(key, running);
+    const add = task();
+    running.add(add);
+    try {
+      return await add;
+    } finally {
+      running.delete(add);
+      if (running.size === 0 && this.adds.get(key) === running) this.adds.delete(key);
+    }
+  }
+
+  /** Waits for the adds in flight; adds that arrive meanwhile wait for the prune. */
+  async whilePruning<T>(repository: string, task: () => Promise<T>): Promise<T> {
+    const key = pathIdentityKey(repository);
+    while (this.prunes.has(key)) await this.prunes.get(key);
+    const prune = Promise.allSettled(this.adds.get(key) ?? []).then(task);
+    this.prunes.set(
+      key,
+      prune.then(
+        () => this.prunes.delete(key),
+        () => this.prunes.delete(key)
+      )
+    );
+    return prune;
+  }
+}
+
 function pathIdentityKey(path: string): string {
   try {
     return nativePathIdentityKey(path);
