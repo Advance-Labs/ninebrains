@@ -2420,3 +2420,16 @@ by design.
 | File | Change | Why |
 |---|---|---|
 | `packages/core/src/runtimes/workspace-registry/node/api/activation.contract.test.ts` | The suite default is the production teardown time-box; only the hanging-teardown test sets 500 ms. The concurrent test also asserts no notices | §18 gave one test its own bound and left every other test on the 500 ms one; a future failure now shows the notice that says why |
+
+## 176. Three races behind tests that failed now and then (`sf/gap-tests`)
+
+| File | Change | Why |
+|---|---|---|
+| `packages/core/src/runtimes/workspace-registry/node/create-worktree.ts`, `delete-worktree.ts` | `git worktree prune` runs only when a listed worktree's directory is gone, and never during a `git worktree add` in that repository | Git makes a new worktree's admin directory before it locks it. The prune of one creation (or deletion) could delete the entry another creation was making, which then failed with `could not open '.git/worktrees/<name>/gitdir'` and left its branch behind |
+| `packages/core/src/runtimes/workspace-registry/node/git-schedule.ts`, `git-context.ts` | `WorktreePruneLocks`, one per git context | Adds still run together; only a prune that is needed waits for them |
+| `packages/core/src/services/config-model/node/config-model.ts` | `watchConfigFile` also compares the file's stat every 500 ms | On macOS `fs.watch` starts in the background and drops what happens before that, so an edit of the host settings could stay unseen until the next one |
+| `packages/core/src/runtimes/host-settings/node/runtime.ts` | Comment only | It said there is no poll |
+| `packages/core/src/runtimes/workspace-registry/node/create-worktree.test.ts`, `packages/core/src/services/config-model/node/config-model.test.ts` | Tests for both | |
+
+The fake agent in `shared-host.db.test.ts` (fork code) handles SIGWINCH before it reads its size.
+tmux starts an agent at 80x24, and Node lost a resize that came between the two.
