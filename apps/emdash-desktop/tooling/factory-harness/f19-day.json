@@ -57,7 +57,13 @@
   { "at": "12:40", "type": "slack", "channel": "C1", "user": "UANN", "text": "<@UBOT> ping" },
   { "at": "12:51", "type": "slack", "channel": "C1", "user": "UBOB", "text": "lunch?" },
   { "at": "12:56", "type": "github_pr", "number": 108, "action": "opened" },
-  { "at": "13:10", "type": "github_comment", "number": 103, "text": "can you look?" },
+  {
+    "at": "13:10",
+    "type": "github_comment",
+    "number": 103,
+    "text": "@lucas can you look?",
+    "verdict": { "action": "digest" }
+  },
   { "at": "13:15", "type": "slack", "channel": "C1", "user": "UBOB", "text": "deploying" },
   { "at": "13:28", "type": "slack", "channel": "C1", "user": "UBOB", "text": "deploying" },
   { "at": "13:30", "type": "slack", "channel": "C1", "user": "UBOB", "text": "lunch?" },

@@ -24,6 +24,7 @@ import {
 } from '@emdash/core/runtimes/factory/api';
 import { createFactoryRuntime, createFileSecretStore } from '@emdash/core/runtimes/factory/node';
 import { createVirtualAuthenticator } from '@emdash/core/runtimes/factory/testing';
+import type { Clock, TimerHandle } from '@emdash/shared/scheduling';
 import { ManualClock } from '@emdash/shared/testing';
 import { vi } from 'vitest';
 import {
@@ -37,6 +38,7 @@ import {
 } from '@core/features/machines/node/factory-identity/identity';
 import { pairPhone } from '@core/features/machines/node/factory-identity/pairing';
 import { memorySink } from '@main/bootstrap/boot/ninebrains/factory-host-fixture';
+import { DEFAULT_CALL_TIMEOUT_MS } from '../../../../packages/wire/src/api/connect';
 import { hello, openGateway } from '../../../mobile/src/lib/host';
 import { prepareAnswer } from '../../../mobile/src/needs-you/answer';
 import { startGateway } from '../../../workspace-server/src/factory/gateway';
@@ -206,13 +208,19 @@ export async function startHostWorld(options: HostWorldOptions = {}) {
       (s) => s.enabled && !s.error && s.lastPollAt !== null && (s.lastOkAt ?? 0) < s.lastPollAt
     );
   };
-  /** No request open, no round running and no event waiting for triage. */
+  const calling: (() => boolean)[] = [];
+  /** No request or call open, no round running and no event waiting for triage. */
   const idle = async () => {
     const db = new DatabaseSync(join(stateDir, 'factory.db'), { readOnly: true });
     const queued = db.prepare('SELECT count(*) AS n FROM triage_queue');
     try {
       do await settle();
-      while (requests > 0 || polling() || Number(queued.get()!['n']) > 0);
+      while (
+        requests > 0 ||
+        calling.some((busy) => busy()) ||
+        polling() ||
+        Number(queued.get()!['n']) > 0
+      );
     } finally {
       db.close();
     }
@@ -250,11 +258,26 @@ export async function startHostWorld(options: HostWorldOptions = {}) {
     const presence = vi.fn(async (_reason: string) => true);
     let reachable = true;
     const sockets: ReturnType<typeof openNodeSocket>[] = [];
+    // A call on a live socket holds its timeout timer until the real answer arrives.
+    let timeouts: TimerHandle[] = [];
+    const clientClock: Clock = {
+      now: () => clock.now(),
+      sleep: (ms, sleepOptions) => clock.sleep(ms, sleepOptions),
+      schedule(ms, callback, scheduleOptions) {
+        const timer = clock.schedule(ms, callback, scheduleOptions);
+        if (ms === DEFAULT_CALL_TIMEOUT_MS) timeouts.push(timer);
+        return timer;
+      },
+    };
+    calling.push(() => {
+      timeouts = timeouts.filter((timer) => timer.active);
+      return timeouts.length > 0 && sockets.at(-1)?.readyState === 1;
+    });
     const client: FactoryClient = createFactoryClient({
       gatewayUrl: ORIGIN,
       identity,
       confirmPresence: presence,
-      clock,
+      clock: clientClock,
       openSocket: (url, headers) => {
         if (!reachable) throw new Error('offline');
         const socket = openNodeSocket(url, headers);

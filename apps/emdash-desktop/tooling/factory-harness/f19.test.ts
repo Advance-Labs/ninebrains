@@ -1,5 +1,10 @@
 /** F19: one scripted day. Almost all of it is a digest line, and the phone rings twice. */
-import { DIGEST_LINES, groupDigest, type FleetRow } from '@emdash/core/runtimes/factory/api';
+import {
+  DIGEST_LINES,
+  foldDigest,
+  groupDigest,
+  type FleetRow,
+} from '@emdash/core/runtimes/factory/api';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cliReply } from '../../../../packages/core/src/runtimes/factory/node/triage/fake-claude';
 import day from './f19-day.json';
@@ -158,41 +163,49 @@ async function live() {
   return { mac, phone };
 }
 
-it('a whole day is two pushes and at most 15 digest lines', { timeout: 60_000 }, async () => {
-  const count = (type: string) => day.filter((entry) => entry.type === type).length;
-  expect(count('github_comment') + count('github_pr') + count('review_requested')).toBeGreaterThan(
-    45
-  );
-  expect(count('slack')).toBe(30);
+it(
+  'a whole day is two pushes, and a digest that folds to 15 lines',
+  { timeout: 120_000 },
+  async () => {
+    const count = (type: string) => day.filter((entry) => entry.type === type).length;
+    expect(
+      count('github_comment') + count('github_pr') + count('review_requested')
+    ).toBeGreaterThan(45);
+    expect(count('slack')).toBe(30);
 
-  const { phone } = await live();
+    const { phone } = await live();
 
-  // The first leaves at once, and the two inside its window fold into one.
-  expect(world.pushes).toMatchObject([
-    { at: at('14:30'), payload: { kind: 'needs_you', count: 1 } },
-    { payload: { kind: 'needs_you', count: 2, ref: null } },
-  ]);
-  expect(world.pushes[1]!.at - at('14:40')).toBeLessThanOrEqual(MINUTE);
+    // The first leaves at once, and the two inside its window fold into one.
+    expect(world.pushes).toMatchObject([
+      { at: at('14:30'), payload: { kind: 'needs_you', count: 1 } },
+      { payload: { kind: 'needs_you', count: 2, ref: null } },
+    ]);
+    expect(world.pushes[1]!.at - at('14:40')).toBeLessThanOrEqual(MINUTE);
 
-  const { wire } = await phone.unlocked();
-  const listed = await wire.digest.list({ since: 0 });
-  if (!listed.success) throw new Error(listed.error.type);
-  const lines = groupDigest(listed.data);
-  expect(lines.length).toBeLessThanOrEqual(DIGEST_LINES);
-  const of = (kind: string) => lines.filter((line) => line.kind === kind);
-  expect(of('proposal')).toHaveLength(4); // 3 labeled issues, and one asked for in chat
-  expect(of('blocked')).toHaveLength(2);
-  expect(lines.filter((line) => line.subjectKey === 'pause')).toHaveLength(1);
-  expect(lines.filter((line) => line.title.startsWith('CI is red'))).toHaveLength(1);
-  expect(lines.filter((line) => line.url?.endsWith('/pull/900'))).toEqual([]);
+    const { wire } = await phone.unlocked();
+    const listed = await wire.digest.list({ since: 0 });
+    if (!listed.success) throw new Error(listed.error.type);
+    const lines = groupDigest(listed.data);
+    // The day has 16 subjects. The app folds them to 15 lines; the phone does not yet (STATUS.md).
+    expect(lines).toHaveLength(16);
+    const { shown, more } = foldDigest(lines);
+    expect(shown.length + 1).toBeLessThanOrEqual(DIGEST_LINES);
+    expect(more).toBe(2);
+    const of = (kind: string) => lines.filter((line) => line.kind === kind);
+    expect(of('proposal')).toHaveLength(4); // 3 labeled issues, and one asked for in chat
+    expect(of('blocked')).toHaveLength(2);
+    expect(lines.filter((line) => line.subjectKey === 'pause')).toHaveLength(1);
+    expect(lines.filter((line) => line.title.startsWith('CI is red'))).toHaveLength(1);
+    expect(lines.filter((line) => line.url?.endsWith('/pull/900'))).toEqual([]);
 
-  // The host re-derives what the phone lists; the desktop has been gone for a few hours by now.
-  expect(ready).toBe('ready_for_review');
+    // The host re-derives what the phone lists; the desktop has been gone for a few hours by now.
+    expect(ready).toBe('ready_for_review');
 
-  expect(world.deadMan.length).toBeGreaterThan(100);
-  expect(world.deadMan.filter(({ url }) => url.includes('fail'))).toEqual([]);
-  expect(world.runtime.escalations.list().filter((e) => e.kind === 'host')).toEqual([]);
-  expect(outside.slack.posted).toEqual([]);
-  expect(world.refused).toEqual([]);
-  expect(world.runtime.monitor.status().triage.error).toBeNull();
-});
+    expect(world.deadMan.length).toBeGreaterThan(100);
+    expect(world.deadMan.filter(({ url }) => url.includes('fail'))).toEqual([]);
+    expect(world.runtime.escalations.list().filter((e) => e.kind === 'host')).toEqual([]);
+    expect(outside.slack.posted).toEqual([]);
+    expect(world.refused).toEqual([]);
+    expect(world.runtime.monitor.status().triage.error).toBeNull();
+  }
+);

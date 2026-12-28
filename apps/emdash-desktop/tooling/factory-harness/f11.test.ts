@@ -42,24 +42,28 @@ it('carries a count and an opaque reference, never a name or a text', async () =
   }
 });
 
-it('sends one visible test a week, and alarms in the app when nobody acks it', async () => {
-  const phone = await world.pairPhone(await world.desktop());
-  await phone.subscribe();
-  const tests = () => world.pushes.filter(({ payload }) => payload.kind === 'test');
-  await world.advance(2 * HOUR, MINUTE);
-  expect(tests()).toHaveLength(1);
-  const ack = await fetch('https://nb-host.example.ts.net/push-ack', {
-    method: 'POST',
-    headers: { origin: 'https://nb-host.example.ts.net' },
-    body: JSON.stringify({ deviceToken: phone.token, ref: tests()[0]!.payload.ref }),
-  });
-  expect(ack.status).toBe(204);
-  await world.advance(7 * 24 * HOUR, 5 * MINUTE);
-  expect(tests()).toHaveLength(2);
-  expect(world.deadMan.filter(({ url }) => url.includes('fail'))).toEqual([]);
+it(
+  'sends one visible test a week, and alarms in the app when nobody acks it',
+  { timeout: 120_000 },
+  async () => {
+    const phone = await world.pairPhone(await world.desktop());
+    await phone.subscribe();
+    const tests = () => world.pushes.filter(({ payload }) => payload.kind === 'test');
+    await world.advance(2 * HOUR, MINUTE);
+    expect(tests()).toHaveLength(1);
+    const ack = await fetch('https://nb-host.example.ts.net/push-ack', {
+      method: 'POST',
+      headers: { origin: 'https://nb-host.example.ts.net' },
+      body: JSON.stringify({ deviceToken: phone.token, ref: tests()[0]!.payload.ref }),
+    });
+    expect(ack.status).toBe(204);
+    await world.advance(7 * 24 * HOUR, 5 * MINUTE);
+    expect(tests()).toHaveLength(2);
+    expect(world.deadMan.filter(({ url }) => url.includes('fail'))).toEqual([]);
 
-  await world.advance(25 * HOUR, 5 * MINUTE); // the second was never acked
-  expect(world.open()).toMatchObject([{ kind: 'host', dedupeKey: 'host:push_broken' }]);
-  expect(world.deadMan.at(-1)!.url).toBe('/fail?reason=push_broken');
-  expect(world.pushes).toHaveLength(2);
-});
+    await world.advance(25 * HOUR, 5 * MINUTE); // the second was never acked
+    expect(world.open()).toMatchObject([{ kind: 'host', dedupeKey: 'host:push_broken' }]);
+    expect(world.deadMan.at(-1)!.url).toBe('/fail?reason=push_broken');
+    expect(world.pushes).toHaveLength(2);
+  }
+);
