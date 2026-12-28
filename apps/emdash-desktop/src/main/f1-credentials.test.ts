@@ -19,6 +19,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { applyGitCredentialsToEnv } from '@emdash/core/primitives/git-credentials/api';
 import { hostRef, LOCAL_HOST_REF, type HostRef } from '@emdash/core/primitives/host/api';
+import type { AcpStartInputWire } from '@emdash/core/runtimes/acp/api/client';
 import { tmuxForwardedEnvKeys } from '@emdash/core/services/pty/api';
 import { ok } from '@emdash/shared';
 import type { Logger } from '@emdash/shared/logger';
@@ -32,7 +33,7 @@ import { secretDenyPaths } from '@core/features/exec-runs/api/node/sandbox-setti
 import { buildSeatbeltProfile } from '@core/features/gates/node/capabilities/tests-sandbox';
 import { createGitCredentialsService } from '@core/features/github/api/node/services/git-credentials-service';
 import { GitCredentialServer } from '@core/features/github/node/services/git-credential-server';
-import { agentSupportsAcp } from '@core/primitives/agents/api';
+import { offersChatUi } from '@core/primitives/agents/api';
 import type { Conversation } from '@core/primitives/conversations/api';
 import type { GitHubAccountSummary } from '@core/primitives/github/api';
 import type { AgentGitCredentialsSetting } from '@core/primitives/project-settings/api';
@@ -563,19 +564,129 @@ describe('F1 automations', () => {
 });
 
 describe('F1 ACP chat sessions', () => {
-  it('are not offered in the UI', () => {
-    expect(agentSupportsAcp({ acp: { kind: 'supported' } } as never)).toBe(false);
+  type Options = {
+    repo?: string;
+    providerId?: string;
+    host?: HostRef;
+    attendedTask?: boolean;
+    config?: { env?: Record<string, string>; extraArgs?: string; skipPlugins?: string[] };
+    credentials?: Parameters<typeof credentials>[0];
+  };
+
+  /** What the desktop sends the ACP runtime, which applies `limits` to the process it starts. */
+  async function attach(options: Options = {}) {
+    const { repo = 'https://github.com/acme/other', providerId = 'claude' } = options;
+    const cwd = temp('chat');
+    execFileSync('git', ['init', '-q', cwd]);
+    execFileSync('git', ['-C', cwd, 'remote', 'add', 'origin', repo]);
+    const send = vi.fn(async (_input: AcpStartInputWire) => ok(undefined));
+    const env = options.config?.env ?? { GH_TOKEN: OAUTH };
+    const controller = createConversationsWireController({
+      runtimes: { client: async () => ok({ acp: { attach: send } }) } as never,
+      projects: { requireAttached: () => ok({} as never) },
+      resolveTarget: async () => ({
+        conversationId: 'c1',
+        projectId: 'p1',
+        taskId: 't1',
+        conversationType: 'acp',
+        providerId,
+        sessionId: null,
+        model: null,
+        modeId: null,
+        effort: null,
+        collaborationMode: null,
+        workspacePath: cwd,
+        host: options.host ?? LOCAL_HOST_REF,
+        attendedTask: options.attendedTask ?? true,
+        acpInput: { conversationId: 'c1', providerId, cwd, sessionId: null, model: null, env },
+      }),
+      getProviderConfig: async () => options.config,
+      resolveSessionGitCredentials: credentials(options.credentials ?? {}).resolveSessionSpec,
+    } as never);
+    const attached = controller.call('acp.attach', { conversationId: 'c1' });
+    return { attached, limits: async () => (await attached, send.mock.calls[0]![0].limits!), send };
+  }
+  const processEnv = async (options?: Options) => {
+    const { env, gitCredentials } = await (await attach(options)).limits();
+    return applyGitCredentialsToEnv({ ...fakeGh(), GH_TOKEN: AMBIENT, ...env }, gitCredentials);
+  };
+
+  it('are offered in the UI for a task on this computer, never for an automation', () => {
+    const agent = { acp: { kind: 'supported' } } as never;
+    expect(offersChatUi(agent, { connectionId: undefined })).toBe(true);
+    expect(offersChatUi(agent, { connectionId: 'ssh-1' })).toBe(false);
+    expect(offersChatUi(agent, { connectionId: undefined, automation: true })).toBe(false);
   });
 
-  it('are refused, because no limit above reaches them', async () => {
-    const attach = vi.fn(async () => ok(undefined));
-    const controller = createConversationsWireController({
-      runtimes: { client: async () => ok({ acp: { attach } }) } as never,
-    } as never);
-    await expect(controller.call('acp.attach', { conversationId: 'c1' })).rejects.toThrow(
-      /Chat UI is off/
-    );
-    expect(attach).not.toHaveBeenCalled();
+  it.each(['claude', 'codex'])('%s: `gh auth token` finds no login', async (providerId) => {
+    expect(ghAuthToken(await processEnv({ providerId }))).toBe(NO_LOGIN);
+  });
+
+  it("passes on the PAT in the project's own config", async () => {
+    expect(ghAuthToken(await processEnv({ config: { env: { GH_TOKEN: PAT } } }))).toBe(PAT);
+  });
+
+  it('git gets the configured fine-grained PAT, and never a broader token', async () => {
+    expect(await credentialFill(await processEnv())).toContain(`password=${PAT}`);
+    for (const options of [{ token: OAUTH }, { account: null }, { setting: 'system' as const }]) {
+      const env = await processEnv({ credentials: options });
+      expect(await credentialFill(env)).not.toContain('password=');
+    }
+  });
+
+  it('in ninebrains: Claude gets no MCP server or claude.ai connector', async () => {
+    const repo = 'https://github.com/Advance-Labs/ninebrains';
+    const limits = await (await attach({ repo })).limits();
+    expect(limits.noMcp).toBe(true);
+    expect(limits.env.ENABLE_CLAUDEAI_MCP_SERVERS).toBe('false');
+  });
+
+  it('elsewhere: keeps its MCP servers, without the plugins a terminal session skips', async () => {
+    const config = { skipPlugins: ['noisy@market', '--bad'] };
+    const limits = await (await attach({ config })).limits();
+    expect(limits).toMatchObject({ noMcp: false, skipPlugins: ['noisy@market'] });
+    expect(limits.env).not.toHaveProperty('ENABLE_CLAUDEAI_MCP_SERVERS');
+  });
+
+  it.each<[string, Options]>([
+    ['on another host', { host: hostRef('remote', 'ssh-1') }],
+    ['in the task of an automation or a factory job', { attendedTask: false }],
+    ['with extra CLI arguments, which Chat UI cannot pass on', { config: { extraArgs: '--x' } }],
+  ])('are refused %s', async (_name, options) => {
+    const { attached, send } = await attach(options);
+    await expect(attached).rejects.toThrow(/Chat UI is off/);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('are refused when their limits cannot be resolved', async () => {
+    const send = vi.fn();
+    const target = {
+      conversationId: 'c1',
+      projectId: 'p1',
+      providerId: 'claude',
+      host: LOCAL_HOST_REF,
+      attendedTask: true,
+      acpInput: { conversationId: 'c1', providerId: 'claude', cwd: temp('chat') },
+    };
+    const known = {
+      runtimes: { client: async () => ok({ acp: { attach: send } }) },
+      projects: { requireAttached: () => ok({}) },
+      resolveTarget: async () => target,
+      getProviderConfig: async () => undefined,
+    };
+    for (const resolveSessionGitCredentials of [
+      undefined,
+      async () => undefined,
+      async () => ({ mode: 'system' }),
+      async () => Promise.reject(new Error('Chat UI is off: no account')),
+    ]) {
+      const options = { ...known, resolveSessionGitCredentials };
+      const controller = createConversationsWireController(options as never);
+      await expect(controller.call('acp.attach', { conversationId: 'c1' })).rejects.toThrow(
+        /Chat UI is off/
+      );
+    }
+    expect(send).not.toHaveBeenCalled();
   });
 });
 

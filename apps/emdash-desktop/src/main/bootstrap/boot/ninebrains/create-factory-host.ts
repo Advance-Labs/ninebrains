@@ -107,6 +107,15 @@ export async function loadPendingPermissions(
   return pending.flat();
 }
 
+/** Answers a local chat session's request, as its in-app band does. False: it is gone. */
+export async function resolvePendingPermission(
+  runtimes: Pick<RuntimeBroker, 'client'>,
+  input: { conversationId: string; requestId: string; optionId: string }
+): Promise<boolean> {
+  const client = await runtimes.client(LOCAL_HOST_REF);
+  return client.success && (await client.data.acp.resolvePermission(input)).success;
+}
+
 /** Attended terminal sessions that block on Lucas. A factory job's own session is not attended. */
 export async function loadQuestions(
   { db, localSignals }: LocalSources,
@@ -225,12 +234,8 @@ function startBridge(
     records,
     permissions: () => loadPendingPermissions(db, runtimes),
     questions: async () => loadQuestions(deps, (await deps.budgets()).notifyAttendedAwaitingInput),
-    resolvePermission: async (conversationId, requestId, optionId) => {
-      const acp = await runtimes.client(LOCAL_HOST_REF);
-      if (!acp.success) return false;
-      const input = { conversationId, requestId, optionId };
-      return (await acp.data.acp.resolvePermission(input)).success;
-    },
+    resolvePermission: (conversationId, requestId, optionId) =>
+      resolvePendingPermission(runtimes, { conversationId, requestId, optionId }),
     clock: systemClock,
     onError: (error) => log.warn('escalation bridge failed', { error: String(error) }),
   });

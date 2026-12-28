@@ -259,6 +259,8 @@ function startDesktopWorkersWithHost(
         },
         attachmentsDir: join(app.getPath('userData'), 'acp-attachments'),
         intentsFilePath: sessionIntentFilePaths().acp,
+        // Ninebrains: H-05. An automation, or a session from before the restart, brings none.
+        requireLimits: FACTORY_ENABLED,
       })
     );
     return { client: await worker.ready(), worker };
@@ -469,7 +471,7 @@ function startDesktopWorkersWithHost(
               conversationIndex: conversationsClient,
             },
             dbFile: paths.dbFile,
-            // Ninebrains: H-05. No credential or MCP limit reaches an automation's session.
+            // Ninebrains: H-05. Automations start no session; only a person's sessions get the limits.
             sessionsOff: FACTORY_ENABLED,
           })
         );

@@ -27,6 +27,7 @@ export type AcpWorkerSpecInput = {
   dependencies: ProvidedWireComponentRequirements<AcpComponent['requirements']>;
   attachmentsDir: string;
   intentsFilePath: string;
+  requireLimits?: boolean;
 };
 
 /**
@@ -51,6 +52,7 @@ export function acpWorkerSpec(
       config: {
         attachmentsDir: input.attachmentsDir,
         intentsFilePath: input.intentsFilePath,
+        ...(input.requireLimits && { requireLimits: true }),
         lifecycle: {
           session: { kind: 'idle-after', outputMs: SESSION_IDLE_MS },
           connectionIdleTtlMs: ACP_CONNECTION_IDLE_TTL_MS,

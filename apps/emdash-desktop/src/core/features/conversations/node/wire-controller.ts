@@ -17,6 +17,7 @@ import {
   setConversationAcpConfigOption,
   type AcpPersistedConfigKey,
 } from '@core/features/conversations/node/set-acp-config-option';
+import { factoryTaskId } from '@core/features/lanes/api/factory-task';
 import type { ProjectAttachmentError } from '@core/features/projects/api';
 import {
   requireAttachedProjectOrThrow,
@@ -39,6 +40,7 @@ import {
   type ConversationsRuntimeBroker,
   type ConversationsRuntimeResolveError as RuntimeResolveError,
 } from '../api/runtime-adapter';
+import { resolveAcpAgentLimits, type AcpAgentLimitsDependencies } from './acp-agent-limits';
 import { conversationWireEvents } from './event-host';
 
 type ConversationRuntimeTarget = Readonly<{
@@ -54,6 +56,8 @@ type ConversationRuntimeTarget = Readonly<{
   collaborationMode: string | null;
   workspacePath?: string;
   host: HostRef;
+  /** Ninebrains: H-05, a person started this task: no automation and no factory job. */
+  attendedTask?: boolean;
   acpInput?: ConversationsAcpStartInput;
 }>;
 
@@ -77,7 +81,6 @@ export type CreateConversationsWireControllerOptions = Readonly<{
   workspaceIdentity: WorkspaceIdentityResolver;
   resolveTarget?: (conversationId: string) => Promise<ConversationRuntimeTarget>;
   hooks?: ConversationRuntimeHooks;
-  getProviderEnv?: (providerId: string) => Promise<Record<string, string> | undefined>;
   sessionLaunchContexts: Pick<TaskSessionLaunchContextResolver, 'resolve'>;
   logger: Logger;
   projects: Pick<ProjectAttachmentManager, 'requireAttached'>;
@@ -85,7 +88,8 @@ export type CreateConversationsWireControllerOptions = Readonly<{
   taskSessions: Pick<TaskSessionManager, 'getTask'>;
   withCompensation: CompensationRunner;
   hostIsReachable: (hostRef: SerializedHostRef) => boolean;
-}>;
+}> &
+  AcpAgentLimitsDependencies;
 
 export function createConversationsWireController(
   options: CreateConversationsWireControllerOptions
@@ -97,7 +101,7 @@ export function createConversationsWireController(
         conversationId,
         options.workspaceIdentity,
         options.db,
-        options.getProviderEnv,
+        options.getProviderConfig,
         options.sessionLaunchContexts
       ));
   const hooks = options.hooks ?? createDefaultRuntimeHooks(options);
@@ -181,14 +185,16 @@ export function createConversationsWireController(
     events: conversationWireEvents,
     acp: {
       attach: async ({ conversationId }, meta) => {
-        // Ninebrains: H-05. No credential, token or MCP limit reaches an ACP session, so with
-        // the factory on none starts here. The other starter, the automations runtime, is off too.
-        if (FACTORY_ENABLED) throw new Error('Chat UI is off while the factory is enabled');
         const runtimeTarget = await target(conversationId);
         const input = runtimeTarget.acpInput;
         if (!input) throw missingAcpInputError(runtimeTarget);
+        // Ninebrains: H-05. With the factory on, a session starts with the limits of an attended
+        // terminal session or not at all. The runtime refuses every other starter.
+        const limited = FACTORY_ENABLED
+          ? { ...input, limits: await resolveAcpAgentLimits(options, runtimeTarget, input) }
+          : input;
         return withConversationRuntime(options, Promise.resolve(runtimeTarget), (client) =>
-          client.acp.attach(input, callOptions(meta))
+          client.acp.attach(limited, callOptions(meta))
         );
       },
       loadHistory: async (input, meta) => {
@@ -366,7 +372,7 @@ async function resolveConversationRuntimeTarget(
   conversationId: string,
   workspaceIdentity: WorkspaceIdentityResolver,
   db: AppDb,
-  getProviderEnv: ((providerId: string) => Promise<Record<string, string> | undefined>) | undefined,
+  getProviderConfig: AcpAgentLimitsDependencies['getProviderConfig'],
   sessionLaunchContexts: Pick<TaskSessionLaunchContextResolver, 'resolve'>
 ): Promise<ConversationRuntimeTarget> {
   const [row] = await db
@@ -378,6 +384,9 @@ async function resolveConversationRuntimeTarget(
       config: conversations.config,
       type: conversations.type,
       workspaceId: tasks.workspaceId,
+      linkedTaskId: tasks.id,
+      taskType: tasks.type,
+      automationRunId: tasks.automationRunId,
     })
     .from(conversations)
     .leftJoin(
@@ -405,8 +414,8 @@ async function resolveConversationRuntimeTarget(
   const workspacePath = identity?.path;
   // Resolve the ACP agent environment in main from provider and project/task settings. The
   // renderer supplies only a conversation id and cannot inject spawn variables.
-  const [providerEnv, launchContext] = await Promise.all([
-    row.providerId && getProviderEnv ? getProviderEnv(row.providerId) : undefined,
+  const [providerConfig, launchContext] = await Promise.all([
+    row.providerId ? getProviderConfig?.(row.providerId) : undefined,
     row.type === 'acp' && workspacePath
       ? sessionLaunchContexts.resolve({
           projectId: row.projectId,
@@ -419,7 +428,7 @@ async function resolveConversationRuntimeTarget(
     throw new Error(`Could not resolve task session launch context: ${launchContext.error.type}`);
   }
   const processEnv = {
-    ...(providerEnv ?? {}),
+    ...(providerConfig?.env ?? {}),
     ...(launchContext?.success ? launchContext.data.env : {}),
   };
   const acpInput =
@@ -451,6 +460,11 @@ async function resolveConversationRuntimeTarget(
     collaborationMode: acpConfig?.collaborationMode ?? null,
     workspacePath,
     host: identity?.host ?? LOCAL_HOST_REF,
+    attendedTask:
+      row.linkedTaskId !== null &&
+      row.taskType === 'task' &&
+      row.automationRunId === null &&
+      !row.taskId.startsWith(factoryTaskId('')),
     acpInput,
   };
 }

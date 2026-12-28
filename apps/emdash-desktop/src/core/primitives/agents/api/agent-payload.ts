@@ -212,8 +212,20 @@ export type AgentCapabilities = {
 };
 
 export function agentSupportsAcp(capabilities: AgentCapabilities | undefined | null): boolean {
-  // Ninebrains: H-05. Chat UI sessions are refused while the factory is on.
-  return !FACTORY_ENABLED && capabilities?.acp.kind === 'supported';
+  return capabilities?.acp.kind === 'supported';
+}
+
+/**
+ * Ninebrains: H-05. Whether a new session here may use Chat UI. With the factory on it needs its
+ * credential limits, which exist only on this computer and never for an automation. Main refuses
+ * the rest (`acp-agent-limits.ts`).
+ */
+export function offersChatUi(
+  capabilities: AgentCapabilities | undefined | null,
+  { connectionId, automation = false }: { connectionId: string | undefined; automation?: boolean }
+): boolean {
+  if (FACTORY_ENABLED && (connectionId !== undefined || automation)) return false;
+  return agentSupportsAcp(capabilities);
 }
 
 export function agentSupportsInitialPromptDelivery(

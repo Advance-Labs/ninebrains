@@ -57,6 +57,7 @@ export class AcpRuntime {
     this.connections = createAcpConnectionSource({
       host: deps.host,
       agentHost: deps.agentHost,
+      requireLimits: deps.requireLimits,
       logger: deps.logger,
       clock: deps.clock,
       idleTtlMs: deps.lifecycle?.connectionIdleTtlMs ?? 120_000,

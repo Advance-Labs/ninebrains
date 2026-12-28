@@ -62,10 +62,26 @@ export class SessionMaterializer {
     const binding = this.deps.agentHost.resolveAcp(input.providerId);
     if (!binding) return acpErr.providerUnsupported(input.providerId);
 
+    // Ninebrains: H-05. A session that must load no MCP server or plugin needs a provider that can.
+    const { limits } = input;
+    const restricted = limits && (limits.noMcp || limits.skipPlugins.length > 0);
+    const requestLimits = restricted
+      ? binding.behavior.limitSession?.({
+          noMcp: limits.noMcp,
+          skipPlugins: limits.skipPlugins,
+        })
+      : {};
+    if (!requestLimits) {
+      return acpErr.spawnFailed(
+        toSerializedError(new Error(`Provider '${input.providerId}' cannot limit its MCP servers`))
+      );
+    }
+
     const connectionKey: AcpConnectionKey = {
       providerId: input.providerId,
       cwd: input.cwd,
       env: input.env,
+      limits,
     };
     const acquire = await acquireResourceAsResult(
       this.connections,
@@ -84,7 +100,9 @@ export class SessionMaterializer {
     }
 
     const connection = acquired.value;
-    const mcpServers = await this.resolveSessionMcpServers(input.providerId, connection);
+    const mcpServers = limits?.noMcp
+      ? []
+      : await this.resolveSessionMcpServers(input.providerId, connection);
     const mcpServerSummary = summarizeAcpMcpServers(mcpServers);
     const processOwner = routeOwnerId(connection.key, connection.generation);
     let record: SessionRecord | null = null;
@@ -113,9 +131,10 @@ export class SessionMaterializer {
           endLoad = this.callbacks.beginLoad(processOwner, input.sessionId, input.conversationId);
           record.cell.beginReplay();
           const response = await abortable(
-            connection.agent.loadSession(
-              this.buildLoadSessionRequest(input.cwd, input.sessionId, mcpServers)
-            ),
+            connection.agent.loadSession({
+              ...this.buildLoadSessionRequest(input.cwd, input.sessionId, mcpServers),
+              ...requestLimits,
+            }),
             signal
           );
           if (!this.callbacks.isCurrent(entry, epoch) || record.disposed) {
@@ -154,7 +173,10 @@ export class SessionMaterializer {
         let response;
         try {
           response = await abortable(
-            connection.agent.newSession(this.buildNewSessionRequest(input.cwd, mcpServers)),
+            connection.agent.newSession({
+              ...this.buildNewSessionRequest(input.cwd, mcpServers),
+              ...requestLimits,
+            }),
             signal
           );
         } catch (error) {

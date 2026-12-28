@@ -20,7 +20,7 @@ import {
   type WorkspaceConfigInitial,
 } from '@core/features/tasks/api/browser/create-task-modal/use-workspace-config';
 import { useInitialConversationState } from '@core/features/tasks/contributions/browser/task-config/initial-conversation-section';
-import { agentSupportsAcp, agentSupportsInitialPromptDelivery } from '@core/primitives/agents/api';
+import { agentSupportsInitialPromptDelivery, offersChatUi } from '@core/primitives/agents/api';
 import type { Automation } from '@core/primitives/automations/api';
 import type { StoredAutomationTaskConfig, TriggerConfig } from '@core/primitives/automations/api';
 import { getLocalTimeZone } from '@core/primitives/automations/api';
@@ -115,6 +115,7 @@ export function useAutomationFormState(
 
   const initialConversation = useInitialConversationState(effectiveProjectId, seedProvider, false, {
     resetPromptOnProjectChange: false,
+    automation: true,
   });
 
   const [promptSeeded, setPromptSeeded] = useState(false);
@@ -169,16 +170,17 @@ export function useAutomationFormState(
   const setUseChatUi = initialConversation.setUseChatUi;
   const selectedAgent = provider ? agents?.find((agent) => agent.id === provider) : null;
   const selectedCapabilities = selectedAgent?.capabilities;
+  const chatUiOffered = offersChatUi(selectedCapabilities, { connectionId, automation: true });
   const providerSupportsAutomationPrompt =
     !provider ||
     !agents ||
     !selectedCapabilities ||
     agentSupportsInitialPromptDelivery(selectedCapabilities) ||
-    agentSupportsAcp(selectedCapabilities);
+    chatUiOffered;
   const shouldForceChatUi =
     Boolean(selectedCapabilities) &&
     !agentSupportsInitialPromptDelivery(selectedCapabilities) &&
-    agentSupportsAcp(selectedCapabilities);
+    chatUiOffered;
 
   useEffect(() => {
     if (shouldForceChatUi && !useChatUi) {
