@@ -73,7 +73,9 @@ describe('SQLite escalation store', () => {
     const id = await h.publish();
     const [first, second] = [h.bind(id), h.bind(id, 'deny')];
     const results = await Promise.all([h.answer(first), h.answer(second)]);
-    expect(results.map((r) => r.success)).toEqual([true, false]);
+    // Either may win: their hashes are computed off the main thread and can finish in any order.
+    expect(results.filter((r) => r.success)).toHaveLength(1);
+    expect(results.find((r) => !r.success)).toMatchObject({ error: { type: 'already_answered' } });
     expect(h.auditLines().map((l) => l.type)).toEqual(['verdict']);
     expect(await h.answer(first)).toMatchObject({ error: { type: 'already_answered' } });
   });
