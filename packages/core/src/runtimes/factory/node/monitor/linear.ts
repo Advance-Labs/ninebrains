@@ -243,7 +243,8 @@ export function createLinearSource({
         const found: FactoryEvent[] = [];
         // `isNew` stays true in a quiet team, so an id must not change on a later edit: each event
         // is keyed on when it happened, an assignment on its history entry, and the seen ids drop
-        // the repeats.
+        // the repeats. With no such entry it has its own key too, or an issue already reported as
+        // opened would hide it.
         const add = (
           kind: FactoryEvent['kind'],
           at: string,
@@ -268,7 +269,8 @@ export function createLinearSource({
             : isUser(issue.assignee) && assignments.length === 0
               ? 'assigned'
               : 'issue_opened';
-          add(kind, issue.createdAt, issue.creator);
+          const key = kind === 'assigned' ? `assigned:${issue.createdAt}` : undefined;
+          add(kind, issue.createdAt, issue.creator, key);
         }
         for (const h of assignments) add('assigned', h.updatedAt, h.actor, `assigned:${h.id}`);
         // Against `createdAt`: a later change can move the `updatedAt` of an assignment already seen.
