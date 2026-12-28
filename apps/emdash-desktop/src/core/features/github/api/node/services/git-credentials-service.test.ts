@@ -48,7 +48,7 @@ describe('resolveSessionSpec', () => {
     });
     // Durable: the agent session outlives an app restart inside tmux (#150).
     expect(mintSession).toHaveBeenCalledWith(
-      { kind: 'project', projectId: 'p1' },
+      { kind: 'project', projectId: 'p1', agent: false },
       { durable: true }
     );
   });

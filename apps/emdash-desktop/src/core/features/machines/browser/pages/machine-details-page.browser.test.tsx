@@ -20,6 +20,9 @@ const machineStore = vi.hoisted(() => ({
   deleteConnection: vi.fn(),
 }));
 
+// Ninebrains: on here, to cover the Devices tab; factory-dark.test.ts pins the flag off.
+vi.mock('@core/primitives/app-identity/api/fork-flags', () => ({ FACTORY_ENABLED: true }));
+
 vi.mock('@emdash/ui/react/components', () => ({
   MachineStatus: () => <span data-machine-status />,
   McpIcon: () => <span data-mcp-icon />,
@@ -104,6 +107,11 @@ vi.mock('../components/workspaces-list-view', () => ({
   WorkspacesListView: () => <div>Workspaces panel</div>,
 }));
 
+// Ninebrains: V-02 has its own test.
+vi.mock('../devices/devices-panel', () => ({
+  DevicesPanel: ({ machineId }: { machineId: string }) => <div>Devices of {machineId}</div>,
+}));
+
 vi.mock('../use-host-server-state', () => ({
   useHostServerState: () => ({
     loading: false,
@@ -177,7 +185,8 @@ describe('MachineDetailsPage', () => {
     const workspaces = tabs.find((tab) => tab.getAttribute('aria-label') === 'Workspaces');
     const panel = host.querySelector<HTMLElement>('[role="tabpanel"]');
 
-    expect(tabs).toHaveLength(6);
+    expect(tabs).toHaveLength(7);
+    expect(tabs.at(-1)?.getAttribute('aria-label')).toBe('Devices');
     expect(system?.getAttribute('aria-selected')).toBe('true');
     expect(panel?.getAttribute('aria-labelledby')).toBe('machine-details-panel-tab-system');
     expect(panel?.textContent).toContain('System panel');
@@ -187,6 +196,9 @@ describe('MachineDetailsPage', () => {
     expect(workspaces?.getAttribute('aria-selected')).toBe('true');
     expect(panel?.getAttribute('aria-labelledby')).toBe('machine-details-panel-tab-workspaces');
     expect(panel?.textContent).toContain('Workspaces panel');
+
+    await act(async () => tabs.at(-1)?.click());
+    expect(panel?.textContent).toContain('Devices of machine-1');
   });
 
   const renderPage = async () => {
