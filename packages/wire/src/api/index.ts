@@ -160,10 +160,14 @@ export {
   domPortTransport,
   exposeWireToWindows,
   memoryTransportPair,
+  openWebSocketTransport, // Ninebrains: with the other websocket names below
   portTransport,
   reconnectingTransport,
   requestWirePort,
   streamTransport,
+  WEBSOCKET_MAX_MESSAGE_BYTES,
+  WEBSOCKET_TOO_BIG_CLOSE_CODE,
+  websocketTransport,
   type DomPortLike,
   type ExposeWireOptions,
   type IpcMainInvokeEventLike,
@@ -177,6 +181,7 @@ export {
   type ReconnectingTransport,
   type ReconnectingTransportOptions,
   type WebContentsLike,
+  type WebSocketLike,
   type WindowLike,
 } from './transports';
 export { applyValidation, defaultValidatePolicy, type ValidatePolicy } from './validation';
